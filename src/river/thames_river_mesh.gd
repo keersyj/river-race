@@ -805,10 +805,17 @@ func _build_thames_scenery() -> void:
 			bh_idx += 1
 		bh_s += 42.0
 
-## Recognizable render of the iconic Harrods Furniture Depository on the right bank
-## just downstream of Hammersmith Bridge (terracotta-red brick, cream stone pilasters & cornices,
-## 5 storeys of arched warehouse windows, central pedimented gable, slate mansard roof & cupola,
-## and bold HARRODS river-facing signboard).
+## v0.3.4: Harrods Furniture Depository rebuilt to match Greg's reference photo of the real
+## building, as seen from the river:
+##  - LEFT / main wing (~65%): long warm terracotta-red brick warehouse with vertical piers,
+##    rows of dark-framed windows, a pedimented end pavilion on the far left, and a dark
+##    ground-level archway where it meets the cream wing.
+##  - RIGHT-HAND wing (~35%): pale cream/buff stone facade with a tall arched entrance,
+##    cornice & balustrade, topped by TWO domed cupola turrets (one at the inner corner where
+##    the cream wing meets the terracotta wing, one at the far-right corner), each with an
+##    octagonal stone base, open lantern drum, rounded bronze-stone dome and tall white flagpole.
+##  - Riverside stone quay wall with dark iron railings and autumn trees framing both ends.
+## Local +Z is the viewer's RIGHT when looking at the building from the river.
 func _build_harrods_depository(parent: Node3D, s_pos: float) -> void:
 	var hw: float = flow_field.half_width_at_s(s_pos)
 	var dep: Node3D = Node3D.new()
@@ -816,66 +823,229 @@ func _build_harrods_depository(parent: Node3D, s_pos: float) -> void:
 	parent.add_child(dep)
 	_place(dep, s_pos, -(hw + 14.5), BANK_TOP_HEIGHT + 0.35)
 
-	var terracotta: StandardMaterial3D = _mat(Color(0.68, 0.27, 0.18), 0.84)
-	var terracotta_dark: StandardMaterial3D = _mat(Color(0.50, 0.19, 0.13), 0.88)
-	var cream_stone: StandardMaterial3D = _mat(Color(0.93, 0.89, 0.78), 0.76)
-	var slate_mansard: StandardMaterial3D = _mat(Color(0.22, 0.25, 0.30), 0.82)
+	var terracotta: StandardMaterial3D = _mat(Color(0.72, 0.33, 0.20), 0.84)
+	var terracotta_dark: StandardMaterial3D = _mat(Color(0.55, 0.24, 0.15), 0.88)
+	var terracotta_pier: StandardMaterial3D = _mat(Color(0.80, 0.42, 0.27), 0.80)
+	var stone_trim: StandardMaterial3D = _mat(Color(0.86, 0.70, 0.50), 0.78)
+	var cream_stone: StandardMaterial3D = _mat(Color(0.93, 0.87, 0.68), 0.76)
+	var cream_trim: StandardMaterial3D = _mat(Color(0.97, 0.93, 0.80), 0.70)
+	var slate_roof: StandardMaterial3D = _mat(Color(0.30, 0.31, 0.33), 0.82)
+	var dome_bronze: StandardMaterial3D = _mat(Color(0.50, 0.56, 0.48), 0.45)
+	dome_bronze.metallic = 0.35
+	var flagpole_white: StandardMaterial3D = _mat(Color(0.96, 0.96, 0.94), 0.40)
+	var window_dark: StandardMaterial3D = _mat(Color(0.16, 0.17, 0.20), 0.25)
+	var arch_dark: StandardMaterial3D = _mat(Color(0.10, 0.09, 0.09), 0.60)
+	var iron_dark: StandardMaterial3D = _mat(Color(0.08, 0.09, 0.09), 0.55)
+	var quay_stone: StandardMaterial3D = _mat(Color(0.52, 0.50, 0.45), 0.90)
+	var trunk_mat: StandardMaterial3D = _mat(Color(0.30, 0.22, 0.14), 0.90)
+	var leaf_autumn: StandardMaterial3D = _mat(Color(0.78, 0.60, 0.20), 0.85)
+	var leaf_green: StandardMaterial3D = _mat(Color(0.36, 0.50, 0.20), 0.85)
 	var harrods_green: StandardMaterial3D = _mat(Color(0.06, 0.24, 0.15), 0.55)
 	var gold_trim: StandardMaterial3D = _mat(Color(0.90, 0.74, 0.26), 0.32)
-	gold_trim.metallic = 0.65
-	var win_glass: StandardMaterial3D = _mat(Color(0.20, 0.26, 0.34), 0.18)
-	var win_warm: StandardMaterial3D = _mat(Color(0.95, 0.86, 0.60), 0.22)
-	win_warm.emission_enabled = true
-	win_warm.emission = Color(0.92, 0.78, 0.44) * 0.28
 
-	var w_along: float = 44.0
-	var b_depth: float = 14.5
-	var h_wall: float = 17.2
-	var front_x: float = -(b_depth * 0.5)
+	var total_len: float = 60.0
+	var z_left: float = -total_len * 0.5          # far-left (terracotta) end
+	var z_right: float = total_len * 0.5          # far-right (cream) end
+	var z_join: float = z_left + total_len * 0.65 # where terracotta meets cream
+	var depth_t: float = 14.5
+	var depth_c: float = 15.2
+	var front_t: float = -(depth_t * 0.5)         # river-facing face of terracotta wing
+	var front_c: float = -(depth_c * 0.5) - 0.3   # cream wing projects slightly toward river
+	var h_t: float = 16.4
+	var h_c: float = 17.6
 
-	_box(dep, Vector3(b_depth + 9.0, 2.4, w_along + 6.0), Vector3(-2.5, -0.9, 0.0), cream_stone)
-	_box(dep, Vector3(b_depth, h_wall, w_along), Vector3(0.0, h_wall * 0.5, 0.0), terracotta)
-	_box(dep, Vector3(b_depth + 0.5, 3.2, w_along + 0.5), Vector3(0.0, 1.6, 0.0), terracotta_dark)
-	for cy: float in [3.3, 10.2, 16.8]:
-		_box(dep, Vector3(b_depth + 0.85, 0.55, w_along + 0.85), Vector3(0.0, cy, 0.0), cream_stone)
-	_box(dep, Vector3(b_depth + 0.5, 1.15, w_along + 0.5), Vector3(0.0, h_wall + 0.55, 0.0), terracotta)
-	_box(dep, Vector3(b_depth + 0.8, 0.32, w_along + 0.8), Vector3(0.0, h_wall + 1.22, 0.0), cream_stone)
+	# ---------------- Riverside quay: stone embankment + dark iron railings ----------------
+	var quay: Node3D = Node3D.new()
+	quay.name = "HarrodsQuay"
+	dep.add_child(quay)
+	var quay_x: float = front_t - 5.2
+	_box(quay, Vector3(11.0, 2.6, total_len + 16.0), Vector3(quay_x + 5.5, -1.35, 0.0), quay_stone)
+	_box(quay, Vector3(0.7, 3.4, total_len + 16.0), Vector3(quay_x, -1.0, 0.0), quay_stone)
+	_box(quay, Vector3(0.95, 0.28, total_len + 16.2), Vector3(quay_x, 0.78, 0.0), _mat(Color(0.66, 0.63, 0.56), 0.88))
+	_box(quay, Vector3(0.08, 0.08, total_len + 16.0), Vector3(quay_x, 1.95, 0.0), iron_dark)
+	_box(quay, Vector3(0.06, 0.06, total_len + 16.0), Vector3(quay_x, 1.45, 0.0), iron_dark)
+	var rz: float = z_left - 8.0
+	while rz <= z_right + 8.0:
+		_box(quay, Vector3(0.10, 1.15, 0.10), Vector3(quay_x, 1.45, rz), iron_dark)
+		rz += 1.6
 
-	for bi: int in range(10):
-		var pz: float = lerpf(-w_along * 0.47, w_along * 0.47, float(bi) / 9.0)
-		_box(dep, Vector3(0.62, h_wall + 0.4, 0.72), Vector3(front_x - 0.18, h_wall * 0.5, pz), cream_stone)
-
+	# ---------------- LEFT / MAIN WING: terracotta brick warehouse ----------------
+	var left_wing: Node3D = Node3D.new()
+	left_wing.name = "HarrodsTerracottaWing"
+	dep.add_child(left_wing)
+	var t_len: float = z_join - z_left
+	var t_mid: float = (z_left + z_join) * 0.5
+	_box(left_wing, Vector3(depth_t, h_t, t_len), Vector3(0.0, h_t * 0.5, t_mid), terracotta)
+	_box(left_wing, Vector3(depth_t + 0.3, 2.6, t_len + 0.2), Vector3(0.0, 1.3, t_mid), terracotta_dark)
+	# Low slate roof behind a parapet
+	_box(left_wing, Vector3(depth_t + 0.5, 0.9, t_len + 0.3), Vector3(0.0, h_t + 0.45, t_mid), terracotta)
+	_box(left_wing, Vector3(depth_t + 0.7, 0.25, t_len + 0.5), Vector3(0.0, h_t + 1.0, t_mid), stone_trim)
+	_box(left_wing, Vector3(depth_t - 1.6, 1.0, t_len - 1.0), Vector3(0.4, h_t + 1.4, t_mid), slate_roof)
+	# Stone string courses between storeys
+	for cy: float in [2.7, 11.9, 15.6]:
+		_box(left_wing, Vector3(0.30, 0.32, t_len + 0.1), Vector3(front_t - 0.12, cy, t_mid), stone_trim)
+	# Vertical brick piers + 5 storeys of dark-framed windows in each bay
+	var bays: int = 11
+	var bay_w: float = (t_len - 1.6) / float(bays)
+	for pi: int in range(bays + 1):
+		var pz: float = z_left + 0.8 + float(pi) * bay_w
+		_box(left_wing, Vector3(0.28, h_t - 2.6, 0.55), Vector3(front_t - 0.12, 2.6 + (h_t - 2.6) * 0.5, pz), terracotta_pier)
 	for fl: int in range(5):
-		var wy: float = 2.0 + float(fl) * 3.15
-		for bi: int in range(9):
-			var wz: float = lerpf(-w_along * 0.42, w_along * 0.42, float(bi) / 8.0)
-			var wmat_use: StandardMaterial3D = win_warm if ((fl + bi) % 3 == 0) else win_glass
-			_box(dep, Vector3(0.24, 1.95, 2.35), Vector3(front_x - 0.08, wy, wz), wmat_use)
-			_box(dep, Vector3(0.38, 0.24, 2.70), Vector3(front_x - 0.14, wy - 1.05, wz), cream_stone)
-			_box(dep, Vector3(0.36, 0.32, 2.65), Vector3(front_x - 0.12, wy + 1.08, wz), cream_stone)
+		var wy: float = 1.6 + float(fl) * 2.85
+		for bi: int in range(bays):
+			var wz: float = z_left + 0.8 + (float(bi) + 0.5) * bay_w
+			# skip ground-floor bay where the dark archway sits (last bay before the join)
+			if fl == 0 and bi == bays - 1:
+				continue
+			_box(left_wing, Vector3(0.16, 2.05, bay_w * 0.62), Vector3(front_t - 0.06, wy, wz), window_dark)
+			_box(left_wing, Vector3(0.22, 0.16, bay_w * 0.70), Vector3(front_t - 0.10, wy - 1.08, wz), stone_trim)
+	# Dark ground-level archway near where the terracotta wing meets the cream wing
+	var arch_z: float = z_join - 0.8 - bay_w * 0.5
+	_box(left_wing, Vector3(0.22, 2.6, bay_w * 0.70), Vector3(front_t - 0.08, 1.3, arch_z), arch_dark)
+	var arch_top: MeshInstance3D = _cyl(left_wing, bay_w * 0.35, bay_w * 0.35, 0.22, Vector3(front_t - 0.08, 2.6, arch_z), arch_dark, Vector3(0.0, 0.0, PI * 0.5))
+	arch_top.name = "HarrodsGroundArchway"
+	# Slight triangular pedimented pavilion on the far-left end
+	var pav: Node3D = Node3D.new()
+	pav.name = "HarrodsLeftPedimentPavilion"
+	left_wing.add_child(pav)
+	var pav_w: float = 7.0
+	var pav_z: float = z_left + pav_w * 0.5
+	_box(pav, Vector3(depth_t + 1.2, h_t + 1.4, pav_w), Vector3(-0.3, (h_t + 1.4) * 0.5, pav_z), terracotta)
+	_box(pav, Vector3(0.35, 0.35, pav_w + 0.6), Vector3(front_t - 0.95, h_t + 1.5, pav_z), stone_trim)
+	var ped: MeshInstance3D = MeshInstance3D.new()
+	var pm: PrismMesh = PrismMesh.new()
+	pm.size = Vector3(pav_w + 0.6, 2.3, 0.5)
+	pm.left_to_right = 0.5
+	ped.mesh = pm
+	ped.material_override = terracotta
+	ped.rotation = Vector3(0.0, PI * 0.5, 0.0)
+	ped.position = Vector3(front_t - 0.85, h_t + 1.68 + 1.15, pav_z)
+	pav.add_child(ped)
+	for fl2: int in range(5):
+		var wy2: float = 1.6 + float(fl2) * 2.85
+		for pz2: float in [-1.7, 1.7]:
+			_box(pav, Vector3(0.16, 2.05, 1.5), Vector3(front_t - 0.66, wy2, pav_z + pz2), window_dark)
 
-	_box(dep, Vector3(b_depth * 0.84, 3.6, w_along * 0.94), Vector3(0.0, h_wall + 2.8, 0.0), slate_mansard)
-	_box(dep, Vector3(1.6, 5.2, 11.5), Vector3(front_x - 0.35, h_wall + 2.2, 0.0), terracotta)
-	_box(dep, Vector3(1.9, 0.55, 12.2), Vector3(front_x - 0.45, h_wall + 4.9, 0.0), cream_stone)
-	_box(dep, Vector3(1.6, 1.8, 7.2), Vector3(front_x - 0.35, h_wall + 5.9, 0.0), cream_stone)
-	_box(dep, Vector3(3.4, 3.2, 3.4), Vector3(0.0, h_wall + 5.8, 0.0), cream_stone)
-	_cyl(dep, 0.25, 2.1, 2.4, Vector3(0.0, h_wall + 8.5, 0.0), slate_mansard)
-	_cyl(dep, 0.06, 0.14, 1.6, Vector3(0.0, h_wall + 10.3, 0.0), gold_trim)
+	# ---------------- RIGHT-HAND WING: pale cream / buff stone ----------------
+	var right_wing: Node3D = Node3D.new()
+	right_wing.name = "HarrodsCreamWing"
+	dep.add_child(right_wing)
+	var c_len: float = z_right - z_join
+	var c_mid: float = (z_join + z_right) * 0.5
+	_box(right_wing, Vector3(depth_c, h_c, c_len), Vector3(-0.3, h_c * 0.5, c_mid), cream_stone)
+	# Rusticated ground floor band, cornice and roof balustrade
+	_box(right_wing, Vector3(depth_c + 0.4, 3.0, c_len + 0.3), Vector3(-0.3, 1.5, c_mid), cream_trim)
+	_box(right_wing, Vector3(depth_c + 0.9, 0.7, c_len + 0.8), Vector3(-0.3, h_c + 0.35, c_mid), cream_trim)
+	_box(right_wing, Vector3(depth_c + 0.3, 0.9, c_len + 0.2), Vector3(-0.3, h_c + 1.15, c_mid), cream_stone)
+	_box(right_wing, Vector3(depth_c - 2.0, 0.8, c_len - 1.2), Vector3(0.2, h_c + 1.6, c_mid), slate_roof)
+	# Cream pilasters dividing the facade
+	var c_bays: int = 6
+	var c_bay_w: float = (c_len - 1.2) / float(c_bays)
+	for ci: int in range(c_bays + 1):
+		var cpz: float = z_join + 0.6 + float(ci) * c_bay_w
+		_box(right_wing, Vector3(0.30, h_c - 3.0, 0.6), Vector3(front_c - 0.12, 3.0 + (h_c - 3.0) * 0.5, cpz), cream_trim)
+	# Rows of tall windows (arched heads on the upper storey)
+	for fl3: int in range(5):
+		var wy3: float = 1.7 + float(fl3) * 3.0
+		for bi3: int in range(c_bays):
+			var wz3: float = z_join + 0.6 + (float(bi3) + 0.5) * c_bay_w
+			if fl3 == 0 and bi3 == 2:
+				continue
+			_box(right_wing, Vector3(0.16, 2.15, c_bay_w * 0.52), Vector3(front_c - 0.06, wy3, wz3), window_dark)
+			if fl3 == 4 or fl3 == 1:
+				var hd: MeshInstance3D = _cyl(right_wing, c_bay_w * 0.26, c_bay_w * 0.26, 0.16, Vector3(front_c - 0.06, wy3 + 1.07, wz3), window_dark, Vector3(0.0, 0.0, PI * 0.5))
+				hd.name = "CreamArchHead"
+	# Tall arched entrance doorway on the ground floor
+	var door_z: float = z_join + 0.6 + 2.5 * c_bay_w
+	_box(right_wing, Vector3(0.5, 3.4, 3.0), Vector3(front_c - 0.2, 1.7, door_z), cream_trim)
+	_box(right_wing, Vector3(0.24, 2.7, 2.0), Vector3(front_c - 0.46, 1.35, door_z), arch_dark)
+	var door_arch: MeshInstance3D = _cyl(right_wing, 1.0, 1.0, 0.24, Vector3(front_c - 0.46, 2.7, door_z), arch_dark, Vector3(0.0, 0.0, PI * 0.5))
+	door_arch.name = "HarrodsCreamArchedEntrance"
 
-	_box(dep, Vector3(0.45, 2.35, 21.5), Vector3(front_x - 1.28, h_wall + 1.85, 0.0), harrods_green)
-	_box(dep, Vector3(0.52, 0.18, 21.8), Vector3(front_x - 1.32, h_wall + 3.05, 0.0), gold_trim)
-	_box(dep, Vector3(0.52, 0.18, 21.8), Vector3(front_x - 1.32, h_wall + 0.65, 0.0), gold_trim)
+	# ---------------- TWO domed cupola turrets on the right-hand wing ----------------
+	var turret_zs: Array[float] = [z_join + 1.9, z_right - 2.0]
+	var turret_names: Array[String] = ["HarrodsTurretInner", "HarrodsTurretFarRight"]
+	for ti: int in range(2):
+		var tur: Node3D = Node3D.new()
+		tur.name = turret_names[ti]
+		dep.add_child(tur)
+		var tz: float = turret_zs[ti]
+		var tx: float = front_c + 2.6
+		# Square / octagonal cream-stone base tower rising above the wing roof
+		_box(tur, Vector3(4.6, 4.2, 4.6), Vector3(tx, h_c + 2.1, tz), cream_stone)
+		_box(tur, Vector3(5.0, 0.45, 5.0), Vector3(tx, h_c + 4.3, tz), cream_trim)
+		for wz4: float in [-1.1, 1.1]:
+			_box(tur, Vector3(0.14, 2.2, 0.9), Vector3(tx - 2.32, h_c + 2.2, tz + wz4), window_dark)
+		# Lantern drum with arched openings between columns
+		var drum_y: float = h_c + 4.55
+		var drum: MeshInstance3D = _cyl(tur, 1.75, 1.85, 2.6, Vector3(tx, drum_y + 1.3, tz), _mat(Color(0.30, 0.30, 0.30), 0.6))
+		drum.name = "LanternDrum"
+		(drum.mesh as CylinderMesh).radial_segments = 8
+		for k: int in range(8):
+			var a: float = float(k) * TAU / 8.0 + TAU / 16.0
+			var col: MeshInstance3D = _box(tur, Vector3(0.42, 2.7, 0.42), Vector3(tx + cos(a) * 1.78, drum_y + 1.35, tz + sin(a) * 1.78), cream_trim)
+			col.name = "LanternColumn"
+		var ring: MeshInstance3D = _cyl(tur, 2.25, 2.25, 0.45, Vector3(tx, drum_y + 2.85, tz), cream_trim)
+		(ring.mesh as CylinderMesh).radial_segments = 8
+		# Smooth rounded dome
+		var dome: MeshInstance3D = MeshInstance3D.new()
+		dome.name = "CupolaDome"
+		var sm: SphereMesh = SphereMesh.new()
+		sm.radius = 2.15
+		sm.height = 3.3
+		sm.is_hemisphere = true
+		sm.radial_segments = 20
+		sm.rings = 10
+		dome.mesh = sm
+		dome.material_override = dome_bronze
+		dome.position = Vector3(tx, drum_y + 3.05, tz)
+		tur.add_child(dome)
+		# Tall slim white flagpole rising from the dome peak
+		var pole: MeshInstance3D = _cyl(tur, 0.16, 0.20, 6.2, Vector3(tx, drum_y + 9.45, tz), flagpole_white)
+		pole.name = "Flagpole"
+		pole.position = Vector3(tx, drum_y + 9.45, tz)
+		_cyl(tur, 0.16, 0.16, 0.3, Vector3(tx, drum_y + 6.35, tz), gold_trim)
+
+	# ---------------- Subtle HARRODS fascia above the cream wing entrance ----------------
+	_box(dep, Vector3(0.12, 0.75, 6.0), Vector3(front_c - 0.5, 3.55, door_z), harrods_green)
 	var sign_lbl: Label3D = Label3D.new()
 	sign_lbl.name = "HarrodsSignLabel"
 	sign_lbl.text = "HARRODS"
-	sign_lbl.font_size = 160
-	sign_lbl.pixel_size = 0.015
+	sign_lbl.font_size = 96
+	sign_lbl.pixel_size = 0.006
 	sign_lbl.modulate = Color(0.98, 0.87, 0.42)
 	sign_lbl.outline_modulate = Color(0.04, 0.12, 0.08)
-	sign_lbl.outline_size = 14
-	sign_lbl.position = Vector3(front_x - 1.60, h_wall + 1.85, 0.0)
+	sign_lbl.outline_size = 10
+	sign_lbl.position = Vector3(front_c - 0.60, 3.55, door_z)
 	sign_lbl.rotation = Vector3(0.0, -PI * 0.5, 0.0)
 	dep.add_child(sign_lbl)
+
+	# ---------------- Autumn-gold / green riverside trees framing both ends ----------------
+	var tree_specs: Array[Vector3] = [
+		Vector3(front_t - 2.6, z_left - 3.5, 1.0),
+		Vector3(front_t - 3.0, z_left + 6.0, 0.0),
+		Vector3(front_t - 2.4, z_join - 4.0, 1.0),
+		Vector3(front_c - 2.8, z_right + 3.0, 0.0),
+		Vector3(front_c - 3.2, z_right + 7.5, 1.0),
+	]
+	var t_idx: int = 0
+	for ts: Vector3 in tree_specs:
+		var tree: Node3D = Node3D.new()
+		tree.name = "HarrodsRiversideTree_%d" % t_idx
+		dep.add_child(tree)
+		var sc: float = 0.9 + 0.12 * float(t_idx % 3)
+		_cyl(tree, 0.22, 0.34, 3.4 * sc, Vector3(ts.x, 1.7 * sc, ts.y), trunk_mat)
+		var crown: MeshInstance3D = MeshInstance3D.new()
+		var cs: SphereMesh = SphereMesh.new()
+		cs.radius = 2.6 * sc
+		cs.height = 6.2 * sc
+		cs.radial_segments = 10
+		cs.rings = 6
+		crown.mesh = cs
+		crown.material_override = leaf_autumn if ts.z > 0.5 else leaf_green
+		crown.position = Vector3(ts.x, 3.4 * sc + 2.6 * sc, ts.y)
+		tree.add_child(crown)
+		t_idx += 1
 
 func _arch_gate(gate_name: String, s: float, color: Color, label_color: Color) -> Node3D:
 	var gate: Node3D = Node3D.new()

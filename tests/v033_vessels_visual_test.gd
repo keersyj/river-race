@@ -189,6 +189,10 @@ func _test_audio_mix_levels() -> void:
 	_check(riv_lv > 0.01 and riv_lv < 0.075, "river_ambience stays whisper-quiet (linear=%.3f, ~%.1f dB)" % [riv_lv, linear_to_db(maxf(riv_lv, 0.0001))])
 	sfx.queue_free()
 
+func tur_z(tur: Node3D) -> float:
+	var dome: Node3D = tur.get_node_or_null("CupolaDome") as Node3D
+	return dome.position.z if dome != null else -999.0
+
 func _test_harrods_depository_on_thames() -> void:
 	print("[Harrods Furniture Depository Landmark on The Thames]")
 	var field: ThamesRiverFlowField = ThamesRiverFlowField.new()
@@ -203,6 +207,19 @@ func _test_harrods_depository_on_thames() -> void:
 		var b1_s: float = field.get_bridge_positions_s()[1]
 		var rs: RiverSample = field.sample_at(harrods.position)
 		_check(rs.progress_s > b1_s + 20.0, "HarrodsDepository sits downstream of Hammersmith Bridge (s=%.1f > %.1f)" % [rs.progress_s, b1_s])
+		# v0.3.4: twin domed cupola turrets on the cream right-hand wing
+		var cream: Node3D = harrods.get_node_or_null("HarrodsCreamWing") as Node3D
+		var brick: Node3D = harrods.get_node_or_null("HarrodsTerracottaWing") as Node3D
+		_check(cream != null and brick != null, "HarrodsDepository has terracotta main wing + cream right-hand wing")
+		var t_in: Node3D = harrods.get_node_or_null("HarrodsTurretInner") as Node3D
+		var t_far: Node3D = harrods.get_node_or_null("HarrodsTurretFarRight") as Node3D
+		_check(t_in != null and t_far != null, "HarrodsDepository has 2 domed cupola turrets on the right-hand wing")
+		for tur: Node3D in [t_in, t_far]:
+			if tur != null:
+				_check(tur.get_node_or_null("CupolaDome") != null and tur.get_node_or_null("Flagpole") != null, "%s has rounded dome + flagpole" % tur.name)
+				_check(tur_z(tur) > 0.0, "%s sits on the right-hand side of the building as seen from the river (z=%.1f)" % [tur.name, tur_z(tur)])
+		if t_in != null and t_far != null:
+			_check(tur_z(t_far) > tur_z(t_in) + 8.0, "Far-right turret stands at the far-right corner, inner turret at the wing junction")
 	mesh.queue_free()
 
 func _test_bridge_pier_standstill_collision() -> void:
@@ -236,12 +253,12 @@ func _test_bridge_pier_standstill_collision() -> void:
 	_check(hit_stopped, "Charging into a Thames bridge pier bounces the vessel to a standstill (spd=%.2f m/s)" % VesselSimulation.horizontal_speed_of(st))
 
 func _test_main_menu_v033() -> void:
-	print("[Main Menu v0.3.3 Badge]")
+	print("[Main Menu v0.3.4 Badge]")
 	var ps: PackedScene = load("res://scenes/main_menu.tscn") as PackedScene
 	var menu: Node = ps.instantiate()
 	root.add_child(menu)
 	if menu.get_node_or_null("VersionCornerBadge") == null and menu.has_method(&"_ready"):
 		menu.call(&"_ready")
 	var badge: Label = menu.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.contains("v0.3.3"), "MainMenu corner version badge shows v0.3.3")
+	_check(badge != null and badge.text.contains("v0.3.4"), "MainMenu corner version badge shows v0.3.4")
 	menu.free()

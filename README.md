@@ -10,6 +10,11 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 
 **Engine:** **Godot 4.7.2, locked for Sprint 0** (decided by Greg, 22 Dec 2026).
 
+## What's New in v0.3.4
+
+- **Harrods Furniture Depository — twin domed turrets:** Rebuilt to match the real Barnes riverside landmark as seen from the Thames: a long warm terracotta-brick main wing on the left (vertical piers, rows of dark-framed windows, pedimented left-end pavilion, dark ground-level archway) and the pale cream-stone right-hand wing with tall arched windows, arched entrance and a subtle HARRODS fascia, topped by **two domed cupola turrets** (one at the inner corner where the wings meet, one at the far-right corner), each with a cream-stone tower, open lantern drum, rounded dome and tall white flagpole. A stone quay wall with dark iron railings and autumn riverside trees frame the building.
+- Main Menu version badge & subtitle now show **v0.3.4**.
+
 ## What's New in v0.3.3
 
 - **Detailed Sculpted 3D Vessels & Pilots:**

@@ -40,7 +40,7 @@ func _ready() -> void:
 	_build_ui()
 	var ver_badge: Label = Label.new()
 	ver_badge.name = "VersionCornerBadge"
-	ver_badge.text = "v0.3.3"
+	ver_badge.text = "v0.3.4"
 	ver_badge.anchor_left = 1.0
 	ver_badge.anchor_right = 1.0
 	ver_badge.anchor_top = 0.0
@@ -140,7 +140,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.3.3  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.3.4  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
