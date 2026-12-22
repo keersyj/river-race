@@ -66,6 +66,18 @@ var _native_brook_playing: bool = false
 var _native_brook_volume: float = -1.0
 var _native_brook_eval_count: int = 0
 
+## v0.3.7: on Web ALL audio (brook + hazard loops + every one-shot SFX) goes through the browser's
+## own Web Audio API (window.__keersyAudio: AudioContext + decoded AudioBuffers + AudioBufferSourceNode)
+## on Chrome's dedicated audio thread. Godot's single-threaded mixer is muted and never started, so a
+## slow 3D frame on Android Chrome can no longer underrun it into "machine gun" stutter.
+const NATIVE_WEB_SFX_DIR: String = "./sfx/"
+const NATIVE_WEB_LOOP_VOL_EPS: float = 0.02
+var _web_audio_installed: bool = false
+var _web_godot_play_blocked: int = 0     # Godot AudioStreamPlayer.play() calls suppressed on Web
+var _web_oneshot_requests: int = 0       # one-shots routed to the browser
+var _web_loop_applied: Dictionary = {}   # loop_name -> last linear level pushed to the browser
+var _web_loop_active: Dictionary = {}    # loop_name -> bool
+
 ## Hazard loops start once above ON and stop once at/below OFF (hysteresis).
 const HAZARD_LOOP_NAMES: Array[String] = [
 	"rapids_roar",
@@ -85,9 +97,9 @@ func _ready() -> void:
 	ensure_initialized()
 
 func _exit_tree() -> void:
-	# Leaving the race (back to menu / scene change): silence the native browser brook.
+	# Leaving the race (back to menu / scene change): silence the native browser audio.
 	if _use_native_web_brook():
-		_native_brook_pause()
+		_native_stop_all_loops()
 
 func ensure_initialized() -> void:
 	if _initialized:
@@ -96,6 +108,8 @@ func ensure_initialized() -> void:
 	_rng.randomize()
 	_load_all_streams()
 	_setup_players()
+	if _use_native_web_audio():
+		_bypass_godot_audio_for_web()
 
 func _load_all_streams() -> void:
 	for nm: String in LOOP_NAMES:
@@ -149,9 +163,42 @@ func _use_native_web_brook() -> bool:
 		return _native_web_brook_override == 1
 	return OS.has_feature("web")
 
+## v0.3.7: true when the whole game audio should be played by the browser (same gate as the brook).
+func _use_native_web_audio() -> bool:
+	return _use_native_web_brook()
+
+func is_godot_audio_bypassed_for_web() -> bool:
+	return _use_native_web_audio() and AudioServer.get_bus_count() > 0 and AudioServer.is_bus_mute(0)
+
+func get_web_godot_play_blocked_count() -> int:
+	return _web_godot_play_blocked
+
+func get_web_oneshot_request_count() -> int:
+	return _web_oneshot_requests
+
+func is_web_loop_active(nm: String) -> bool:
+	return bool(_web_loop_active.get(nm, false))
+
+## Mutes Godot's Master bus and stops every Godot player so nothing enters Godot's Web ring buffer.
+func _bypass_godot_audio_for_web() -> void:
+	if AudioServer.get_bus_count() > 0:
+		AudioServer.set_bus_mute(0, true)
+	for nm: String in _loop_players.keys():
+		var p: AudioStreamPlayer = _loop_players[nm]
+		if p != null and p.playing:
+			p.stop()
+	for p: AudioStreamPlayer in _one_shot_pool:
+		if p != null and p.playing:
+			p.stop()
+
 ## Test hook: -1 auto, 0 force Godot player path, 1 force native browser path.
 func set_native_web_brook_override(mode: int) -> void:
 	_native_web_brook_override = clampi(mode, -1, 1)
+	if _initialized:
+		if _use_native_web_audio():
+			_bypass_godot_audio_for_web()
+		elif AudioServer.get_bus_count() > 0:
+			AudioServer.set_bus_mute(0, _muted)
 
 func is_native_web_brook_playing() -> bool:
 	return _native_brook_playing
@@ -167,12 +214,40 @@ func _native_brook_eval(js: String) -> void:
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval(js, true)
 
-## Creates the singleton <audio> element (call inside a user gesture so playback is allowed).
+## Installs window.__keersyAudio once (call inside a user gesture so the AudioContext can start).
+const NATIVE_WEB_AUDIO_JS: String = """(function(){try{
+if(window.__keersyBrookAudio){try{window.__keersyBrookAudio.pause();}catch(e){}}
+if(window.__keersyAudio){window.__keersyAudio.unlock();return;}
+var A={ctx:null,master:null,bufs:{},loading:{},loops:{},want:{},muted:false,dir:'./sfx/',
+unlock:function(){try{if(!this.ctx){var C=window.AudioContext||window.webkitAudioContext;if(!C){return;}this.ctx=new C();this.master=this.ctx.createGain();this.master.gain.value=this.muted?0:1;this.master.connect(this.ctx.destination);}
+if(this.ctx.state!=='running'&&this.ctx.resume){var p=this.ctx.resume();if(p&&p.catch){p.catch(function(){});}}}catch(e){}},
+load:function(n){var self=this;if(this.bufs[n]||this.loading[n]||!this.ctx){return;}this.loading[n]=true;
+fetch(this.dir+n+'.mp3').then(function(r){return r.arrayBuffer();}).then(function(ab){return new Promise(function(res,rej){var d=self.ctx.decodeAudioData(ab,res,rej);if(d&&d.then){d.then(res,rej);}});})
+.then(function(buf){self.bufs[n]=buf;self.loading[n]=false;if(self.want[n]>0.002){self.loop(n,self.want[n]);}}).catch(function(){self.loading[n]=false;});},
+preload:function(list){this.unlock();for(var i=0;i<list.length;i++){this.load(list[i]);}},
+play:function(n,vol,pitch){try{this.unlock();if(!this.ctx||this.muted){return;}var b=this.bufs[n];if(!b){this.load(n);return;}
+var src=this.ctx.createBufferSource();src.buffer=b;src.playbackRate.value=pitch||1;var g=this.ctx.createGain();g.gain.value=Math.max(0,Math.min(2,vol));src.connect(g);g.connect(this.master);src.start(0);}catch(e){}},
+loop:function(n,vol){try{this.unlock();this.want[n]=vol;var L=this.loops[n];
+if(vol<=0.002||this.muted){if(L&&L.src){try{L.src.stop();}catch(e){}L.src=null;}return;}
+if(!this.ctx){return;}var b=this.bufs[n];if(!b){this.load(n);return;}
+if(!L){L={src:null,gain:this.ctx.createGain(),vol:-1};L.gain.connect(this.master);this.loops[n]=L;}
+if(!L.src){var src=this.ctx.createBufferSource();src.buffer=b;src.loop=true;src.loopStart=0;src.loopEnd=b.duration;src.connect(L.gain);L.gain.gain.value=vol;src.start(0);L.src=src;L.vol=vol;}
+else if(Math.abs(vol-L.vol)>0.005){L.gain.gain.setTargetAtTime(vol,this.ctx.currentTime,0.06);L.vol=vol;}}catch(e){}},
+stopAll:function(){for(var k in this.want){this.want[k]=0;}for(var k2 in this.loops){var L=this.loops[k2];if(L.src){try{L.src.stop();}catch(e){}}L.src=null;}},
+setMuted:function(m){this.muted=!!m;if(this.master){this.master.gain.value=m?0:1;}if(m){this.stopAll();}}
+};window.__keersyAudio=A;A.unlock();
+A.preload(['river_ambience','paddle_stroke','splash_small','splash_medium','splash_big','boat_bump','boat_ram','boost_whoosh','countdown_beep','countdown_go','jump_hop','rapids_roar','waterfall_roar','whirlpool_swirl','underwater_loop']);
+}catch(e){}})();"""
+
 func _native_brook_init() -> void:
-	if _native_brook_initialized:
+	if _web_audio_installed:
 		return
+	_web_audio_installed = true
 	_native_brook_initialized = true
-	_native_brook_eval("(function(){try{if(!window.__keersyBrookAudio){var a=new Audio('%s');a.loop=true;a.preload='auto';a.volume=0.0;window.__keersyBrookAudio=a;}}catch(e){}})();" % NATIVE_WEB_BROOK_FILE)
+	_native_brook_eval(NATIVE_WEB_AUDIO_JS)
+
+func _js_num(v: float) -> String:
+	return "%.3f" % v
 
 func _native_brook_play(vol: float) -> void:
 	_native_brook_init()
@@ -180,21 +255,44 @@ func _native_brook_play(vol: float) -> void:
 	var need_vol: bool = absf(v - _native_brook_volume) > NATIVE_WEB_BROOK_VOL_EPS or (_native_brook_volume < 0.0)
 	if _native_brook_playing and not need_vol:
 		return
-	var js: String = "(function(){try{var a=window.__keersyBrookAudio;if(!a){return;}"
-	if need_vol:
-		js += "a.volume=%.3f;" % v
-		_native_brook_volume = v
-	if not _native_brook_playing:
-		js += "if(a.paused){var p=a.play();if(p&&p.catch){p.catch(function(){});}}"
-	js += "}catch(e){}})();"
-	_native_brook_eval(js)
+	_native_brook_volume = v
+	_native_brook_eval("(function(){try{var A=window.__keersyAudio;if(A){A.loop('river_ambience',%s);}}catch(e){}})();" % _js_num(v))
+	_web_loop_active["river_ambience"] = true
 	_native_brook_playing = true
 
 func _native_brook_pause() -> void:
 	if not _native_brook_playing:
 		return
 	_native_brook_playing = false
-	_native_brook_eval("(function(){try{var a=window.__keersyBrookAudio;if(a&&!a.paused){a.pause();}}catch(e){}})();")
+	_web_loop_active["river_ambience"] = false
+	_native_brook_eval("(function(){try{var A=window.__keersyAudio;if(A){A.loop('river_ambience',0);}}catch(e){}})();")
+
+## v0.3.7 Web: drives a hazard loop (rapids / waterfall / whirlpool / underwater) in the browser.
+func _native_hazard_loop(nm: String, lv: float) -> void:
+	var active: bool = bool(_web_loop_active.get(nm, false))
+	var prev: float = float(_web_loop_applied.get(nm, -1.0))
+	if _muted or lv <= LOOP_AUDIBLE_OFF:
+		if active:
+			_web_loop_active[nm] = false
+			_web_loop_applied[nm] = 0.0
+			_native_brook_init()
+			_native_brook_eval("(function(){try{var A=window.__keersyAudio;if(A){A.loop('%s',0);}}catch(e){}})();" % nm)
+		return
+	if lv > LOOP_AUDIBLE_ON or active:
+		if active and absf(lv - prev) <= NATIVE_WEB_LOOP_VOL_EPS:
+			return
+		_native_brook_init()
+		_native_brook_eval("(function(){try{var A=window.__keersyAudio;if(A){A.loop('%s',%s);}}catch(e){}})();" % [nm, _js_num(clampf(lv, 0.0, 1.0))])
+		_web_loop_active[nm] = true
+		_web_loop_applied[nm] = lv
+
+func _native_stop_all_loops() -> void:
+	_native_brook_playing = false
+	for nm: String in LOOP_NAMES:
+		_web_loop_active[nm] = false
+		_web_loop_applied[nm] = 0.0
+	if _web_audio_installed:
+		_native_brook_eval("(function(){try{var A=window.__keersyAudio;if(A){A.stopAll();}}catch(e){}})();")
 
 ## Drives the native browser brook from the current river_ambience target level / mute state.
 func _sync_native_web_brook() -> void:
@@ -207,11 +305,12 @@ func _sync_native_web_brook() -> void:
 ## Call on first user tap / keypress so Android Chrome Web Audio API unlocks seamlessly.
 func unlock_audio() -> void:
 	if _use_native_web_brook():
-		# Create (and prime) the HTML5 element inside the user gesture.
-		_native_brook_init()
-		if _native_brook_playing and not _muted:
-			# An earlier play() outside a gesture may have been blocked by autoplay policy; retry now.
-			_native_brook_eval("(function(){try{var a=window.__keersyBrookAudio;if(a&&a.paused){var p=a.play();if(p&&p.catch){p.catch(function(){});}}}catch(e){}})();")
+		# Create / resume the browser AudioContext inside the user gesture.
+		_bypass_godot_audio_for_web()
+		if not _web_audio_installed:
+			_native_brook_init()
+		else:
+			_native_brook_eval("(function(){try{var A=window.__keersyAudio;if(A){A.unlock();}}catch(e){}})();")
 	if _muted:
 		return
 	_sync_loop_playback()
@@ -219,7 +318,15 @@ func unlock_audio() -> void:
 func set_muted(muted: bool) -> void:
 	_muted = muted
 	if AudioServer.get_bus_count() > 0:
-		AudioServer.set_bus_mute(0, _muted)
+		# v0.3.7 Web: Godot's mixer stays muted at all times.
+		AudioServer.set_bus_mute(0, true if _use_native_web_audio() else _muted)
+	if _use_native_web_audio():
+		_native_brook_init()
+		_native_brook_eval("(function(){try{var A=window.__keersyAudio;if(A){A.setMuted(%s);}}catch(e){}})();" % ("true" if _muted else "false"))
+		if _muted:
+			_native_brook_playing = false
+			for nm: String in LOOP_NAMES:
+				_web_loop_active[nm] = false
 	if _muted:
 		for nm: String in LOOP_NAMES:
 			var p: AudioStreamPlayer = _loop_players.get(nm, null)
@@ -254,6 +361,14 @@ func play(sfx_name: String, volume_linear: float = 0.85, vary_pitch: bool = true
 		return
 	var st: AudioStreamWAV = _streams.get(sfx_name, null)
 	if st == null or _one_shot_pool.is_empty():
+		return
+	if _use_native_web_audio():
+		# v0.3.7 Web: never call play() on a Godot player; the browser plays the MP3 natively.
+		_web_godot_play_blocked += 1
+		_web_oneshot_requests += 1
+		var pitch: float = pitch_override * (_rng.randf_range(0.92, 1.08) if vary_pitch else 1.0)
+		_native_brook_init()
+		_native_brook_eval("(function(){try{var A=window.__keersyAudio;if(A){A.play('%s',%s,%s);}}catch(e){}})();" % [sfx_name, _js_num(clampf(volume_linear, 0.001, 1.85)), _js_num(pitch)])
 		return
 	var p: AudioStreamPlayer = _one_shot_pool[_pool_cursor]
 	_pool_cursor = (_pool_cursor + 1) % _one_shot_pool.size()
@@ -352,7 +467,7 @@ func _apply_loop_volumes() -> void:
 		if p == null:
 			continue
 		var target_db: float = -80.0
-		if not _muted and not (nm == "river_ambience" and _use_native_web_brook()):
+		if not _muted and not _use_native_web_brook():
 			var lv: float = float(_loop_levels.get(nm, 0.0))
 			target_db = linear_to_db(lv) if lv > 0.001 else -80.0
 		# Only touch the Web Audio gain when the change is audible (> 0.25 dB).
@@ -370,10 +485,12 @@ func _sync_loop_playback() -> void:
 		var p: AudioStreamPlayer = _loop_players.get(nm, null)
 		if p == null or p.stream == null:
 			continue
-		if nm == "river_ambience" and _use_native_web_brook():
-			# v0.3.6 Web: never play the brook through Godot's mixer; the browser plays it natively.
+		if _use_native_web_brook():
+			# v0.3.7 Web: never play ANY loop through Godot's mixer; the browser plays them natively.
 			if p.playing:
 				p.stop()
+			if nm != "river_ambience":
+				_native_hazard_loop(nm, 0.0 if _muted else float(_loop_levels.get(nm, 0.0)))
 			continue
 		var lv: float = 0.0 if _muted else float(_loop_levels.get(nm, 0.0))
 		if lv > LOOP_AUDIBLE_ON and not p.playing and p.is_inside_tree():
@@ -391,7 +508,7 @@ func stop_background() -> void:
 		if p != null:
 			p.stop()
 	if _use_native_web_brook():
-		_native_brook_pause()
+		_native_stop_all_loops()
 
 func is_loop_playing(nm: String) -> bool:
 	var p: AudioStreamPlayer = _loop_players.get(nm, null)

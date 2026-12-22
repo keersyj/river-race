@@ -47,12 +47,87 @@ var _launch_dots: Array[Label] = []
 var _launch_buttons: Array[Button] = []
 var _launch_time: float = 0.0
 
+# --- v0.3.7 mobile / small-screen layout ---
+const GAME_VERSION: String = "v0.3.7"
+## -1 = auto detect, 0 = force desktop layout, 1 = force mobile layout (tests / QA screenshots).
+static var _compact_mobile_override: int = -1
+var _mobile_ui: bool = false
+var _mobile_root: Control = null
+var _mobile_mp_toggle: Button = null
+var _mobile_mp_drawer: Control = null
+var _mobile_legend: Control = null
+var _desktop_legend: Control = null
+var _mobile_course_titles: Dictionary = {}
+var _mobile_course_subs: Dictionary = {}
+var _mobile_vessel_names: Dictionary = {}
+var _mobile_vessel_traits: Dictionary = {}
+
+const MOBILE_COURSE_SUBS: Dictionary = {
+	RaceLaunchConfig.COURSE_THAMES: "Bridges & Harrods",
+	RaceLaunchConfig.COURSE_ZAMBEZI: "Waterfalls & Whirlpools",
+}
+const MOBILE_VESSEL_TRAITS: Dictionary = {
+	VesselRoster.LOG_FLUME: "Heavy & steady\nStrong bumps",
+	VesselRoster.RUBBER_DUCK: "Bouncy & agile\nQuick turns",
+	VesselRoster.KAYAK: "Nimble & swift\nHigh jumps",
+}
+
+static func set_compact_mobile_override(mode: int) -> void:
+	_compact_mobile_override = clampi(mode, -1, 1)
+
+static func get_compact_mobile_override() -> int:
+	return _compact_mobile_override
+
+## True on phones / tablets / touch browsers where the desktop menu would be unreadably small.
+func is_compact_mobile_ui() -> bool:
+	if _compact_mobile_override >= 0:
+		return _compact_mobile_override == 1
+	if OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile"):
+		return true
+	if DisplayServer.is_touchscreen_available():
+		return true
+	if OS.has_feature("web"):
+		var js: String = "(function(){try{var coarse=!!(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches);var small=Math.min(window.screen.width||9999,window.screen.height||9999)<=500;var ua=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||'');return coarse||small||ua;}catch(e){return false;}})()"
+		var v: Variant = JavaScriptBridge.eval(js, true)
+		if v is bool and v:
+			return true
+		if str(v).to_lower() == "true":
+			return true
+	return false
+
+func is_mobile_layout_active() -> bool:
+	return _mobile_ui
+
+var _bold_font: FontVariation = null
+func _bold() -> FontVariation:
+	if _bold_font == null:
+		_bold_font = FontVariation.new()
+		_bold_font.base_font = ThemeDB.fallback_font
+		_bold_font.variation_embolden = 0.75
+	return _bold_font
+
+func _mk_label(txt: String, size_px: int, col: Color, bold: bool = true, center: bool = false) -> Label:
+	var l: Label = Label.new()
+	l.text = txt
+	l.add_theme_font_size_override(&"font_size", size_px)
+	l.add_theme_color_override(&"font_color", col)
+	if bold:
+		l.add_theme_font_override(&"font", _bold())
+	if center:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
 func _ready() -> void:
 	QualitySettings.apply_preset(get_viewport(), _quality_preset)
-	_build_ui()
+	_mobile_ui = is_compact_mobile_ui()
+	if _mobile_ui:
+		_build_mobile_ui()
+	else:
+		_build_ui()
 	var ver_badge: Label = Label.new()
 	ver_badge.name = "VersionCornerBadge"
-	ver_badge.text = "v0.3.6"
+	ver_badge.text = GAME_VERSION
 	ver_badge.anchor_left = 1.0
 	ver_badge.anchor_right = 1.0
 	ver_badge.anchor_top = 0.0
@@ -65,6 +140,16 @@ func _ready() -> void:
 	ver_badge.add_theme_font_size_override(&"font_size", 15)
 	ver_badge.add_theme_color_override(&"font_color", Color(0.95, 0.96, 0.72, 0.92))
 	add_child(ver_badge)
+	if _mobile_ui:
+		# Mobile: crisp 20 px bold badge in the top-right of the compact header row.
+		ver_badge.offset_left = -150.0
+		ver_badge.offset_right = -26.0
+		ver_badge.offset_top = 14.0
+		ver_badge.offset_bottom = 56.0
+		ver_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		ver_badge.add_theme_font_size_override(&"font_size", 20)
+		ver_badge.add_theme_font_override(&"font", _bold())
+		ver_badge.add_theme_color_override(&"font_color", Color(0.98, 0.94, 0.62, 1.0))
 	_build_launch_overlay()
 	_select_course(_course_id)
 	_select_vessel(_p1_vessel_id)
@@ -117,7 +202,7 @@ func _build_launch_overlay() -> void:
 
 	var card: PanelContainer = PanelContainer.new()
 	card.name = "LaunchCard"
-	card.custom_minimum_size = Vector2(640, 0)
+	card.custom_minimum_size = Vector2(760 if _mobile_ui else 640, 0)
 	card.add_theme_stylebox_override(&"panel", _panel_style(Color(0.06, 0.16, 0.25, 0.97), Color(0.30, 0.66, 0.82, 0.95), 16, 3))
 	center.add_child(card)
 
@@ -130,6 +215,8 @@ func _build_launch_overlay() -> void:
 	title.text = "KEERSY RIVER RACE"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override(&"font_size", 42)
+	if _mobile_ui:
+		title.add_theme_font_override(&"font", _bold())
 	title.add_theme_color_override(&"font_color", Color(1.0, 0.96, 0.80))
 	v.add_child(title)
 
@@ -137,14 +224,14 @@ func _build_launch_overlay() -> void:
 	_launch_mode_label.name = "LaunchModeLabel"
 	_launch_mode_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_launch_mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_launch_mode_label.add_theme_font_size_override(&"font_size", 24)
+	_launch_mode_label.add_theme_font_size_override(&"font_size", 28 if _mobile_ui else 24)
 	_launch_mode_label.add_theme_color_override(&"font_color", Color(0.98, 0.86, 0.42))
 	v.add_child(_launch_mode_label)
 
 	_launch_vessel_label = Label.new()
 	_launch_vessel_label.name = "LaunchVesselLabel"
 	_launch_vessel_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_launch_vessel_label.add_theme_font_size_override(&"font_size", 19)
+	_launch_vessel_label.add_theme_font_size_override(&"font_size", 24 if _mobile_ui else 19)
 	_launch_vessel_label.add_theme_color_override(&"font_color", Color(0.84, 0.94, 0.99))
 	v.add_child(_launch_vessel_label)
 
@@ -174,7 +261,7 @@ func _build_launch_overlay() -> void:
 	_launch_bar.max_value = 100.0
 	_launch_bar.value = 6.0
 	_launch_bar.show_percentage = false
-	_launch_bar.custom_minimum_size = Vector2(0, 18)
+	_launch_bar.custom_minimum_size = Vector2(0, 22 if _mobile_ui else 18)
 	var bg_sb: StyleBoxFlat = StyleBoxFlat.new()
 	bg_sb.bg_color = Color(0.04, 0.11, 0.18, 1.0)
 	bg_sb.border_color = Color(0.22, 0.50, 0.66, 0.9)
@@ -191,7 +278,7 @@ func _build_launch_overlay() -> void:
 	_launch_status_label.name = "LaunchStatusLabel"
 	_launch_status_label.text = LAUNCH_STATUS_TEXT
 	_launch_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_launch_status_label.add_theme_font_size_override(&"font_size", 17)
+	_launch_status_label.add_theme_font_size_override(&"font_size", 20 if _mobile_ui else 17)
 	_launch_status_label.add_theme_color_override(&"font_color", Color(0.90, 0.97, 1.0))
 	v.add_child(_launch_status_label)
 
@@ -199,7 +286,7 @@ func _build_launch_overlay() -> void:
 	hint.text = "The first launch can take a few seconds while the river is built — please wait."
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override(&"font_size", 13)
+	hint.add_theme_font_size_override(&"font_size", 18 if _mobile_ui else 13)
 	hint.add_theme_color_override(&"font_color", Color(0.70, 0.84, 0.92))
 	v.add_child(hint)
 
@@ -326,7 +413,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.3.6  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.3.7  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
@@ -631,6 +718,8 @@ func _build_ui() -> void:
 
 	# --- Bottom Controls Legend ---
 	var legend_panel: PanelContainer = PanelContainer.new()
+	legend_panel.name = "DesktopKeyboardLegend"
+	_desktop_legend = legend_panel
 	legend_panel.add_theme_stylebox_override(&"panel", _panel_style(Color(0.04, 0.12, 0.19, 0.92), Color(0.18, 0.44, 0.58, 0.75), 10, 1))
 	root_v.add_child(legend_panel)
 
@@ -667,6 +756,9 @@ func _select_course(cid: String) -> void:
 			_course_desc_label.text = "Zambezi Gorge: Tight canyon S-bends, 2 huge waterfalls, 4 spinning whirlpools & surging whitewater rapids!"
 		else:
 			_course_desc_label.text = "The Thames: Classic London bends, bridge narrows, fast outer currents & rolling Tidal Bore Wave."
+	if _mobile_ui:
+		_restyle_mobile_selection()
+		return
 	for k: String in _course_buttons.keys():
 		var cb: Button = _course_buttons[k]
 		if k == cid:
@@ -681,12 +773,20 @@ func _select_vessel(vessel_id: String) -> void:
 	_p1_vessel_id = vessel_id
 	RaceLaunchConfig.p1_vessel_id = vessel_id
 	var r: Dictionary = VesselRoster.get_ratings(vessel_id)
-	_vessel_name_label.text = str(r["display_name"])
-	_vessel_blurb_label.text = str(VESSEL_BLURBS.get(vessel_id, ""))
+	if _vessel_name_label != null:
+		_vessel_name_label.text = str(r["display_name"])
+	if _vessel_blurb_label != null:
+		_vessel_blurb_label.text = str(VESSEL_BLURBS.get(vessel_id, ""))
 	for key: String in ["stability", "speed", "manoeuvrability", "mass", "jump_height"]:
+		if not _stat_bars.has(key):
+			continue
 		var val: float = float(r.get(key, 0.0))
 		(_stat_bars[key] as ProgressBar).value = val
 		(_stat_values[key] as Label).text = "%.1f / 5" % val
+
+	if _mobile_ui:
+		_restyle_mobile_selection()
+		return
 
 	for vid: String in _vessel_buttons.keys():
 		var b: Button = _vessel_buttons[vid]
@@ -748,3 +848,351 @@ func _mode_label(mode: RaceLaunchConfig.PlayMode) -> String:
 		RaceLaunchConfig.PlayMode.LAN_HOST: return "LAN Host Race"
 		RaceLaunchConfig.PlayMode.LAN_JOIN: return "LAN Join Race"
 		_: return "Solo Race"
+
+# =============================================================================
+# v0.3.7 — Dedicated large-font, thumb-friendly MOBILE / small-screen Main Menu
+# =============================================================================
+
+func _mobile_card_style(bg: Color, border: Color, radius: int = 16, border_w: int = 3, pad_v: int = 8) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(border_w)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
+	return sb
+
+func _style_mobile_card(btn: Button, bg: Color, border: Color, selected: bool) -> void:
+	var bw: int = 5 if selected else 3
+	var bcol: Color = Color(1.0, 0.92, 0.40) if selected else border
+	btn.add_theme_stylebox_override(&"normal", _mobile_card_style(bg, bcol, 16, bw))
+	btn.add_theme_stylebox_override(&"hover", _mobile_card_style(bg.lightened(0.08), bcol.lightened(0.15), 16, bw))
+	btn.add_theme_stylebox_override(&"pressed", _mobile_card_style(bg.darkened(0.12), bcol, 16, bw))
+	btn.add_theme_stylebox_override(&"focus", _mobile_card_style(bg.lightened(0.05), Color(1.0, 0.92, 0.40), 16, bw))
+	btn.add_theme_stylebox_override(&"disabled", _mobile_card_style(bg.darkened(0.35), border.darkened(0.4), 16, bw))
+
+func _style_mobile_button(btn: Button, bg: Color, border: Color, font_px: int) -> void:
+	btn.add_theme_stylebox_override(&"normal", _mobile_card_style(bg, border, 16, 3, 6))
+	btn.add_theme_stylebox_override(&"hover", _mobile_card_style(bg.lightened(0.08), border.lightened(0.15), 16, 3, 6))
+	btn.add_theme_stylebox_override(&"pressed", _mobile_card_style(bg.darkened(0.12), border, 16, 3, 6))
+	btn.add_theme_stylebox_override(&"focus", _mobile_card_style(bg.lightened(0.05), Color(1.0, 0.92, 0.40), 16, 4, 6))
+	btn.add_theme_stylebox_override(&"disabled", _mobile_card_style(bg.darkened(0.4), border.darkened(0.45), 16, 3, 6))
+	btn.add_theme_font_size_override(&"font_size", font_px)
+	btn.add_theme_font_override(&"font", _bold())
+	btn.add_theme_color_override(&"font_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override(&"font_hover_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override(&"font_pressed_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override(&"font_disabled_color", Color(0.75, 0.80, 0.84))
+
+func _mobile_stack(btn: Button, lines: Array) -> void:
+	# Overlay a vertical stack of big labels on top of a (text-less) Button.
+	var cc: CenterContainer = CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(cc)
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override(&"separation", 2)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cc.add_child(vb)
+	for l: Variant in lines:
+		vb.add_child(l as Label)
+
+func _build_mobile_ui() -> void:
+	var bg: ColorRect = ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.05, 0.22, 0.34, 1.0)
+	add_child(bg)
+
+	var top_band: ColorRect = ColorRect.new()
+	top_band.anchor_left = 0.0
+	top_band.anchor_top = 0.0
+	top_band.anchor_right = 1.0
+	top_band.anchor_bottom = 0.10
+	top_band.color = Color(0.08, 0.36, 0.50, 0.72)
+	add_child(top_band)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.name = "MobileMenuScroll"
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	_mobile_root = scroll
+
+	var margin: MarginContainer = MarginContainer.new()
+	margin.add_theme_constant_override(&"margin_left", 22)
+	margin.add_theme_constant_override(&"margin_right", 22)
+	margin.add_theme_constant_override(&"margin_top", 10)
+	margin.add_theme_constant_override(&"margin_bottom", 12)
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(margin)
+
+	var root_v: VBoxContainer = VBoxContainer.new()
+	root_v.add_theme_constant_override(&"separation", 10)
+	margin.add_child(root_v)
+
+	# --- Compact single-row header: title left, version badge (corner badge) right ---
+	var header: HBoxContainer = HBoxContainer.new()
+	header.name = "MobileHeader"
+	header.custom_minimum_size = Vector2(0, 50)
+	root_v.add_child(header)
+	var title: Label = _mk_label("KEERSY RIVER RACE", 36, Color(1.0, 0.96, 0.80))
+	title.name = "MobileTitle"
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(title)
+
+	# --- 2-column landscape body ---
+	var cols: HBoxContainer = HBoxContainer.new()
+	cols.name = "MobileColumns"
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override(&"separation", 18)
+	root_v.add_child(cols)
+
+	# LEFT (~62%): Course & Vessel
+	var left_panel: PanelContainer = PanelContainer.new()
+	left_panel.name = "MobileLeftPanel"
+	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_panel.size_flags_stretch_ratio = 1.63
+	left_panel.add_theme_stylebox_override(&"panel", _panel_style(Color(0.06, 0.16, 0.25, 0.94), Color(0.22, 0.56, 0.72, 0.85), 16, 2))
+	cols.add_child(left_panel)
+	var left_v: VBoxContainer = VBoxContainer.new()
+	left_v.add_theme_constant_override(&"separation", 8)
+	left_panel.add_child(left_v)
+
+	var c_hdr: Label = _mk_label("COURSE", 20, Color(0.98, 0.86, 0.42))
+	c_hdr.name = "MobileCourseLabel"
+	left_v.add_child(c_hdr)
+
+	var c_row: HBoxContainer = HBoxContainer.new()
+	c_row.add_theme_constant_override(&"separation", 14)
+	left_v.add_child(c_row)
+	for cid: String in [RaceLaunchConfig.COURSE_THAMES, RaceLaunchConfig.COURSE_ZAMBEZI]:
+		var cb: Button = Button.new()
+		cb.name = "MobileCourse_" + cid
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.custom_minimum_size = Vector2(0, 72)
+		var ct: Label = _mk_label(RaceLaunchConfig.course_display_name(cid), 26, Color(1, 1, 1), true, true)
+		var cs: Label = _mk_label(str(MOBILE_COURSE_SUBS.get(cid, "")), 17, Color(0.84, 0.95, 1.0), true, true)
+		_mobile_stack(cb, [ct, cs])
+		_mobile_course_titles[cid] = ct
+		_mobile_course_subs[cid] = cs
+		cb.pressed.connect(_select_course.bind(cid))
+		c_row.add_child(cb)
+		_course_buttons[cid] = cb
+
+	var gap: Control = Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	left_v.add_child(gap)
+
+	var v_hdr: Label = _mk_label("VESSEL", 20, Color(0.98, 0.86, 0.42))
+	v_hdr.name = "MobileVesselLabel"
+	left_v.add_child(v_hdr)
+
+	var v_row: HBoxContainer = HBoxContainer.new()
+	v_row.add_theme_constant_override(&"separation", 14)
+	v_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_v.add_child(v_row)
+	for vid: String in VesselRoster.STARTER_IDS:
+		var r: Dictionary = VesselRoster.get_ratings(vid)
+		var vb: Button = Button.new()
+		vb.name = "MobileVessel_" + vid
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		vb.custom_minimum_size = Vector2(0, 150)
+		var accent: Color = VESSEL_ACCENTS.get(vid, Color(0.3, 0.6, 0.8))
+		var stripe: ColorRect = ColorRect.new()
+		stripe.anchor_left = 0.08
+		stripe.anchor_right = 0.92
+		stripe.anchor_top = 0.0
+		stripe.anchor_bottom = 0.0
+		stripe.offset_top = 12.0
+		stripe.offset_bottom = 20.0
+		stripe.color = accent
+		stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(stripe)
+		var vn: Label = _mk_label(str(r["display_name"]), 25, Color(1, 1, 1), true, true)
+		var vt: Label = _mk_label(str(MOBILE_VESSEL_TRAITS.get(vid, "")), 19, Color(0.86, 0.95, 1.0), true, true)
+		_mobile_stack(vb, [vn, vt])
+		_mobile_vessel_names[vid] = vn
+		_mobile_vessel_traits[vid] = vt
+		vb.pressed.connect(_select_vessel.bind(vid))
+		v_row.add_child(vb)
+		_vessel_buttons[vid] = vb
+
+	# RIGHT (~38%): Big action panel
+	var right_panel: PanelContainer = PanelContainer.new()
+	right_panel.name = "MobileRightPanel"
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.size_flags_stretch_ratio = 1.0
+	right_panel.add_theme_stylebox_override(&"panel", _panel_style(Color(0.06, 0.16, 0.25, 0.94), Color(0.22, 0.56, 0.72, 0.85), 16, 2))
+	cols.add_child(right_panel)
+	var right_scroll: ScrollContainer = ScrollContainer.new()
+	right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_panel.add_child(right_scroll)
+	var right_v: VBoxContainer = VBoxContainer.new()
+	right_v.add_theme_constant_override(&"separation", 12)
+	right_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_scroll.add_child(right_v)
+
+	var solo_btn: Button = Button.new()
+	solo_btn.name = "MobilePlaySoloButton"
+	solo_btn.text = "PLAY SOLO"
+	solo_btn.custom_minimum_size = Vector2(0, 118)
+	_style_mobile_button(solo_btn, Color(0.10, 0.62, 0.42), Color(0.55, 1.0, 0.78), 34)
+	solo_btn.add_theme_stylebox_override(&"normal", _mobile_card_style(Color(0.10, 0.62, 0.42), Color(0.55, 1.0, 0.78), 20, 4, 6))
+	_launch_buttons.append(solo_btn)
+	solo_btn.pressed.connect(_launch_mode.bind(RaceLaunchConfig.PlayMode.SOLO))
+	right_v.add_child(solo_btn)
+
+	_mobile_mp_toggle = Button.new()
+	_mobile_mp_toggle.name = "MobileMultiplayerToggle"
+	_mobile_mp_toggle.text = "Multiplayer / LAN  ▸"
+	_mobile_mp_toggle.custom_minimum_size = Vector2(0, 62)
+	_style_mobile_button(_mobile_mp_toggle, Color(0.14, 0.40, 0.62), Color(0.48, 0.82, 0.98), 23)
+	_mobile_mp_toggle.pressed.connect(_toggle_mobile_multiplayer)
+	right_v.add_child(_mobile_mp_toggle)
+
+	var drawer: VBoxContainer = VBoxContainer.new()
+	drawer.name = "MobileMultiplayerDrawer"
+	drawer.add_theme_constant_override(&"separation", 10)
+	drawer.visible = false
+	right_v.add_child(drawer)
+	_mobile_mp_drawer = drawer
+
+	var split_btn: Button = Button.new()
+	split_btn.name = "MobileSplitScreenButton"
+	split_btn.text = "2-Player Split-Screen"
+	split_btn.custom_minimum_size = Vector2(0, 60)
+	_style_mobile_button(split_btn, Color(0.14, 0.44, 0.70), Color(0.48, 0.82, 0.98), 22)
+	_launch_buttons.append(split_btn)
+	split_btn.pressed.connect(_launch_mode.bind(RaceLaunchConfig.PlayMode.SPLIT_SCREEN))
+	drawer.add_child(split_btn)
+
+	var p2_row: HBoxContainer = HBoxContainer.new()
+	p2_row.add_theme_constant_override(&"separation", 10)
+	drawer.add_child(p2_row)
+	var p2_lbl: Label = _mk_label("P2 Vessel:", 20, Color(0.86, 0.95, 1.0))
+	p2_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p2_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	p2_row.add_child(p2_lbl)
+	_p2_option = OptionButton.new()
+	_p2_option.custom_minimum_size = Vector2(210, 54)
+	_p2_option.add_theme_font_size_override(&"font_size", 21)
+	_p2_option.add_theme_font_override(&"font", _bold())
+	for i: int in range(VesselRoster.STARTER_IDS.size()):
+		var vid2: String = VesselRoster.STARTER_IDS[i]
+		_p2_option.add_item(str(VesselRoster.get_ratings(vid2)["display_name"]), i)
+		if vid2 == _p2_vessel_id:
+			_p2_option.select(i)
+	_p2_option.item_selected.connect(_on_p2_vessel_selected)
+	_p2_option.get_popup().add_theme_font_size_override(&"font_size", 21)
+	p2_row.add_child(_p2_option)
+
+	var is_web: bool = OS.has_feature("web")
+	var host_btn: Button = Button.new()
+	host_btn.name = "MobileHostLanButton"
+	host_btn.text = "Host LAN Race"
+	host_btn.custom_minimum_size = Vector2(0, 58)
+	_style_mobile_button(host_btn, Color(0.56, 0.36, 0.14), Color(0.96, 0.74, 0.38), 22)
+	_launch_buttons.append(host_btn)
+	host_btn.pressed.connect(_launch_mode.bind(RaceLaunchConfig.PlayMode.LAN_HOST))
+	drawer.add_child(host_btn)
+
+	var join_row: HBoxContainer = HBoxContainer.new()
+	join_row.add_theme_constant_override(&"separation", 10)
+	drawer.add_child(join_row)
+	_ip_input = LineEdit.new()
+	_ip_input.text = RaceLaunchConfig.lan_ip
+	_ip_input.placeholder_text = "Host IP (e.g. 192.168.1.42)"
+	_ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ip_input.custom_minimum_size = Vector2(0, 56)
+	_ip_input.add_theme_font_size_override(&"font_size", 21)
+	join_row.add_child(_ip_input)
+	var join_btn: Button = Button.new()
+	join_btn.name = "MobileJoinLanButton"
+	join_btn.text = "Join LAN"
+	join_btn.custom_minimum_size = Vector2(150, 56)
+	_style_mobile_button(join_btn, Color(0.24, 0.38, 0.56), Color(0.60, 0.80, 0.96), 22)
+	_launch_buttons.append(join_btn)
+	join_btn.pressed.connect(_launch_mode.bind(RaceLaunchConfig.PlayMode.LAN_JOIN))
+	join_row.add_child(join_btn)
+
+	var ips: PackedStringArray = RaceLaunchConfig.get_local_lan_ips()
+	_lan_ip_label = _mk_label("Your LAN IP: %s" % ", ".join(ips), 18, Color(0.98, 0.90, 0.56))
+	_lan_ip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	drawer.add_child(_lan_ip_label)
+	if is_web:
+		host_btn.disabled = true
+		host_btn.text = "Host LAN (Windows app only)"
+		join_btn.disabled = true
+		_ip_input.editable = false
+		_lan_ip_label.text = "LAN play needs the Windows download."
+
+	_status_label = _mk_label("", 19, Color(1.0, 0.68, 0.58))
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	drawer.add_child(_status_label)
+
+	var spacer: Control = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_v.add_child(spacer)
+
+	# Compact touch controls hint (desktop keyboard legend is not built on mobile).
+	var hint_panel: PanelContainer = PanelContainer.new()
+	hint_panel.name = "MobileTouchHint"
+	var hsb: StyleBoxFlat = _panel_style(Color(0.04, 0.12, 0.19, 0.92), Color(0.18, 0.44, 0.58, 0.75), 12, 1)
+	hsb.content_margin_top = 8
+	hsb.content_margin_bottom = 8
+	hsb.content_margin_left = 12
+	hsb.content_margin_right = 12
+	hint_panel.add_theme_stylebox_override(&"panel", hsb)
+	right_v.add_child(hint_panel)
+	_mobile_legend = hint_panel
+	var hint_v: VBoxContainer = VBoxContainer.new()
+	hint_v.add_theme_constant_override(&"separation", 2)
+	hint_panel.add_child(hint_v)
+	hint_v.add_child(_mk_label("Left stick: Steer", 19, Color(0.92, 0.98, 1.0), true, true))
+	hint_v.add_child(_mk_label("Right: Boost, Jump/Dive, Item", 19, Color(0.92, 0.98, 1.0), true, true))
+
+func _toggle_mobile_multiplayer() -> void:
+	if _mobile_mp_drawer == null:
+		return
+	set_mobile_multiplayer_open(not _mobile_mp_drawer.visible)
+
+func set_mobile_multiplayer_open(open: bool) -> void:
+	if _mobile_mp_drawer == null:
+		return
+	_mobile_mp_drawer.visible = open
+	if _mobile_mp_toggle != null:
+		_mobile_mp_toggle.text = "Multiplayer / LAN  ▾" if open else "Multiplayer / LAN  ▸"
+
+func is_mobile_multiplayer_open() -> bool:
+	return _mobile_mp_drawer != null and _mobile_mp_drawer.visible
+
+func _restyle_mobile_selection() -> void:
+	for k: String in _course_buttons.keys():
+		var cb: Button = _course_buttons[k]
+		var sel: bool = k == _course_id
+		var col: Color = Color(0.76, 0.36, 0.16) if k == RaceLaunchConfig.COURSE_ZAMBEZI else Color(0.14, 0.52, 0.68)
+		if sel:
+			_style_mobile_card(cb, col, col.lightened(0.3), true)
+		else:
+			_style_mobile_card(cb, Color(0.10, 0.24, 0.35), Color(0.28, 0.52, 0.66), false)
+		var t: Label = _mobile_course_titles.get(k, null)
+		if t != null:
+			t.add_theme_color_override(&"font_color", Color(1, 1, 1) if sel else Color(0.80, 0.88, 0.93))
+			t.text = ("✓ " if sel else "") + RaceLaunchConfig.course_display_name(k)
+	for vid: String in _vessel_buttons.keys():
+		var b: Button = _vessel_buttons[vid]
+		var vsel: bool = vid == _p1_vessel_id
+		var accent: Color = VESSEL_ACCENTS.get(vid, Color(0.3, 0.6, 0.8))
+		if vsel:
+			_style_mobile_card(b, accent.darkened(0.45), accent, true)
+		else:
+			_style_mobile_card(b, Color(0.10, 0.24, 0.35), Color(0.28, 0.52, 0.66), false)
+		var n: Label = _mobile_vessel_names.get(vid, null)
+		if n != null:
+			n.add_theme_color_override(&"font_color", Color(1, 1, 1) if vsel else Color(0.80, 0.88, 0.93))
+			n.text = ("✓ " if vsel else "") + str(VesselRoster.get_ratings(vid).get("display_name", vid))
