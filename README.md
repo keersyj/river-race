@@ -40,6 +40,20 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 | **Flume Frenzy** | Playful arcade |
 | **Downriver Dash** | Simple and descriptive |
 
+## Play on Android (Web / GitHub Pages)
+
+**Play v0.3.0 in your phone browser:** https://keersyj.github.io/river-race/
+
+Open the link in Chrome on an Android phone and turn the phone sideways (landscape). For full-screen play like an app, use Chrome's **Add to Home screen**. Solo races against 2 AI bots work on both **The Thames** and **Zambezi Gorge**, and 2-player split-screen works too. LAN multiplayer only works in the Windows download, because browsers cannot use UDP, so the menu marks it as desktop only.
+
+**On-screen touch controls** appear automatically in the browser and on touchscreens. Desktop players can switch them on with the small **Touch: ON/OFF** button in the race HUD or on the Main Menu.
+- **Left thumb:** **LEFT** / **RIGHT** steering, **AUTO** paddle toggle (on by default, so the boat paddles by itself), and **STOP** brake.
+- **Right thumb:** **BOOST** (hold), **JUMP / DIVE** (tap to hop, hold on landing to dive underwater, tap in the air for a Backflip), **TRICK** (spin in the air or drift on the water), **ITEM**, and **CAM** (cycles Chase / Pilot POV / Wide).
+- **UNHOOK** appears and pulses while you are Hooked or Anchored. Hold it: it stops paddling for you and clears the Hook or Anchor in 2.5 s.
+- Multi-touch: each finger is tracked separately, so steering, boosting and jumping at the same time works.
+
+The web build is single-threaded WebAssembly (no SharedArrayBuffer needed), exported with the `Web` preset in `export_presets.cfg` and published to the `gh-pages` branch.
+
 ## v0.3.0 Playtest Release (Zambezi Gorge & Underwater Dive)
 - **New Course — Zambezi Gorge:** selectable on the Main Menu alongside **The Thames**. ~1.8 km canyon river with tighter S-bends, steeper terracotta & basalt cliffs, tropical rim greenery, **2 dramatic Waterfalls** (*Devil's Chute* 9 m drop & *Thunder Falls* 11 m drop), **4 spinning Whirlpools** (ride the outer rim for a slingshot boost; avoid the centre vortex pull & heavy roll!), **3 Whitewater Rapids zones** (+45% surging flow + choppy wave bounce + high turbulence), plus floating Power-Up Buoys, Spiked River Mines, and Jump Ramps.
 - **5th Vessel Attribute — Jump Height + Stamina-Cost Jumping:** Kayak (4.5), Rubber Duck (4.0), Log Flume (2.5), displayed on the Main Menu stat bars. Hopping (`Space` / `.`) scales with Jump Height and costs 12 stamina (with a scaled emergency hop if low/exhausted).

@@ -87,6 +87,11 @@ var _view_toast_p2_timer: float = 0.0
 var _bore_warn_p1: Label = null
 var _bore_warn_p2: Label = null
 
+# --- v0.3.0 Android / Web on-screen touch controls ---
+var touch_controls: TouchControlsOverlay = null
+var _touch_layer: CanvasLayer = null
+var _touch_layout_active: bool = false
+
 func _ready() -> void:
 	play_mode = RaceLaunchConfig.play_mode
 	QualitySettings.apply_preset(get_viewport(), RaceLaunchConfig.quality_preset)
@@ -444,6 +449,7 @@ func _setup_cameras_and_hud() -> void:
 		_hud_layer.add_child(_lan_banner)
 
 	_build_finish_overlay()
+	_setup_touch_controls()
 
 	cam_mode_p1 = int(RaceLaunchConfig.camera_mode)
 	cam_mode_p2 = int(RaceLaunchConfig.camera_mode)
@@ -711,6 +717,8 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 		"sec": sec_lbl,
 		"split": split_lbl,
 		"perf": perf_lbl,
+		"bl_panel": bl_panel,
+		"br_panel": br_panel,
 		"speed": speed_lbl,
 		"stamina_lbl": stamina_lbl,
 		"stamina_bar": s_pair[0],
@@ -885,6 +893,25 @@ func _sample_p1_input(tick: int) -> VesselInput:
 	item_edge = item_edge or (ji and not _p1_joy_item_prev)
 	_p1_joy_item_prev = ji
 	var p1_hop_held: bool = (hop_now if split else Input.is_action_pressed(&"hop")) or jh
+	# v0.3.0 touch controls (Android / Web): merged on top, never overriding keyboard / gamepad.
+	if touch_controls != null and touch_controls.is_active() and not _finish_shown:
+		var t_thr: float = touch_controls.get_throttle()
+		if touch_controls.is_unhook_held():
+			# Holding UNHOOK automatically stops paddling so the 2.5 s clear can run.
+			thr = minf(t_thr, 0.0)
+			clr = true
+		elif touch_controls.stop_held:
+			thr = -1.0
+		elif absf(thr) < 0.05 and t_thr > 0.0:
+			thr = t_thr
+		var t_str: float = touch_controls.get_steer()
+		if absf(str_v) < 0.05 and absf(t_str) > 0.0:
+			str_v = t_str
+		bst = bst or touch_controls.is_boost_held()
+		drf = drf or touch_controls.is_trick_held()
+		hop_edge = touch_controls.consume_jump_edge() or hop_edge
+		item_edge = touch_controls.consume_item_edge() or item_edge
+		p1_hop_held = p1_hop_held or touch_controls.is_jump_held()
 	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr, p1_hop_held)
 
 func _sample_p2_input(tick: int) -> VesselInput:
@@ -1045,6 +1072,7 @@ func _process(delta: float) -> void:
 	_sync_visuals_and_cameras(clampf(delta * 9.0, 0.0, 1.0))
 	_update_hud()
 	_update_view_and_bore_overlays()
+	_update_touch_controls()
 
 func _get_active_states() -> Dictionary:
 	if net_session != null:
@@ -1265,6 +1293,8 @@ func _poll_camera_toggles(delta_lerp: float) -> void:
 		if v2 and not _p2_view_prev:
 			cycle_camera(2)
 		_p2_view_prev = v2
+	if touch_controls != null and touch_controls.consume_cam_edge():
+		cycle_camera(1)
 	_view_toast_p1_timer = maxf(_view_toast_p1_timer - dt, 0.0)
 	_view_toast_p2_timer = maxf(_view_toast_p2_timer - dt, 0.0)
 
@@ -1451,6 +1481,45 @@ static func _fmt_time(sec: float) -> String:
 
 func _race_again() -> void:
 	get_tree().reload_current_scene()
+
+# ======================================================================
+# v0.3.0 Android / Web Touch Controls
+# ======================================================================
+
+func _setup_touch_controls() -> void:
+	_touch_layer = CanvasLayer.new()
+	_touch_layer.name = "TouchControlsLayer"
+	_touch_layer.layer = 5
+	add_child(_touch_layer)
+	touch_controls = TouchControlsOverlay.new()
+	touch_controls.name = "TouchControls"
+	touch_controls.compact = play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN
+	_touch_layer.add_child(touch_controls)
+
+func _update_touch_controls() -> void:
+	if touch_controls == null:
+		return
+	var active: Dictionary = _get_active_states()
+	var p1_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
+	var st: VesselState = active.get(p1_id, null)
+	touch_controls.attachment_active = st != null and (st.hooked_by_peer > 0 or st.anchored) and not st.finished
+	# Hide the touch buttons while the finish screen is up so its buttons stay easy to tap.
+	touch_controls.visible = not _finish_shown
+	var on: bool = touch_controls.is_active() and not _finish_shown
+	if on != _touch_layout_active:
+		_touch_layout_active = on
+		_apply_touch_hud_layout(on)
+
+## When touch buttons are shown, lift the bottom HUD panels (item slot, speed/stamina) above them.
+func _apply_touch_hud_layout(on: bool) -> void:
+	for hud: Dictionary in [_hud_p1, _hud_p2]:
+		for key: String in ["bl_panel", "br_panel"]:
+			var panel: PanelContainer = hud.get(key, null)
+			if panel == null:
+				continue
+			var h: float = panel.offset_bottom - panel.offset_top
+			panel.offset_bottom = -236.0 if on else -14.0
+			panel.offset_top = panel.offset_bottom - h
 
 func _return_to_menu() -> void:
 	if net_session != null:

@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_test_waterfall_launch_and_deep_dive()
 	_test_timed_hook_and_anchor_dive_dodge()
 	await _test_both_courses_in_race_scene()
+	await _test_touch_controls_overlay()
 
 	print("=== v0.3.0 Test Summary: %d passed, %d failed ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -241,3 +242,117 @@ func _test_both_courses_in_race_scene() -> void:
 		race.queue_free()
 		await process_frame
 	RaceLaunchConfig.course_id = RaceLaunchConfig.COURSE_THAMES
+
+# ------------------------------------------------------------------------------
+# v0.3.0 Android / Web: on-screen multi-touch controls
+# ------------------------------------------------------------------------------
+func _touch(idx: int, pos: Vector2, pressed: bool) -> void:
+	var ev: InputEventScreenTouch = InputEventScreenTouch.new()
+	ev.index = idx
+	# parse_input_event takes window coordinates; convert from viewport/canvas space.
+	ev.position = root.get_screen_transform() * pos
+	ev.pressed = pressed
+	Input.parse_input_event(ev)
+	Input.flush_buffered_events()
+
+func _test_touch_controls_overlay() -> void:
+	print("[Touch Controls Overlay — Android / Web]")
+	TouchControlsOverlay.user_override = -1
+	_check(not TouchControlsOverlay.should_show_by_default(), "Desktop (no touchscreen, not web): touch controls hidden by default")
+	RaceLaunchConfig.play_mode = RaceLaunchConfig.PlayMode.SOLO
+	RaceLaunchConfig.course_id = RaceLaunchConfig.COURSE_THAMES
+	var scene: PackedScene = load("res://scenes/thames_race.tscn")
+	var race: ThamesRace = scene.instantiate()
+	race.set_physics_process(false)
+	root.add_child(race)
+	await process_frame
+	var tc: TouchControlsOverlay = race.touch_controls
+	_check(tc != null, "Race scene creates the TouchControlsOverlay")
+	if tc == null:
+		return
+	_check(not tc.is_active(), "Overlay starts OFF on desktop")
+	var kb0: VesselInput = race._sample_p1_input(0)
+	_check(absf(kb0.throttle) < 0.01, "Keyboard idle throttle stays 0 while touch controls are OFF")
+
+	# Desktop toggle ON
+	tc.simulate_press(TouchControlsOverlay.Btn.TOGGLE, 9)
+	tc.simulate_release(9)
+	_check(tc.is_active() and TouchControlsOverlay.user_override == 1, "Touch: ON/OFF toggle switches the overlay on")
+	_check(tc.auto_paddle, "Auto-paddle is ON when touch controls are enabled")
+	var i1: VesselInput = race._sample_p1_input(1)
+	_check(i1.throttle > 0.95, "Auto-paddle drives full throttle with no key held (thr=%.2f)" % i1.throttle)
+
+	# Multi-touch: finger 0 = LEFT, finger 1 = BOOST, finger 2 = JUMP simultaneously
+	var c_left: Vector2 = tc.button_rect(TouchControlsOverlay.Btn.LEFT).get_center()
+	var c_boost: Vector2 = tc.button_rect(TouchControlsOverlay.Btn.BOOST).get_center()
+	var c_jump: Vector2 = tc.button_rect(TouchControlsOverlay.Btn.JUMP).get_center()
+	_touch(0, c_left, true)
+	_touch(1, c_boost, true)
+	_touch(2, c_jump, true)
+	_check(tc.left_held and tc.boost_held and tc.jump_held, "Three simultaneous touches tracked by index (Left + Boost + Jump)")
+	var i2: VesselInput = race._sample_p1_input(2)
+	_check(i2.steer < -0.95, "Touch LEFT steers left (steer=%.2f)" % i2.steer)
+	_check(i2.boost_pressed, "Touch BOOST holds boost")
+	_check(i2.hop_pressed and i2.hop_held, "Touch JUMP tap gives hop edge and hop held (hold on landing = dive)")
+	var i3: VesselInput = race._sample_p1_input(3)
+	_check(not i3.hop_pressed and i3.hop_held, "Hop edge fires once; JUMP stays held for the underwater dive")
+	_touch(2, c_jump, false)
+	_touch(0, c_left, false)
+	var i4: VesselInput = race._sample_p1_input(4)
+	_check(not i4.hop_held and absf(i4.steer) < 0.01 and i4.boost_pressed, "Releasing fingers 0 and 2 frees steer/jump while finger 1 keeps BOOST")
+	_touch(1, c_boost, false)
+
+	# RIGHT via programmatic press + slide from LEFT to RIGHT
+	tc.simulate_press(TouchControlsOverlay.Btn.RIGHT, 3)
+	var i5: VesselInput = race._sample_p1_input(5)
+	_check(i5.steer > 0.95, "Touch RIGHT steers right (steer=%.2f)" % i5.steer)
+	tc.simulate_release(3)
+
+	# TRICK = drift / spin, ITEM edge
+	tc.simulate_press(TouchControlsOverlay.Btn.TRICK, 4)
+	tc.simulate_press(TouchControlsOverlay.Btn.ITEM, 5)
+	var i6: VesselInput = race._sample_p1_input(6)
+	_check(i6.drift_held and i6.use_item_pressed, "TRICK holds drift/spin and ITEM fires use-item")
+	var i7: VesselInput = race._sample_p1_input(7)
+	_check(not i7.use_item_pressed, "ITEM edge fires only once per tap")
+	tc.simulate_release(4)
+	tc.simulate_release(5)
+
+	# STOP / BRAKE
+	tc.simulate_press(TouchControlsOverlay.Btn.STOP, 6)
+	var i8: VesselInput = race._sample_p1_input(8)
+	_check(i8.throttle < -0.95, "STOP / BRAKE overrides auto-paddle with full brake (thr=%.2f)" % i8.throttle)
+	tc.simulate_release(6)
+
+	# AUTO toggle off -> no auto throttle; toggle back on
+	tc.simulate_press(TouchControlsOverlay.Btn.AUTO, 7)
+	tc.simulate_release(7)
+	var i9: VesselInput = race._sample_p1_input(9)
+	_check(not tc.auto_paddle and absf(i9.throttle) < 0.01, "AUTO toggle OFF stops auto-paddle")
+	tc.simulate_press(TouchControlsOverlay.Btn.AUTO, 7)
+	tc.simulate_release(7)
+	_check(tc.auto_paddle, "AUTO toggle ON restores auto-paddle")
+
+	# UNHOOK: hold -> clear_held + paddling stopped
+	tc.attachment_active = true
+	tc.simulate_press(TouchControlsOverlay.Btn.UNHOOK, 8)
+	var i10: VesselInput = race._sample_p1_input(10)
+	_check(i10.clear_held and i10.throttle <= 0.05, "Holding UNHOOK sets clear_held and stops paddling (thr=%.2f)" % i10.throttle)
+	tc.simulate_release(8)
+	tc.attachment_active = false
+
+	# CAM cycles the camera view
+	var cam_before: int = race.cam_mode_p1
+	tc.simulate_press(TouchControlsOverlay.Btn.CAM, 2)
+	tc.simulate_release(2)
+	race._poll_camera_toggles(1.0)
+	_check(race.cam_mode_p1 == (cam_before + 1) % 3, "CAM button cycles Chase / Pilot POV / Wide")
+
+	# Toggle OFF: keyboard unaffected again
+	tc.simulate_press(TouchControlsOverlay.Btn.TOGGLE, 9)
+	tc.simulate_release(9)
+	var i11: VesselInput = race._sample_p1_input(11)
+	_check(not tc.is_active() and absf(i11.throttle) < 0.01, "Touch: OFF returns to pure keyboard / gamepad input")
+	TouchControlsOverlay.user_override = -1
+	race.queue_free()
+	await process_frame

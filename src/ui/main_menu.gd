@@ -99,7 +99,14 @@ func _build_ui() -> void:
 	margin.add_theme_constant_override(&"margin_right", 34)
 	margin.add_theme_constant_override(&"margin_top", 22)
 	margin.add_theme_constant_override(&"margin_bottom", 18)
-	add_child(margin)
+	# Scrollable so the menu stays usable on short landscape phone screens (Android browser).
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(margin)
 
 	var root_v: VBoxContainer = VBoxContainer.new()
 	root_v.add_theme_constant_override(&"separation", 14)
@@ -303,11 +310,25 @@ func _build_ui() -> void:
 	right_v.add_child(split_btn)
 
 	# LAN box
+	# Touch controls toggle (desktop users can try the Android / Web on-screen buttons).
+	var touch_btn: Button = Button.new()
+	touch_btn.custom_minimum_size = Vector2(0, 36)
+	_style_button(touch_btn, Color(0.12, 0.26, 0.36), Color(0.18, 0.36, 0.48), Color(0.40, 0.66, 0.80), 14)
+	touch_btn.text = _touch_toggle_text()
+	touch_btn.pressed.connect(func() -> void:
+		TouchControlsOverlay.set_user_enabled(not TouchControlsOverlay.should_show_by_default())
+		touch_btn.text = _touch_toggle_text())
+	right_v.add_child(touch_btn)
+
+	var is_web: bool = OS.has_feature("web")
 	var lan_sep: HSeparator = HSeparator.new()
 	right_v.add_child(lan_sep)
 
 	var lan_hdr: Label = Label.new()
 	lan_hdr.text = "LAN MULTIPLAYER  (UDP Port %d)" % GameConfig.DEFAULT_PORT
+	if is_web:
+		lan_hdr.text = "LAN MULTIPLAYER  (Desktop only — Solo works in browser)"
+		lan_hdr.add_theme_color_override(&"font_color", Color(0.70, 0.78, 0.84))
 	lan_hdr.add_theme_font_size_override(&"font_size", 15)
 	lan_hdr.add_theme_color_override(&"font_color", Color(0.76, 0.92, 0.98))
 	right_v.add_child(lan_hdr)
@@ -325,6 +346,9 @@ func _build_ui() -> void:
 	_style_button(host_btn, Color(0.56, 0.36, 0.14), Color(0.68, 0.46, 0.18), Color(0.96, 0.74, 0.38), 16)
 	host_btn.pressed.connect(_launch_mode.bind(RaceLaunchConfig.PlayMode.LAN_HOST))
 	right_v.add_child(host_btn)
+	if is_web:
+		host_btn.disabled = true
+		host_btn.text = "Host LAN Race  (Desktop only)"
 
 	var join_row: HBoxContainer = HBoxContainer.new()
 	join_row.add_theme_constant_override(&"separation", 8)
@@ -343,6 +367,11 @@ func _build_ui() -> void:
 	_style_button(join_btn, Color(0.24, 0.38, 0.56), Color(0.32, 0.48, 0.68), Color(0.60, 0.80, 0.96), 16)
 	join_btn.pressed.connect(_launch_mode.bind(RaceLaunchConfig.PlayMode.LAN_JOIN))
 	join_row.add_child(join_btn)
+	if is_web:
+		join_btn.disabled = true
+		_ip_input.editable = false
+		_lan_ip_label.text = "LAN play needs the Windows download; Solo and Split-Screen work here."
+		_lan_ip_label.add_theme_font_size_override(&"font_size", 12)
 
 	# Quality preset selector
 	var q_sep: HSeparator = HSeparator.new()
@@ -475,7 +504,14 @@ func _on_quality_selected(idx: int) -> void:
 	RaceLaunchConfig.quality_preset = _quality_preset
 	QualitySettings.apply_preset(get_viewport(), _quality_preset)
 
+func _touch_toggle_text() -> String:
+	var on: bool = TouchControlsOverlay.should_show_by_default()
+	return "Touch Controls: ON  (on-screen buttons in race)" if on else "Touch Controls: OFF  (tap to try on-screen buttons)"
+
 func _launch_mode(mode: RaceLaunchConfig.PlayMode) -> void:
+	if OS.has_feature("web") and (mode == RaceLaunchConfig.PlayMode.LAN_HOST or mode == RaceLaunchConfig.PlayMode.LAN_JOIN):
+		_status_label.text = "LAN multiplayer is desktop only — Solo works in the browser."
+		return
 	if mode == RaceLaunchConfig.PlayMode.LAN_JOIN:
 		var ip_txt: String = _ip_input.text.strip_edges()
 		if ip_txt.is_empty():
