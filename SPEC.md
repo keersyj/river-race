@@ -2,21 +2,21 @@
 
 *Draft v0.1, 22 December 2026. Written from Greg's ideas (22 Dec 2026), with extra ideas added for Greg and Jasper to pick from.*
 
-> **Working title:** *Log Flume Race* (repo name: \`log-flume-race\`). Other name ideas are in [section 1.2](#12-working-title-ideas).
+> **Title:** **Keersy River Race** (decided by Greg, 22 December 2026). **Engine:** **Godot 4.7.2**, locked for Sprint 0 (decided by Greg, 22 Dec 2026). GitHub repo: `keersyj/river-race`. Earlier name ideas are in [section 1.2](#12-game-title).
 
 ---
 
 ## Contents
 1. [Vision & Design Pillars](#1-vision--design-pillars)
 2. [Core Gameplay Loop & Controls](#2-core-gameplay-loop--controls)
-3. [River Physics & Flow-Field Model](#3-river-physics--flow-field-model) (incl. [3.5 Capsizing](#35-capsizing-the-main-delay-risk))
+3. [River Physics & Flow-Field Model](#3-river-physics--flow-field-model) (incl. [3.5 Capsizing](#35-capsizing-the-main-delay-risk), [3.6.1 Wakes](#361-wakes-are-real-gameplay-greg-22-dec-2026), [3.7 Bumping](#37-boat-to-boat-bumping--ramming))
 4. [Vessels Roster](#4-vessels-roster)
 5. [Obstacles & Track Mechanics](#5-obstacles--track-mechanics)
 6. [Power-Ups & Item Balance](#6-power-ups--item-balance)
 7. [Courses, River Biomes & Cups](#7-courses-river-biomes--cups)
 8. [Game Modes](#8-game-modes)
 9. [Audio & Visual Direction](#9-audio--visual-direction)
-10. [Engine Selection & Performance Targets](#10-engine-selection--performance-targets)
+10. [Engine (Godot 4.7.2, locked) & Performance Targets](#10-engine-godot-472-locked--performance-targets)
 11. [Zero-Lag Multiplayer Architecture](#11-zero-lag-multiplayer-architecture)
 12. [UI/UX & Accessibility](#12-uiux--accessibility)
 13. [Risks & Open Decisions](#13-risks--open-decisions)
@@ -42,7 +42,7 @@ Greg's hard requirement drives every technical decision: **"It must be no lags i
 | **Flume Frenzy** | Playful, arcade |
 | **Downriver Dash** | Simple, describes the game |
 
-The repo stays \`log-flume-race\` whichever title is chosen.
+The game lives in the GitHub repo `keersyj/river-race`.
 
 ### 1.3 Design pillars
 1. **The river is the track.** The water moves, so the fast line is something you *read*: outer-bend currents, eddies, rapids tongues and bore waves. Skill means river-reading, not just steering.
@@ -64,7 +64,7 @@ The repo stays \`log-flume-race\` whichever title is chosen.
 ## 2. Core Gameplay Loop & Controls
 
 ### 2.1 Moment-to-moment loop
-\`\`\`
+```
   Read the river ──► Pick a line (fast current / shortcut / slalom gate)
         ▲                           │
         │                           ▼
@@ -74,11 +74,16 @@ The repo stays \`log-flume-race\` whichever title is chosen.
   Attack / defend ──► Dodge sharks & obstacles ──► Reach the next checkpoint / finish
         │
         └──► Hit hard / lose balance ──► CAPSIZE ──► climb back on board (~2–3 s) ──┘
-\`\`\`
+```
 
 ### 2.2 Race structure
-- A race is **3 laps** of a looping river circuit by default, or a **point-to-point descent** from a mountain source to a lake/sea finish (some courses).
-- **Checkpoints** along the river stop players cutting across land or going backwards for long.
+- **Default race format (Greg, 22 Dec 2026): a point-to-point race downriver in 3 timed sections.** Rivers flow one way and have waterfalls, so a river can't sensibly loop back to its start. Each race runs from a start at the top of the river to a finish at the bottom, split by two **section gates**:
+  - **Section 1:** start → Section 1 gate. The section time is recorded.
+  - **Section 2:** Section 1 gate → Section 2 gate. The section time is recorded.
+  - **Section 3 (Finish):** Section 2 gate → finish line. Total time and finishing order are recorded.
+  - The HUD shows the current section ("Section 2/3") and the running total time, plus section splits in Time Trial.
+- **Loops are reserved for special courses** where a loop makes sense: **lakes** (and lake arenas), or a **log flume with a lift hill** that carries vessels back to the top. Loop courses can run 3 laps.
+- **Section gates and checkpoints** along the river stop players cutting across land or going backwards for long, and give respawn points.
 - **Capsizing is the main delay risk** *(Greg)*: mistakes, hard hits and lost balance tip you over, and you must watch your racer climb back on board before racing on (see [3.5](#35-capsizing-the-main-delay-risk)).
 - **Respawn buoys:** only for leaving the river entirely (e.g. falling off a waterfall into a cave or out of bounds) or getting stuck; you respawn at the last checkpoint after ~1.5 s, with a short speed boost. Ordinary capsizes are handled by the climb-back-on-board recovery, not a respawn.
 
@@ -88,13 +93,16 @@ The repo stays \`log-flume-race\` whichever title is chosen.
 | Steer | Left stick | A / D or ← / → |
 | Paddle / accelerate | RT (Right trigger), or hold for auto-paddle assist | W / ↑ |
 | Brake / back-paddle | LT | S / ↓ |
-| **Carve (drift)** | LB / RB (hold while turning) | Shift / Space |
-| Hop (small jump to start a carve or dodge a low obstacle) | A | Space (if Shift is drift) or Ctrl |
-| Use item (tap forward / hold back to trail behind) | X (forward), B (backward) | E / Q |
-| Lean / balance (SUP, surfboard, barrel) and **counter-lean to save a capsize** | Right stick left/right | Z / C |
+| **Carve (drift)** | LB / RB (hold while turning) | **Shift** |
+| **Hop** (small jump to start a carve or dodge a low obstacle) | A | **Space** |
+| **Boost** (use a stored carve boost / mini-turbo) | Right stick click (R3) | **F** or **Right-Click** |
+| **Use item** (tap forward / hold + brake to trail behind) | X (forward), B (backward) | **Tab** |
+| **Lean / balance** (SUP, surfboard, barrel) and **counter-lean to save a capsize** | Right stick left/right | **Q** (left) / **E** (right) |
 | Look back | Y | R |
 | Trick (in air off waterfalls / ramps) | Flick right stick | Arrow keys in air |
 | Horn / emote | D-pad | 1–4 |
+
+Keyboard bindings match the input map in `project.godot`: `Shift` = drift, `Space` = hop, `F` / Right-Click = boost, `Q`/`E` = lean, `Tab` = use item. All controls are remappable.
 
 **Assist options:** auto-accelerate, steering assist (gently follows the river), auto-balance for tippy vessels, and simplified controls for younger players.
 
@@ -137,7 +145,7 @@ Each river is built around a **centreline spline** (a smooth 3D curve down the r
 Every vessel, at every simulation tick, asks the flow field: *"At my position and this tick's time, what is the water velocity, height, normal and turbulence?"* The answer is computed from the same data and the same math on the server and on every client.
 
 ### 3.3 Bend currents: apex vs flow
-\`\`\`
+```
           outer bank (fast current, deep)
         ╭───────────────────────────────╮
    ────►│  ═══════════════►►►►►►►►►►    │  fast water swings wide
@@ -145,7 +153,7 @@ Every vessel, at every simulation tick, asks the flow field: *"At my position an
         │   ◄◄ eddy (slow / reverse)    │  inner bank (slow, shallow)
         ╰───────────────╮   ╭───────────╯
                         │   │
-\`\`\`
+```
 - **Outer bend:** strongest downstream push. Fast, but it carries you wide towards the bank and rocks.
 - **Inner bend:** slower water and **eddies** that can push slightly upstream. A good place to turn sharply (like a racing apex), but you lose the current's help.
 - **Skill choice:** heavy, stable vessels can hold the outer current; nimble vessels can cut the inside eddy line. Items like the **Wind Gust** or **Anchor** can change which line is best.
@@ -153,11 +161,11 @@ Every vessel, at every simulation tick, asks the flow field: *"At my position an
 ### 3.4 Vessel motion model (arcade, deterministic)
 Each vessel is a lightweight rigid body with arcade handling, stepped at a **fixed 60 Hz** tick:
 1. **Paddle / motor thrust** along the vessel's heading, limited by top speed.
-2. **Flow advection:** the vessel is carried by the local water velocity (scaled by its *Draft / Current Sensitivity* stat).
+2. **Flow advection:** the vessel is carried by the local water velocity (light, shallow vessels such as the Rubber Ring, Flamingo and Giant SUP are carried more strongly; heavy vessels such as the Log Flume less).
 3. **Lateral grip / carve:** sideways slip is damped; carving lowers grip for stylish slides and charges the mini-turbo.
 4. **Buoyancy & orientation:** the hull follows the water surface height and normal (pitch/roll from waves), with spring-damper smoothing.
 5. **Turbulence:** in rapids, add small deterministic bumps (from a seeded noise keyed by tick and position) and lower grip.
-6. **Collisions:** banks, rocks, other vessels, obstacles; solved with simple shapes (capsules/boxes) for stability and speed.
+6. **Collisions:** banks, rocks, other vessels, obstacles; solved with simple shapes (capsules/boxes) for stability and speed. Vessel-to-vessel bumps are **mass-weighted** (see [3.7](#37-boat-to-boat-bumping--ramming)).
 
 **Determinism rules:** fixed timestep; same tick order for all vessels; seeded randomness only; no dependence on frame rate; physics written in engine-independent, deterministic code (or a fixed-point / locked-float setup if needed). This lets the client re-simulate ("replay") its own inputs during reconciliation ([11.5](#115-client-side-prediction--server-reconciliation)).
 
@@ -172,13 +180,13 @@ Each vessel tracks a **balance / tilt value** (how far it is leaning, plus how f
 
 | Stability | Capsize threshold | Vessels | Feel |
 |---|---|---|---|
-| **5** | Very high | Log Flume, Whitewater Raft | Very hard to flip; only the biggest hits, drops or whirlpool centres tip them |
-| **4** | High | Lilo, Outrigger Canoe | Hard to flip; forgiving in rapids |
+| **5** | Very high | Log Flume, Whitewater Raft, Giant SUP | Very hard to flip; only the biggest hits, drops or whirlpool centres tip them |
+| **4** | High | Lilo, Outrigger Canoe, Inflatable Flamingo Float | Hard to flip; forgiving in rapids (the Flamingo is very buoyant) |
 | **3** | Medium | Rubber Duck, Jet Ski, Airboat | Balanced |
-| **2** | Low | Giant SUP, Rubber Ring, Inflatable Flamingo Float | Tippy; needs care in heavy water |
-| **1** | Very low | Kayak\*, Surfboard, Barrel / Tin Tub | Tips easily; high skill ceiling |
+| **2** | Low | Kayak, Rubber Ring | Tippy; needs care in heavy water |
+| **1** | Very low | Surfboard, Barrel / Tin Tub | Tips easily; high skill ceiling |
 
-*Kayak is rated Stability 3 today but is listed as tippy here, following the brief for this mechanic. See the open question in [13.2](#132-open-decisions-for-greg--jasper). Likewise, Giant SUP is rated Stability 2 (tippy) in [4.2](#42-the-fleet) but listed as very stable in the brief. Until Greg decides, the table above follows the brief's grouping for capsizing, and the Stability numbers in 4.2 stay as they are.
+These groupings match the Stability ratings in the fleet table ([4.2](#42-the-fleet)). Following Greg's capsizing brief, the **Giant SUP has high Stability** (and high Mass), so it is hard to flip, and the **Kayak has low Stability** (and low Mass), so it tips easily (see resolved decision 9 in [13.2](#132-open-decisions-for-greg--jasper)).
 
 What pushes a vessel towards capsizing:
 - **Heavy rapids** and **holes (stoppers)** that grab the bow.
@@ -225,45 +233,70 @@ What pushes a vessel towards capsizing:
 
 ### 3.6 Visual water vs gameplay water
 - **Gameplay** uses the shared, deterministic flow field above.
-- **Visuals** can add purely cosmetic detail on top: GPU ripples, foam particles, spray, reflections, wakes from each boat. Cosmetic detail never affects gameplay, so it can be scaled down on weaker PCs without changing the race.
+- **Visuals** can add purely cosmetic detail on top: GPU ripples, foam particles, spray and reflections. Purely cosmetic detail never affects gameplay, so it can be scaled down on weaker PCs without changing the race.
+
+#### 3.6.1 Wakes are real gameplay *(Greg, 22 Dec 2026)*
+Wakes are **not** cosmetic. Greg pointed out that the earlier draft called wakes cosmetic here while other sections let you surf them; wakes are now gameplay everywhere:
+- **Surfable V-wakes:** every moving vessel leaves a deterministic **V-shaped wake** (two wave ridges spreading behind it). Riding along a wake ridge, or catching its face, gives a **speed boost**. This powers **drafting** and the slingshot past a rival ahead, and is part of the **Wave ride** skill ([2.4](#24-signature-river-skills)).
+- **Sideways wake crossings:** crossing another vessel's wake at an angle **nudges your roll and balance**, pushing you towards a tilt. On tippy, low-Stability vessels this can lead to a wobble or even a capsize ([3.5](#35-capsizing-the-main-delay-risk)). Wake size grows with the vessel's **Mass** and speed, so a heavy Log Flume leaves a wake that can unsettle a light Kayak.
+- **Deterministic and networked:** gameplay wakes are computed from each vessel's position, heading, speed and Mass on the fixed 60 Hz tick (a short history of wake segments), never from GPU visuals. They are therefore identical on the server and every client, and are predicted and reconciled like the rest of the simulation. The pretty foam and displacement drawn on screen follow the gameplay wake but add nothing to it.
+- **Quality presets** may simplify how wakes *look*, but the gameplay wake (boost and roll nudge) is the same on every preset.
+- Sprint 0 tests **surfing** a wake as part of the "no lag" pass mark ([11.12](#1112-network-testing--the-no-lag-pass-mark)).
+
+### 3.7 Boat-to-boat bumping & ramming
+Greg's review *(22 Dec 2026)*: *"What happens when boats bump? This is the biggest multiplayer gap. You see your own boat now, but rivals slightly in the past. At 100 ms ping that's roughly 165 ms, or about 2.5 m at 15 m/s, so bumps will feel wrong."*
+
+**The interpolation offset.** Your own boat is shown at the present (predicted), but rival boats are drawn from interpolated snapshots slightly in the past: about half the round-trip ping plus the interpolation delay (~2 snapshots, ~66 ms at 30 Hz). At **100 ms ping** a rival is shown roughly **165 ms in the past**, which at **15 m/s** is about **2.5 m** behind where the server has it. A naive "bump when the boats touch on my screen" would therefore feel wrong: you'd hit a rival that isn't really there, or pass through one that is.
+
+**Our approach:**
+1. **Soft water-cushion separation:** when vessels come close, a soft cushion of water pushes them apart sideways before the hulls overlap hard. Contacts are forgiving and gradual, so small position differences from interpolation don't cause sudden, jarring hits.
+2. **Server-authoritative, mass-weighted bump impulses:** the **server** decides every bump on the fixed 60 Hz tick from the true (present) positions of both vessels, and applies an impulse weighted by **Mass**: the heavier vessel pushes the lighter one further; equal masses split the push. Bumps can add tilt, so a hard ram from a heavy boat can push a tippy vessel towards a capsize.
+3. **Lag-compensated ramming checks:** for deliberate rams, the server can use the attacker's view (bounded rewind, as for hooks in [11.7](#117-lag-compensation-for-hits-hooks--shark-attacks)) so a ram that looked like a hit on the attacker's screen counts.
+4. **Smooth presentation:** your own boat's bump reaction is reconciled and smoothed; the rival's reaction is shown through interpolation, with a bump splash and sound at the contact so the hit reads clearly.
+
+**Sprint 0 requirement:** **2-boat ramming** is tested in Sprint 0 (not just racing), head-on, side-by-side and rear-ending, with heavy vs light vessels, under the pass-mark network condition of **150 ms RTT ping with 2% packet loss** ([11.12](#1112-network-testing--the-no-lag-pass-mark)).
 
 ---
 
 ## 4. Vessels Roster
 
-### 4.1 Stats
-Each stat is rated **1–5** (5 = best). Stats are a starting point for tuning during playtests.
+### 4.1 Stats: Greg's 4 key vessel attributes
+**Greg (22 Dec 2026):** *"Key attributes for vessels: Stability, straight line speed, manoeuvrability, mass affecting collisions/bumps."*
 
-| Stat | Meaning |
+Each vessel is rated on these **4 core attributes**, each **1–5**. Ratings are a starting point for tuning during playtests.
+
+| Attribute | Meaning |
 |---|---|
-| **Top Speed** | Maximum speed on flat water |
-| **Acceleration** | How quickly the vessel reaches speed (and recovers after a hit) |
-| **Carving / Turn Rate** | How sharply it turns and how well it drifts |
-| **Stability / Weight** | Resistance to being spun, tipped, pushed or knocked off line (heavy = stable). Directly sets the **capsize threshold** ([3.5](#35-capsizing-the-main-delay-risk)) |
-| **Wave-Riding Bonus** | Extra speed and control when surfing waves, wakes and bore waves |
-| **Draft / Current Sensitivity** | How strongly the current carries it (high = gains more from fast currents, but is pushed around more by whirlpools and eddies) |
+| **Stability** | Capsize resistance. Directly sets the **capsize threshold** ([3.5](#35-capsizing-the-main-delay-risk)): high Stability = hard to flip, low Stability = tips easily |
+| **Straight-line speed** | Top speed on flat water, and how well the vessel holds speed downriver |
+| **Manoeuvrability** | How sharply it turns and carves, and how well it drifts and threads tight lines |
+| **Mass** | Weight in **collisions and bumps**: heavier vessels push lighter ones further and are knocked less off line; heavier, faster vessels also leave bigger wakes ([3.7](#37-boat-to-boat-bumping--ramming)) |
+
+Other handling quirks (acceleration, wave and wake riding, how strongly the current carries a vessel) are described in each vessel's personality and tuned from these four attributes; they are no longer separate rated stats.
 
 ### 4.2 The fleet
-| Vessel | Top Speed | Accel | Carving | Stability | Wave-Ride | Draft | Personality |
-|---|---|---|---|---|---|---|---|
-| **Log Flume** *(Greg)* | 4 | 2 | 2 | 5 | 3 | 4 | A hollowed-out giant log, heavy and unstoppable. Ploughs through bumps and anchors barely slow it, but it turns like a barge. Water splashes over the bow. |
-| **Giant SUP** *(Greg)* | 3 | 4 | 4 | 2 | 4 | 2 | Huge stand-up paddleboard; the rider stands and leans. Great handling and rhythm-paddle boosts, but tippy: big hits can make the rider wobble or fall in. |
-| **Kayak** *(Greg)* | 4 | 4 | 5 | 3 | 3 | 3 | Sleek whitewater kayak. Best carver, rolls back upright after a flip (Eskimo roll animation). The all-round "pro" choice. |
-| **Surfboard** *(Greg)* | 3 | 3 | 4 | 1 | 5 | 3 | King of waves. Huge bonus on bore waves, standing waves and wakes; weak in flat pools and easily knocked over. |
-| **Whitewater Raft** *(new)* | 3 | 3 | 3 | 5 | 4 | 4 | Big inflatable raft with a crew of paddlers. Very stable, bouncy in rapids, fun crew cheers. Slower to get going. |
-| **Jet Ski / PWC** *(new)* | 5 | 5 | 3 | 3 | 2 | 2 | Fastest top speed and rocket acceleration, with a rooster-tail spray. Poor at wave riding and slides wide in turns. |
-| **Inflatable Flamingo Float** *(new)* | 2 | 3 | 3 | 2 | 3 | 5 | Giant pink flamingo (or swan) pool float. Slow, silly and light: the current carries it along like a leaf, so it gains most from fast currents, and wind gusts blow it further. Comic favourite. |
-| **Outrigger Canoe** *(new)* | 4 | 3 | 3 | 4 | 4 | 3 | Long canoe with a side float. Stable, good wave rider, turns better one way than the other (small quirk to master). |
-| **Airboat** *(new)* | 5 | 4 | 2 | 3 | 1 | 1 | Flat-bottomed boat with a giant rear fan. Very fast, barely affected by currents, but clumsy in turns and bad on waves. Loud and characterful. |
-| **Barrel / Tin Tub** *(new)* | 3 | 5 | 5 | 1 | 2 | 4 | A wooden barrel or tin bath tub. Spins on the spot, accelerates quickly, hopelessly unstable. High skill ceiling, very funny. |
-| **Rubber Duck** (Giant Inflatable Rubber Duck) *(Greg, basic starter)* | 3 | 3 | 3 | 3 | 3 | 3 | A giant yellow inflatable rubber duck with a cheerful squeak on every bump. Balanced, friendly and easy to drive: the classic starter vessel for new and younger players. |
-| **Lilo** (Inflatable Air Mattress / Pool Lounger) *(Greg, basic starter)* | 2 | 3 | 2 | 4 | 5 | 4 | A long inflatable pool lounger. Slow and lazy to turn, but very floaty and comfy: it rides waves and bore waves beautifully and shrugs off small bumps. Great for relaxed cruising. |
-| **Rubber Ring** (Inflatable Swim Ring / Tube) *(Greg, basic starter)* | 3 | 4 | 4 | 2 | 3 | 5 | An inflatable swim ring / tube that spins as it drifts. Quick off the line and carried along strongly by fast currents, but light, so big hits and whirlpools spin it around. |
+| Vessel | Stability | Straight-line speed | Manoeuvrability | Mass | Personality |
+|---|---|---|---|---|---|
+| **Log Flume** *(Greg)* | 5 | 4 | 2 | 5 | A hollowed-out giant log, heavy and unstoppable. Ploughs through bumps and anchors barely slow it, but it turns like a barge. Leaves a big wake. Water splashes over the bow. |
+| **Giant SUP** *(Greg)* | 5 | 3 | 4 | 4 | Huge, wide stand-up paddleboard; the rider stands and leans. **High Stability and high Mass**, so it is hard to flip and hard to bump off line, with good handling and rhythm-paddle boosts. |
+| **Kayak** *(Greg)* | 2 | 4 | 5 | 1 | Sleek whitewater kayak. **Best manoeuvrability** and fast, but **low Stability and low Mass**: agile and quick, yet easy to bump aside and easy to capsize. High skill ceiling; rolls back upright with an Eskimo-roll-style climb-back animation. |
+| **Surfboard** *(Greg)* | 1 | 3 | 4 | 1 | King of waves. Superb on bore waves, standing waves and wakes; weak in flat pools, light, and easily knocked over. |
+| **Whitewater Raft** *(new)* | 5 | 3 | 3 | 5 | Big inflatable raft with a crew of paddlers. Very stable and heavy, bouncy in rapids, fun crew cheers. Slower to get going. |
+| **Jet Ski / PWC** *(new)* | 3 | 5 | 3 | 3 | Fastest straight-line speed and rocket acceleration, with a rooster-tail spray. Slides wide in turns. |
+| **Inflatable Flamingo Float** *(new)* | 4 | 2 | 3 | 2 | Giant pink flamingo (or swan) pool float. Slow, silly and light, but **very stable and buoyant**: it bobs over waves, wakes and bumps instead of tipping, and the current carries it along like a leaf. Comic favourite, and no longer the weakest overall. |
+| **Outrigger Canoe** *(new)* | 4 | 4 | 3 | 3 | Long canoe with a side float. Stable, good wave rider, turns better one way than the other (small quirk to master). |
+| **Airboat** *(new)* | 3 | 5 | 2 | 4 | Flat-bottomed boat with a giant rear fan. Very fast and fairly heavy, barely affected by currents, but clumsy in turns. Loud and characterful. |
+| **Barrel / Tin Tub** *(new)* | 1 | 3 | 5 | 1 | A wooden barrel or tin bath tub. Spins on the spot, accelerates quickly, light and hopelessly unstable. High skill ceiling, very funny. |
+| **Rubber Duck** (Giant Inflatable Rubber Duck) *(Greg, basic starter)* | 3 | 3 | 3 | 2 | A giant yellow inflatable rubber duck with a cheerful squeak on every bump. Balanced, friendly and easy to drive: the classic starter vessel for new and younger players. One of the 3 boats in the first playtest. |
+| **Lilo** (Inflatable Air Mattress / Pool Lounger) *(Greg, basic starter)* | 4 | 2 | 2 | 2 | A long inflatable pool lounger. Slow and lazy to turn, but very floaty and comfy: it rides waves and bore waves beautifully and shrugs off small bumps. Great for relaxed cruising. |
+| **Rubber Ring** (Inflatable Swim Ring / Tube) *(Greg, basic starter)* | 2 | 3 | 4 | 1 | An inflatable swim ring / tube that spins as it drifts. Quick off the line and carried along strongly by fast currents, but light, so big hits and whirlpools spin it around. |
 
 ### 4.3 Balance notes
-- **Basic starter vessels** *(Greg, 22 Dec 2026)*: **Rubber Duck**, **Lilo** and **Rubber Ring** are simple, friendly inflatables that are available from the start, alongside Greg's four original vessels. Their stats are deliberately middle-of-the-road to forgiving (stat totals 18–21, in line with the rest of the fleet), so beginners can jump in without being at a big disadvantage, while skilled players still get more out of the specialist vessels.
-- No vessel should be best at everything. Speed boats (Jet Ski, Airboat) pay with carving or wave-riding; nimble boats (Kayak, Barrel) pay with stability or top speed.
-- **Weight classes** (light / medium / heavy) decide who gets bumped in collisions: heavy pushes light.
+- **Basic starter vessels** *(Greg, 22 Dec 2026)*: **Rubber Duck**, **Lilo** and **Rubber Ring** are simple, friendly inflatables that are available from the start, alongside Greg's four original vessels. Their attributes are deliberately middle-of-the-road to forgiving, in line with the rest of the fleet, so beginners can jump in without being at a big disadvantage, while skilled players still get more out of the specialist vessels.
+- **No vessel should be best at everything.** Every vessel trades one attribute for another: the Jet Ski and Airboat are fastest but less manoeuvrable; the Log Flume and Raft are stable and heavy but turn slowly.
+- **Kayak rebalance** *(Greg's review, 22 Dec 2026)*: the Kayak used to be the best carver with no stat below 3, which made it overpowered. It keeps the best **Manoeuvrability (5)** and good **Straight-line speed (4)**, but now has **low Stability (2)** and **low Mass (1)**: agile and fast, but easy to bump aside and easy to capsize.
+- **Inflatable Flamingo Float buff** *(Greg's review)*: it used to be the weakest vessel overall. It now has **high Stability (4)** thanks to its very buoyant inflatable body, and handles waves and wakes well by bobbing over them, so its low speed is balanced by being forgiving and fun.
+- **Mass decides bumps:** in vessel-to-vessel collisions the heavier vessel pushes the lighter one further ([3.7](#37-boat-to-boat-bumping--ramming)). Mass classes: light (1–2), medium (3), heavy (4–5).
 - **Stability and capsizing** *(Greg)*: Stability decides how easily a vessel capsizes, and capsizing is the main delay risk. Stable vessels are forgiving; tippy vessels are often faster or more agile but punish mistakes with the climb-back-on-board animation ([3.5](#35-capsizing-the-main-delay-risk)).
 - Vessels can be **customised** later: colours, stickers, flags, crew characters (could reuse Whiteboard World's custom character portrait idea).
 - Unlockables: win cups to unlock new vessels and liveries. The basic starter vessels (Rubber Duck, Lilo, Rubber Ring) and Greg's four original vessels are unlocked from the start.
@@ -279,8 +312,8 @@ Each stat is rated **1–5** (5 = best). Stats are a starting point for tuning d
 | **Rapids** *(Greg)* | Churning whitewater: turbulent bounce, high speed, **low traction** (you slide more). | Use the smooth "tongue" of fast water between rocks; avoid holes (stoppers) that grab and hold you. |
 | **Differing currents around bends** *(Greg)* | Outer bend current is faster; inner bend has slower water and eddies. | Choose apex vs flow depending on vessel, position and items. |
 | **Shark attacks** *(Greg)* | A **fin** appears and circles, telegraphing for ~1.5 s with music sting and a fin trail. Then the shark **lunges/chomps**: chucks the racer into the air (losing speed and possibly the held item) or **steals the held power-up**. | Dodge by hopping or carving aside when the fin dives; counter with a paddle bash, a hop onto its back (bonus!), or scare it off with a Life Preserver Shield. Sharks can be **lured** towards rivals with Shark Bait. Cartoon, not scary-gory: the shark is a cheeky character. |
-| **Slalom poles** *(Greg)* | Gates of poles suspended over the river: **downstream gates** (green) and **upstream gates** (red, must be passed in reverse direction, whitewater-slalom style). Optional gates give bonuses; some courses have mandatory gates. | Thread cleanly to build a **combo / boost meter**; clipping a pole slows or spins you and breaks the combo. Perfect combos give a big boost. |
-| **Icebergs** *(Greg)* | **Drifting icebergs** float slowly with the current, changing the racing line each lap. **Calving icebergs** crack (with a loud crack and falling chunks as a warning), then break apart and drop ice into the river, sending out a sudden **wave surge** in a ring. **Partly submerged ice shelves** sit just under the surface as pale blue patches. | **Collisions depend on weight:** heavy, stable craft (Log Flume, Whitewater Raft) can glance off an iceberg or chip off small **bergy bits**, while lighter craft (Surfboard, Barrel, Flamingo) spin out or bounce off. Partly submerged shelves slow and bump boats that ride over them; light, shallow-draft craft skim over more easily. Time your approach to a calving and **surf the surge wave** for a boost, or hop over it. Icebergs drift on the shared flow field, and calving happens on server-scheduled ticks, so every player sees the same ice at the same time. |
+| **Slalom poles** *(Greg)* | Gates of poles suspended over the river. In standard races, gates are **downstream gates** (green) only, so the race keeps flowing downriver. **Upstream gates** (red, passed in reverse direction, whitewater-slalom style) appear **only in Slalom Challenge mode** *(Greg's review, 22 Dec 2026)*, where paddling back upstream is part of the challenge. Optional gates give bonuses; some courses have mandatory gates. | Thread cleanly to build a **combo / boost meter**; clipping a pole slows or spins you and breaks the combo. Perfect combos give a big boost. |
+| **Icebergs** *(Greg)* | **Drifting icebergs** float slowly with the current, changing the racing line as they drift. **Calving icebergs** crack (with a loud crack and falling chunks as a warning), then break apart and drop ice into the river, sending out a sudden **wave surge** in a ring. **Partly submerged ice shelves** sit just under the surface as pale blue patches. | **Collisions depend on weight:** heavy, stable craft (Log Flume, Whitewater Raft) can glance off an iceberg or chip off small **bergy bits**, while lighter craft (Surfboard, Barrel, Flamingo) spin out or bounce off. Partly submerged shelves slow and bump boats that ride over them; light, shallow-draft craft skim over more easily. Time your approach to a calving and **surf the surge wave** for a boost, or hop over it. Icebergs drift on the shared flow field, and calving happens on server-scheduled ticks, so every player sees the same ice at the same time. |
 | **Sewage & poop obstacles (The Thames)** *(Greg)* | Cheeky, cartoonish hazards on The Thames course, loosely inspired by real storm overflows. **Storm-overflow sewage slicks:** murky brown-green patches that bubble up from riverside overflow pipes, with gurgling sounds and comic stink lines as a warning; driving through one makes your vessel sluggish and slippery for a short time. **Floating poop:** cartoon poop (with little eyes) bobbing in the current; hitting one causes a brief **splatter on your screen**, like the Blooper ink in *Mario Kart*, and a short slowdown. | Steer around slicks and floating poop, or **hop** over floating poop. Watch for bubbles and stink lines before a slick appears. A Life Preserver Shield or a quick Paddles burst clears the splatter and recovers speed. Playful and silly, never gross-out: rounded cartoon shapes, comic sound effects. |
 
 ### 5.2 Additional obstacles & track features
@@ -377,10 +410,11 @@ All launch courses are **loosely based on real, iconic rivers**. They borrow eac
 Later cups could add more real-river-inspired courses (e.g. the Nile, the Mekong, the Rhine, the Dart or Tryweryn slalom courses), plus themed twists such as **Jungle Falls** (night course with glowing water), **Volcano River** (lava-warmed steam vents), **City River Festival** (fireworks, cheering crowds), **Haunted Swamp** (ghost boats, fog).
 
 ### 7.2 Course pipeline
-- Block out the river spline and banks in **greybox** first; test flow and lap times with a debug boat.
+- Block out the river spline and banks in **greybox** first; test flow and section times with a debug boat.
 - Tune flow-field curves (bend currents, rapids, eddies) with debug overlays showing current arrows.
 - Then art pass: terrain, foliage, props, water materials, lighting.
-- Target lap time: **60–90 s**; 3 laps ≈ 3–4.5 min per race.
+- Target time per **section**: **60–90 s**; 3 timed sections ≈ 3–4.5 min per point-to-point race.
+- River courses are **point-to-point** (start upstream, finish downstream). Loops are only used for lake courses or a log flume with a lift hill ([2.2](#22-race-structure)).
 
 ---
 
@@ -389,14 +423,14 @@ Later cups could add more real-river-inspired courses (e.g. the Nile, the Mekong
 | Mode | Players | Description |
 |---|---|---|
 | **Grand Prix** | 1–8 (+ bots) | A cup of 4 courses; points per finishing position (e.g. 15-12-10-8-6-4-2-1); podium and trophy ceremony. Difficulty: Gentle / Rapid / Torrent. |
-| **Race (VS)** | 2–8 (+ bots) | Single races with custom rules: items on/off, laps, teams. |
+| **Race (VS)** | 2–8 (+ bots) | Single point-to-point races with custom rules: items on/off, number of sections, teams. |
 | **Time Trial** | 1 (+ online ghosts) | Race alone against the clock; save ghost replays and race friends' ghosts. Leaderboards later. |
 | **Slalom Challenge** *(Greg's slalom poles)* | 1–8 | Score attack through slalom gates: clean gates add points and combo multipliers, missed/clipped gates cost time penalties. Race or time-trial format. |
 | **Free River / Battle** | 2–8 | Open river arenas (e.g. a lake with islands and whirlpools) where players pop each other's 3 balloons with items, or collect floating rubber ducks. Last afloat / most ducks wins. |
-| **Shark Survival** *(new, optional)* | 1–8 | Stay ahead of a rising shark frenzy; sharks get bolder each lap. |
+| **Shark Survival** *(new, optional)* | 1–8 | Stay ahead of a rising shark frenzy; sharks get bolder as the race goes on. |
 | **Team Relay** *(new, optional)* | 4–8 | Teams of 2 swap vessels at checkpoints. |
 
-**Local play:** split-screen for 2 (later 4) players on one PC; **LAN play** with zero internet latency; **online play** through hosted servers or invite codes.
+**Local play:** **split-screen** for 2 (later 4) players on one PC, built **early** because it needs no networking and is instant couch fun *(Greg's review)*; **LAN play** with zero internet latency; **online play** through hosted servers or invite codes.
 
 ---
 
@@ -428,12 +462,12 @@ Presets change **visuals only**, never physics or networking, so players on Low 
 - Rushing water that changes with speed and rapids; deep roar near waterfalls; eerie swirl in whirlpools.
 - Vessel sounds: paddle strokes, outboard motor buzz, airboat fan, barrel clonks.
 - **Shark theme** (like *Jaws*) as the telegraph; crowd cheers at the finish.
-- Upbeat, adventurous soundtrack per biome; music speeds up on the final lap.
+- Upbeat, adventurous soundtrack per biome; music speeds up in the final section.
 - Voice barks from racers and a cheeky race commentator (optional).
 
 ---
 
-## 10. Engine Selection & Performance Targets
+## 10. Engine (Godot 4.7.2, locked) & Performance Targets
 
 ### 10.1 What the engine must deliver
 1. **Top-tier 3D graphics** for stylised water: custom shaders, particles, reflections, refractions, good lighting.
@@ -455,7 +489,14 @@ Presets change **visuals only**, never physics or networking, so players on Low 
 | Licence cost | Free until revenue threshold, then royalty | Free under revenue threshold; licensing terms have changed before | Free, MIT, open source | Free, open source |
 | Dev speed for small team | Slower to start, very powerful later | Good | **Fastest for this team** | Slowest |
 
-### 10.3 Recommendation
+### 10.3 Decision: Godot 4.7.2, locked for Sprint 0
+> **Engine: Godot 4.7.2 (Forward+ renderer, built-in ENet UDP networking). Locked for Sprint 0, decided by Greg, 22 Dec 2026.**
+
+Why: Godot 4.7.2 is installed on the dev computer with its Windows export templates, so the dev team can compile, run automated physics and netcode tests, and ship playable Windows `.zip` builds every sprint. It is lightweight and free, Jasper and Greg already build Whiteboard World in it, and its Forward+ renderer supports the custom stylised water shaders in [section 9](#9-audio--visual-direction). Sprint 0 still checks the water look and FPS on both PCs (see [DEV_PLAN.md](DEV_PLAN.md)).
+
+*Original comparison notes, kept for the record:*
+
+**Primary recommendation: a native engine with UDP networking and custom shaders, chosen in this order of preference:**
 **Primary recommendation: a native engine with UDP networking and custom shaders, chosen in this order of preference:**
 
 1. **Unity 6 (URP) + custom stylised water shader + FishNet (UDP)**, as the **best balance** of high-end stylised graphics, scalability down to weaker PCs, proven prediction-friendly UDP networking, and manageable learning for a small team. URP gives vibrant stylised water with foam, wakes, refraction and reflections without UE5's heavier baseline, which matters for Greg's less powerful PC.
@@ -464,9 +505,9 @@ Presets change **visuals only**, never physics or networking, so players on Low 
 
 **Custom / Rust (Bevy)** is not recommended: too much engine work before the game is fun.
 
-**Proposed decision process:** in Phase 0, build the same greybox river + one boat + LAN two-player test in the top candidate(s) for a short time-boxed spike (e.g. 1 week each for Unity URP and Godot, UE5 only if wanted), measure FPS on both PCs and look at water quality, then lock the engine.
+**Original proposed decision process (superseded by Greg's decision above):** in Phase 0, build the same greybox river + one boat + LAN two-player test in the top candidate(s) for a short time-boxed spike (e.g. 1 week each for Unity URP and Godot, UE5 only if wanted), measure FPS on both PCs and look at water quality, then lock the engine.
 
-> Note: whichever engine wins, the **simulation and networking rules in section 11 stay the same**, because they are what make multiplayer lag-free.
+> Note: the **simulation and networking rules in section 11** are what make multiplayer smooth, and they apply in Godot.
 
 ### 10.4 Why browser / WebGL is rejected
 - **Browser overhead and limits:** WebGL/WebGPU in a browser has less predictable performance, stricter memory limits and can throttle background tabs.
@@ -499,7 +540,7 @@ Profiling is part of every milestone: record FPS and frame times on **both** PCs
 5. **UDP, not TCP/HTTP**, for real-time state.
 
 ### 11.2 Topology
-\`\`\`
+```
                  ┌───────────────────────────────┐
                  │  Authoritative Server         │
                  │  (dedicated cloud server, or  │
@@ -514,7 +555,7 @@ Profiling is part of every milestone: record FPS and frame times on **both** PCs
    │predicts │     │predicts │       │predicts │     │(server) │
    │own boat │     │own boat │       │own boat │     └─────────┘
    └─────────┘     └─────────┘       └─────────┘
-\`\`\`
+```
 
 | Play type | How it works | Latency |
 |---|---|---|
@@ -524,7 +565,7 @@ Profiling is part of every milestone: record FPS and frame times on **both** PCs
 | **Split-screen** | One PC, several controllers, no network | Zero |
 
 ### 11.3 Transport
-- **UDP-based real-time transport**: Unreal replication (UDP), Unity Transport / FishNet (UDP), ENet (Godot), Steam Networking Sockets, LiteNetLib or QUIC datagrams.
+- **UDP-based real-time transport**: **ENet (built into Godot 4.7.2, `ENetMultiplayerPeer`)**; optionally Steam Networking Sockets for relay / NAT punch-through.
 - Separate **reliable** channel (lobby, race start, item pickups, results) from **unreliable sequenced** channel (inputs, snapshots).
 - Optional **relay** for players behind strict NATs.
 
@@ -537,7 +578,7 @@ Profiling is part of every milestone: record FPS and frame times on **both** PCs
 | Interpolation delay for remote boats | ~2 snapshot intervals (~66 ms at 30 Hz), adaptive to jitter |
 
 ### 11.5 Client-side prediction & server reconciliation
-\`\`\`
+```
 Client:  input ─► simulate immediately ─► render own boat (no waiting)
                    │
                    └─► send input (tick N) ─► Server simulates tick N ─► snapshot (state at tick N, last processed input N)
@@ -546,7 +587,7 @@ Client:  ◄──────────────────────�
          compare server state at tick N with saved predicted state at tick N
          if different beyond tolerance: rewind to server state, replay inputs N+1..now
          smooth any small visual correction over ~100 ms
-\`\`\`
+```
 - The client keeps a ring buffer of its recent inputs and predicted states.
 - Small corrections are smoothed visually; large corrections (e.g. after a collision decided by the server) are blended quickly but without a visible snap where possible.
 
@@ -571,7 +612,7 @@ Client:  ◄──────────────────────�
 | Input packet (client → server) | ≤ 32 bytes (+ repeated inputs) → ~15–25 kbps up per client |
 | Snapshot per vessel | ~30–40 bytes compressed (quantised position, rotation, velocity, state flags) |
 | Snapshot for 8 racers + events | ≤ ~400 bytes → ~100 kbps down at 30 Hz |
-| Packet loss | Inputs repeated; snapshots tolerate loss; 5% loss should still look smooth |
+| Packet loss | Inputs repeated; snapshots tolerate loss; the pass mark is smooth at 2% loss, and 5% loss should still look smooth |
 | Ping indicator | Shown in lobby and optional in race; colour-coded connection quality icon |
 
 ### 11.10 Disconnects, reconnects & bots
@@ -583,9 +624,15 @@ Client:  ◄──────────────────────�
 - Server validates inputs (rates, ranges), speed limits and item use; clients can't grant themselves items or speed.
 - Enough for friendly play; stronger measures only if the game goes public with leaderboards.
 
-### 11.12 Network testing
+### 11.12 Network testing & the "no lag" pass mark
+**Greg (22 Dec 2026):** *"What does 'no lag' mean? Online play can hide delay, not remove it. Set a pass mark, such as 'smooth at 150 ms ping with 2% packet loss'."*
+
+> **Pass mark for "no lag": smooth steering, bumping, and surfing at 150 ms RTT ping with 2% packet loss.**
+
+"Smooth" means: your own steering responds instantly (predicted locally), remote boats glide without visible rubber-banding or snapping, bumps and rams between boats look and feel fair, and wake/wave surfing works without jitter or corrections you can see. Sprint 0 must pass this on steering, **2-boat ramming/bumping** and wake surfing.
+
 - Built-in **network simulator**: add artificial ping (50/100/200/300 ms), jitter and packet loss (1–10%) in debug builds.
-- Automated test: two or more headless clients race with simulated bad networks; check for corrections, desyncs and finish-order agreement.
+- Automated test: two or more headless clients race, bump/ram, and surf wakes with simulated bad networks; the pass-mark run is **150 ms RTT + 2% packet loss**; check for corrections, desyncs, unfair bumps and finish-order agreement.
 - Playtest checklist on Jasper's and Greg's PCs over LAN and internet.
 
 ---
@@ -594,10 +641,10 @@ Client:  ◄──────────────────────�
 
 ### 12.1 Screens
 - **Title → Main menu:** Single Player, Multiplayer (LAN / Online / Split-screen), Time Trial, Options, Credits.
-- **Vessel & racer select** with stat bars and a rotating 3D preview on water.
+- **Vessel & racer select** with the 4 attribute bars (Stability, Straight-line speed, Manoeuvrability, Mass) and a rotating 3D preview on water.
 - **Course / cup select** with course map preview showing currents and hazards.
 - **Lobby:** player list, ping, vessel picks, ready status, invite code, bot fill toggle.
-- **Race HUD:** position (e.g. "3rd"), lap counter, timer, item slot, boost / slalom combo meter, minimap of the river with racers and hazards, speed, wrong-way warning, connection icon.
+- **Race HUD:** position (e.g. "3rd"), section counter ("Section 2/3"), timer, item slot, boost / slalom combo meter, minimap of the river with racers and hazards, speed, wrong-way warning, connection icon.
 - **Results:** finishing order, times, points, highlights (best slingshot, longest combo).
 
 ### 12.2 Accessibility
@@ -614,24 +661,27 @@ Client:  ◄──────────────────────�
 ### 13.1 Risks & mitigations
 | Risk | Mitigation |
 |---|---|
-| Engine choice compromises either graphics or weak-PC performance | Time-boxed Phase 0 spike; measure FPS on both PCs before locking the engine |
-| Network jitter causes visible rubber-banding | Prediction + reconciliation + interpolation from day one (Phase 0), network simulator tests |
+| Godot 4.7.2 (locked for Sprint 0) falls short on graphics or weak-PC performance | Sprint 0 checks water look and measures FPS on both PCs; if it misses the bar, Greg and Jasper revisit the choice |
+| Network jitter causes visible rubber-banding | Prediction + reconciliation + interpolation from day one (Sprint 0), network simulator tests against the pass mark (150 ms RTT + 2% packet loss) |
+| Boat-to-boat bumps feel wrong because rivals are drawn in the past (~2.5 m offset at 100 ms ping and 15 m/s) | Soft water-cushion separation + server-authoritative mass-weighted bump impulses; 2-boat ramming tested in Sprint 0 ([3.7](#37-boat-to-boat-bumping--ramming)) |
+| Scope too big before anyone plays it | Tight first playtest: 1 river (The Thames), 3 boats, 4 items and sharks, then playtest ([ROADMAP.md](ROADMAP.md)) |
+| 3D models, animation and sound have no owner | Dedicated **3D Models, Animation & Sound** workstream ([DEV_PLAN.md](DEV_PLAN.md) §2) |
 | Water physics desync between players | Deterministic shared flow field, version/course hash checks, desync detection in tests |
 | Stylised water looks great on High but poor on Low | Design Low preset early; check on Greg's PC every milestone |
 | Power-ups feel unfair to younger players | Telegraphs, counters, Gentle item setting, position-weighted items |
-| Scope too big for a small team | Phased roadmap; greybox fun first; ship playable builds early |
+| Scope too big for a small team | Smaller roadmap phases, split-screen early, online play as its own phase; greybox fun first; ship playable builds early |
 | Shader compilation stutter | Pre-cache / pre-warm shaders on first launch and loading screens |
 
 ### 13.2 Open decisions for Greg & Jasper
 1. ~~**Working title:**~~ **Decided:** *Keersy River Race* (22 December 2026).
-2. **Engine:** Unity 6 (URP) + FishNet (recommended balance), Unreal Engine 5 (highest graphics ceiling), or Godot 4.x (already familiar)? Run the Phase 0 spike?
+2. ~~**Engine:**~~ **Decided:** **Godot 4.7.2**, locked for Sprint 0 (Greg, 22 Dec 2026).
 3. **Target platforms:** Windows PC only at first, or also Steam Deck / split-screen from the start?
 4. **Players per race:** 8 at launch (proposed) or 12?
 5. **Online hosting:** start with LAN + hosted listen server, and add dedicated cloud servers in Phase 3 (proposed)?
 6. **Art style:** cartoon animals and paddlers, or human racers?
 7. **Tone of sharks:** cheeky cartoon sharks (proposed) — confirm it's fun rather than frightening for younger players.
-8. **GitHub home:** push to Jasper's account (**keersyj**) once signed in, or create under Greg's account and transfer.
-9. **Stability vs capsizing for Kayak and Giant SUP:** the vessel table ([4.2](#42-the-fleet)) rates Kayak Stability 3 and Giant SUP Stability 2 (described as tippy), but the capsizing brief lists the Kayak as tipping easily and the Giant SUP as very hard to flip. Which should win? Options: keep the current ratings, or change Kayak to Stability 1–2 and Giant SUP to 4–5 (and rebalance their other stats).
+8. ~~**GitHub home:**~~ **Done:** the spec and code live in [keersyj/river-race](https://github.com/keersyj/river-race).
+9. ~~**Stability vs capsizing for Kayak and Giant SUP:**~~ **Resolved** using Greg's capsizing brief and 4 key attributes: **Giant SUP = Stability 5, Mass 4** (high Stability and high Mass, harder to flip); **Kayak = Stability 2, Mass 1** (low Stability and low Mass, tips easily, and easy to bump). The capsize table ([3.5.1](#351-stability-sets-the-capsize-threshold)) and fleet table ([4.2](#42-the-fleet)) now agree.
 
 ---
 
@@ -649,4 +699,12 @@ Client:  ◄──────────────────────�
 | Capsizing should be the main delay risk; some vessels much more stable than others; a capsized player must watch the animation of getting back on board before proceeding | Greg (22 Dec 2026) |
 | Outboard Motor, Paddles, Paddle Team, Hook onto another boat, Anchor for an opponent, Wind Gust in favour or against, Bore Wave to ride | Greg |
 | No lags in multiplayer, nice and smooth; no platform or engine that compromises performance or graphics quality | Greg |
+| Key vessel attributes: Stability, straight-line speed, manoeuvrability, mass affecting collisions/bumps | Greg (22 Dec 2026) |
+| Point-to-point races in 3 timed sections for rivers; loops only for lakes or a log flume with a lift | Greg (22 Dec 2026) |
+| Boat-to-boat bumping must be designed and tested in Phase/Sprint 0 (interpolation offset) | Greg (22 Dec 2026) |
+| Wakes as real gameplay (surf for boost; sideways crossings nudge stability) | Greg (22 Dec 2026) |
+| A hard "no lag" pass mark: smooth at 150 ms ping with 2% packet loss | Greg (22 Dec 2026) |
+| Tight first playtest (1 river, 3 boats, 4 items, sharks); split-screen earlier; smaller phases with online play on its own; an owner for 3D models, animation and sound | Greg (22 Dec 2026) |
+| Rebalance Kayak and Flamingo; upstream slalom gates in Slalom mode only; hippos and crocs on the Zambezi roadmap; fix the Space bar conflict; doc tidy-ups | Greg (22 Dec 2026) |
+| Engine: Godot 4.7.2 for Sprint 0 | Greg (22 Dec 2026) |
 | Extra vessels, obstacles, power-ups, courses, modes and technical design | Added in this draft for Greg & Jasper to review |
