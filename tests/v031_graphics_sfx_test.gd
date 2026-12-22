@@ -23,8 +23,6 @@ func _init() -> void:
 func _test_all_wav_assets() -> void:
 	var all_names: Array[String] = []
 	all_names.append_array(SfxManager.LOOP_NAMES)
-	all_names.append_array(SfxManager.RETIRED_LOOP_NAMES)
-	all_names.append_array(SfxManager.GENTLE_LAP_NAMES)
 	all_names.append_array(SfxManager.ONE_SHOT_NAMES)
 	_check(all_names.size() >= 27, "Expected >= 27 SFX names, got %d" % all_names.size())
 
@@ -54,10 +52,8 @@ func _test_sfx_manager_dynamic_ambience_and_oneshots() -> void:
 	for _i in range(25):
 		sfx.update_ambience(0.1, st, zf)
 	var lv_calm: Dictionary = sfx.get_ambience_levels()
-	# v0.3.5: continuous river_ambience noise loop retired -> gentle discrete splish-splash laps
-	_check(float(lv_calm["river_ambience"]) == 0.0, "v0.3.5: continuous river_ambience loop level is 0 (retired)")
-	_check(sfx.is_gentle_lap_scheduler_active(), "v0.3.5: gentle splish-splash scheduler active while racing")
-	_check(not sfx.is_river_ambience_loop_playing(), "v0.3.5: river_ambience loop player is not playing")
+	# v0.3.5: river_ambience is the real recorded CC0 babbling brook (Sample 4), gently audible.
+	_check(float(lv_calm["river_ambience"]) >= 0.18 and float(lv_calm["river_ambience"]) <= 0.32, "v0.3.5: Sample 4 babbling brook gently audible while cruising (linear=%.3f)" % float(lv_calm["river_ambience"]))
 	_check(float(lv_calm["waterfall_roar"]) < 0.02, "Waterfall roar should be quiet far from falls")
 	_check(float(lv_calm["underwater_loop"]) < 0.02, "Underwater loop should be silent on surface")
 
@@ -85,7 +81,7 @@ func _test_sfx_manager_dynamic_ambience_and_oneshots() -> void:
 		sfx.update_ambience(0.1, st, zf)
 	var lv_sub: Dictionary = sfx.get_ambience_levels()
 	_check(float(lv_sub["underwater_loop"]) > 0.50, "Underwater loop should fade in when submerged (got %.2f)" % float(lv_sub["underwater_loop"]))
-	_check(float(lv_sub["river_ambience"]) == 0.0, "v0.3.5: river_ambience stays silent (0) when submerged")
+	_check(float(lv_sub["river_ambience"]) < float(lv_calm["river_ambience"]) * 0.5, "Surface river ambience should duck when submerged")
 
 	# 5. All one-shot SFX trigger cleanly & splash selector picks right size
 	_check(sfx.play_splash_for_landing(0.6, 2.0) == "splash_small", "Small hop should select splash_small")

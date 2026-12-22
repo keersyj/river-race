@@ -275,7 +275,7 @@ func _animate_paddling(state: VesselState, hop: float) -> void:
 				VesselRoster.KAYAK:
 					_torso.rotation = Vector3(-0.12 - absf(s_wave) * 0.08, s_wave * 0.34, s_wave * 0.08)
 				VesselRoster.RUBBER_DUCK:
-					_torso.rotation = Vector3(-0.10 + c_wave * 0.16, 0.0, s_wave * 0.10)
+					_torso.rotation = Vector3(-0.10 + c_wave * 0.16, 0.0, -s_wave * 0.10)
 				_:
 					_torso.rotation = Vector3(-0.14 + c_wave * 0.18, s_wave * 0.22, s_wave * 0.10)
 		else:
@@ -285,8 +285,8 @@ func _animate_paddling(state: VesselState, hop: float) -> void:
 		if active:
 			match vessel_id:
 				VesselRoster.RUBBER_DUCK:
-					_arm_l.rotation = Vector3(PI * 0.5 - 0.32 + s_wave * 0.42, 0.0, -0.32 + c_wave * 0.16)
-					_arm_r.rotation = Vector3(PI * 0.5 - 0.32 + s_wave * 0.42, 0.0, 0.32 - c_wave * 0.16)
+					_arm_l.rotation = Vector3(PI * 0.5 - 0.32 - s_wave * 0.42, 0.0, -0.32 + c_wave * 0.16)
+					_arm_r.rotation = Vector3(PI * 0.5 - 0.32 - s_wave * 0.42, 0.0, 0.32 - c_wave * 0.16)
 				VesselRoster.KAYAK:
 					_arm_l.rotation = Vector3(PI * 0.5 - 0.25 + s_wave * 0.52, 0.0, 0.10)
 					_arm_r.rotation = Vector3(PI * 0.5 - 0.25 - s_wave * 0.52, 0.0, -0.10)
@@ -309,8 +309,11 @@ func _animate_paddling(state: VesselState, hop: float) -> void:
 		VesselRoster.RUBBER_DUCK:
 			if _oar_l != null and _oar_r != null:
 				if active:
-					_oar_l.rotation = Vector3(c_wave * 0.38, -0.25 - s_wave * 0.55, 0.45 + c_wave * 0.28)
-					_oar_r.rotation = Vector3(c_wave * 0.38, 0.25 + s_wave * 0.55, -0.45 - c_wave * 0.28)
+					# v0.3.5: stroke reversed (Greg: "rowing in the wrong direction"). The blade height is
+					# driven by c_wave; negating s_wave keeps the dip timing but sweeps the submerged
+					# blade BACKWARD toward the stern (+Z) and the lifted blade FORWARD to the bow (-Z).
+					_oar_l.rotation = Vector3(c_wave * 0.38, -0.25 + s_wave * 0.55, 0.45 + c_wave * 0.28)
+					_oar_r.rotation = Vector3(c_wave * 0.38, 0.25 - s_wave * 0.55, -0.45 - c_wave * 0.28)
 				else:
 					_oar_l.rotation = Vector3(0.0, 0.2, 0.25)
 					_oar_r.rotation = Vector3(0.0, -0.2, -0.25)
@@ -318,8 +321,9 @@ func _animate_paddling(state: VesselState, hop: float) -> void:
 			if _paddle_rig != null:
 				if active:
 					var side: float = 1.0 if sin(_paddle_phase * 0.5) >= 0.0 else -1.0
-					_paddle_rig.position = Vector3(side * 0.72, 0.46 - c_wave * 0.16, -0.35 + s_wave * 0.35)
-					_paddle_rig.rotation = Vector3(0.35 + s_wave * 0.65, 0.0, side * -0.28)
+					# v0.3.5: reversed so the dipped blade pulls backward toward the stern (+Z).
+					_paddle_rig.position = Vector3(side * 0.72, 0.46 - c_wave * 0.16, -0.35 - s_wave * 0.35)
+					_paddle_rig.rotation = Vector3(0.35 - s_wave * 0.65, 0.0, side * -0.28)
 				else:
 					_paddle_rig.position = Vector3(0.58, 0.54, -0.38)
 					_paddle_rig.rotation = Vector3(0.12, 0.0, -1.22)

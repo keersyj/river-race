@@ -178,7 +178,7 @@ func _test_water_cannon_powerup() -> void:
 	_check(diver.water_blind_timer <= 0.0 and diver.dodge_popup_item == VesselState.ITEM_WATER_CANNON, "Submerged rival dodges Water Cannon blast cleanly")
 
 func _test_audio_mix_levels() -> void:
-	print("[v0.3.5 Gentle Splish-Splash Background: No Continuous River Noise Loop]")
+	print("[v0.3.5 Real CC0 Babbling Brook (Sample 4) Background]")
 	var sfx: SfxManager = SfxManager.new()
 	root.add_child(sfx)
 	var st: VesselState = VesselState.new()
@@ -186,9 +186,8 @@ func _test_audio_mix_levels() -> void:
 	sfx.update_ambience(1.0, st, null)
 	var levels: Dictionary = sfx.get_ambience_levels()
 	var riv_lv: float = float(levels.get("river_ambience", 1.0))
-	# v0.3.5: the continuous river_ambience loop is retired entirely (level 0); background is discrete gentle laps.
-	_check(riv_lv == 0.0, "v0.3.5: continuous river_ambience loop is retired (linear=%.3f)" % riv_lv)
-	_check(sfx.is_gentle_lap_scheduler_active(), "v0.3.5: gentle splish-splash background scheduler is active")
+	# v0.3.5: river_ambience is the real recorded CC0 babbling brook (Greg's Sample 4), gently audible.
+	_check(riv_lv >= 0.18 and riv_lv <= 0.32, "v0.3.5: Sample 4 babbling brook gently audible (linear=%.3f, ~%.1f dB)" % [riv_lv, linear_to_db(maxf(riv_lv, 0.0001))])
 	sfx.queue_free()
 
 func tur_z(tur: Node3D) -> float:

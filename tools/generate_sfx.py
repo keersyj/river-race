@@ -126,7 +126,12 @@ def gen_loops() -> None:
     for _ in range(42):
         add_bubble(raw, rng.uniform(0.05, dur), rng.uniform(0.03, 0.065), rng.uniform(620, 1250), rng.uniform(1150, 2200), rng.uniform(0.010, 0.026))
     raw = one_pole_hp(raw, 480.0)
-    write_wav("river_ambience.wav", make_seamless_loop(raw, 0.45), peak=0.58)
+    # v0.3.5: river_ambience.wav is the real recorded CC0 babbling brook (Wikimedia Commons
+    # "Bachlauf plätschert", Greg's chosen Sample 4). Never overwrite it when it exists.
+    if os.path.exists(os.path.join(OUT_DIR, "river_ambience.wav")):
+        print("river_ambience.wav exists (CC0 Sample 4 babbling brook) - not overwritten")
+    else:
+        write_wav("river_ambience.wav", make_seamless_loop(raw, 0.45), peak=0.58)
 
     # 2. rapids_roar.wav — bright, frothy, bubbly whitewater surge (no low-end chug)
     dur = 3.6
@@ -500,137 +505,9 @@ def gen_one_shots() -> None:
     ], 1.45)
 
 
-
-# ==============================================================================
-# v0.3.5 - Gentle discrete "splish... splash..." water laps (NO continuous noise!)
-# ==============================================================================
-# Real gentle water laps are mostly upward-chirping bubble/droplet plops (Minnaert
-# bubble acoustics) plus a very brief, silky, band-limited water-lap whoosh.
-# Every clip is short, fades cleanly 0 -> 0 at both ends, has no harsh >2.5 kHz
-# hiss and no <180 Hz rumble, so it stays warm and pleasant on a phone speaker.
-
-
-def _raised_cosine_fade(samples: list[float], fade_in_s: float, fade_out_s: float) -> list[float]:
-    n = len(samples)
-    fi = max(1, min(int(fade_in_s * SR), n // 2))
-    fo = max(1, min(int(fade_out_s * SR), n // 2))
-    out = list(samples)
-    for i in range(fi):
-        out[i] *= 0.5 - 0.5 * math.cos(math.pi * i / fi)
-    for i in range(fo):
-        out[n - 1 - i] *= 0.5 - 0.5 * math.cos(math.pi * i / fo)
-    out[0] = 0.0
-    out[-1] = 0.0
-    return out
-
-
-def _soft_band(samples: list[float], lo_hz: float, hi_hz: float) -> list[float]:
-    # Cascaded one-pole filters -> gentle rolloff, no ringing.
-    s = samples
-    for _ in range(2):
-        s = one_pole_hp(s, lo_hz)
-    for _ in range(3):
-        s = one_pole_lp(s, hi_hz)
-    return s
-
-
-def _lap_whoosh(buf: list[float], rng: random.Random, start_s: float, dur_s: float,
-                lo_hz: float, hi_hz: float, amp: float, swell: float = 0.35) -> None:
-    """Silky band-limited water-lap whoosh with a smooth raised-cosine swell envelope."""
-    n = int(dur_s * SR)
-    noise = _soft_band([rng.uniform(-1.0, 1.0) for _ in range(n)], lo_hz, hi_hz)
-    i0 = int(start_s * SR)
-    for k in range(n):
-        idx = i0 + k
-        if idx >= len(buf):
-            break
-        u = k / float(max(n - 1, 1))
-        if u < swell:
-            env = 0.5 - 0.5 * math.cos(math.pi * u / swell)
-        else:
-            env = 0.5 + 0.5 * math.cos(math.pi * (u - swell) / (1.0 - swell))
-        buf[idx] += noise[k] * env * amp
-
-
-def _plop(buf: list[float], start_s: float, dur_s: float, f0: float, f1: float, amp: float) -> None:
-    """Upward-chirping sine bubble/droplet plop with a smooth Hann envelope."""
-    i0 = int(start_s * SR)
-    m = int(dur_s * SR)
-    phase = 0.0
-    for k in range(m):
-        idx = i0 + k
-        if idx >= len(buf):
-            break
-        u = k / float(max(m - 1, 1))
-        freq = f0 + (f1 - f0) * (u ** 1.3)
-        phase += 2.0 * math.pi * freq / SR
-        env = math.sin(math.pi * u) ** 1.2
-        buf[idx] += math.sin(phase) * env * amp
-
-
-def _finish_gentle(name: str, buf: list[float], peak: float) -> None:
-    buf = _soft_band(buf, 190.0, 2300.0)
-    buf = _raised_cosine_fade(buf, 0.012, 0.05)
-    mean = sum(buf) / max(len(buf), 1)
-    buf = [x - mean for x in buf]
-    buf = _raised_cosine_fade(buf, 0.006, 0.02)
-    write_wav(name, buf, peak=peak)
-
-
-def gen_gentle_laps() -> None:
-    rng = random.Random(3505)
-
-    # gentle_splish_1 - light single "splish": small lap + two rising droplet plops
-    n = int(0.26 * SR)
-    b = [0.0] * n
-    _lap_whoosh(b, rng, 0.0, 0.22, 380.0, 1050.0, 0.55, 0.30)
-    _plop(b, 0.012, 0.040, 450.0, 1050.0, 0.95)
-    _plop(b, 0.070, 0.034, 620.0, 1250.0, 0.45)
-    _finish_gentle("gentle_splish_1.wav", b, peak=0.50)
-
-    # gentle_splish_2 - softer, lower "splish" with a tiny trailing droplet
-    n = int(0.30 * SR)
-    b = [0.0] * n
-    _lap_whoosh(b, rng, 0.0, 0.26, 350.0, 950.0, 0.50, 0.34)
-    _plop(b, 0.010, 0.046, 320.0, 780.0, 1.00)
-    _plop(b, 0.085, 0.036, 520.0, 1100.0, 0.40)
-    _plop(b, 0.140, 0.030, 700.0, 1300.0, 0.22)
-    _finish_gentle("gentle_splish_2.wav", b, peak=0.48)
-
-    # gentle_splash_1 - fuller "splash": broader lap + bubble plops
-    n = int(0.40 * SR)
-    b = [0.0] * n
-    _lap_whoosh(b, rng, 0.0, 0.36, 350.0, 1100.0, 0.70, 0.28)
-    _plop(b, 0.010, 0.052, 260.0, 620.0, 1.00)
-    _plop(b, 0.060, 0.042, 430.0, 980.0, 0.62)
-    _plop(b, 0.125, 0.036, 600.0, 1240.0, 0.38)
-    _plop(b, 0.190, 0.032, 760.0, 1400.0, 0.22)
-    _finish_gentle("gentle_splash_1.wav", b, peak=0.55)
-
-    # gentle_splash_2 - rounded "splash" with a second smaller lap
-    n = int(0.44 * SR)
-    b = [0.0] * n
-    _lap_whoosh(b, rng, 0.0, 0.30, 360.0, 1050.0, 0.62, 0.30)
-    _lap_whoosh(b, rng, 0.17, 0.25, 380.0, 1000.0, 0.30, 0.35)
-    _plop(b, 0.012, 0.055, 300.0, 720.0, 0.95)
-    _plop(b, 0.075, 0.040, 480.0, 1040.0, 0.55)
-    _plop(b, 0.185, 0.038, 560.0, 1180.0, 0.36)
-    _finish_gentle("gentle_splash_2.wav", b, peak=0.53)
-
-    # river_ambience.wav - v0.3.5: retired continuous noise drone. Kept on disk (asset
-    # compatibility) as digital silence; sfx_manager.gd never plays it.
-    write_wav("river_ambience.wav", [0.0] * int(1.0 * SR), peak=0.0)
-
-
 if __name__ == "__main__":
-    import sys
-    if "--gentle-only" in sys.argv:
-        # v0.3.5: only (re)generate the gentle splish-splash laps + silent river_ambience.
-        gen_gentle_laps()
-    else:
-        gen_loops()
-        gen_one_shots()
-        gen_gentle_laps()
+    gen_loops()
+    gen_one_shots()
     files = sorted(f for f in os.listdir(OUT_DIR) if f.endswith(".wav"))
     total_bytes = sum(os.path.getsize(os.path.join(OUT_DIR, f)) for f in files)
     print(f"Generated {len(files)} WAV files in {OUT_DIR} ({total_bytes / (1024*1024):.2f} MB total)")
