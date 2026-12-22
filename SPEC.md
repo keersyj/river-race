@@ -287,18 +287,22 @@ Each stat is rated **1–5** (5 = best). Stats are a starting point for tuning d
 ## 7. Courses, River Biomes & Cups
 
 ### 7.1 Launch courses (8) in 2 cups
-| Cup | Course | Biome | Signature features |
-|---|---|---|---|
-| **Flume Cup** | **Timber Gulch Flume** | Logging mountain river | Wooden log-flume channels, beaver dams, waterfalls, log strainers |
-| | **Slalom Canyon** | Whitewater slalom course | Slalom gates everywhere, rapids, standing waves |
-| | **Whirlpool Gorge** | Deep rocky gorge | Whirlpool fields, outer-bend currents, mist zones |
-| | **Harbour Estuary** | River mouth & harbour | Tidal sandbars, floating docks, bore wave straight, split channels |
-| **Wild River Cup** | **Shark Reef Run** | Tropical reef river | Shark lagoon, crocs, coral shortcuts |
-| | **Hippo Lagoon** | African river / delta | Hippos, papyrus channels, crocs, sunset lighting |
-| | **Lock & Weir Canal** | Historic canal meets river | Lock gates, weir spillways, narrow channels, tourist boats |
-| | **Glacier Rapids** | Alpine / icy river | **Icebergs** *(Greg)*: drifting icebergs, partly submerged ice shelves and calving icebergs whose wave surge can be surfed; ice floes, slippery banks, freezing spray, big waterfall finale |
+**Greg's direction:** *"Courses loosely based on real rivers including Thames (slow but with current differences around big London bends), Orange River (SA), Zambezi, Colorado River..."* *(Greg, 22 Dec 2026)*
 
-Later cups could add: **Jungle Falls** (night course with glowing water), **Volcano River** (lava-warmed steam vents), **City River Festival** (fireworks, cheering crowds), **Haunted Swamp** (ghost boats, fog).
+All launch courses are **loosely based on real, iconic rivers**. They borrow each river's character, scenery and famous features, then add arcade shortcuts, hazards and set-pieces for fun. Greg's four rivers (Thames, Orange, Zambezi, Colorado) are featured prominently. Courses are inspired by real places and are not exact copies.
+
+| Cup | Course (real river) | Biome | Signature features |
+|---|---|---|---|
+| **Great Rivers Cup** | **1. The Thames (London, UK)** *(Greg)* | Wide, slow tidal city river | **Great opener course.** Slower flow, so **reading current differences around the big sweeping London bends** (fast outer-bend flow vs slack water and eddies on the inside) makes all the difference. Dodge river traffic (tour boats, barges, rowing crews) and bridge piers; thread slalom gates under famous-looking bridges; tide pushes up or down the river. |
+| | **2. Orange River (South Africa)** *(Greg)* | Sun-baked desert gorge | Braided channels around islands, boulder gardens, sandy shoals and sandbars, technical rapids. Pick the right braid: fast and rocky, or calm and longer. |
+| | **3. Zambezi River (Southern Africa)** *(Greg)* | Big African river and gorge | Roaring whitewater rapids, a dramatic **Victoria-Falls-inspired waterfall plunge drop** with mist and spray, and hippos and crocs lurking in the calm pools. |
+| | **4. Colorado River (Grand Canyon, USA)** *(Greg)* | Towering red-rock canyon | Big canyon bends, big standing waves, churning whirlpools, and high-speed split channels around rock islands. |
+| **World Waters Cup** | **5. River Severn (UK)** | Tidal estuary | Famous for the real-life **Severn Bore** tidal wave: the perfect showcase for **bore-wave surfing**, with tidal mudflats and sandbars, and wind gusts across the open estuary. |
+| | **6. Amazon River (South America)** | Wide jungle river | Wide jungle channels, overhanging strainers and fallen trees, shortcuts through flooded forest, and bull sharks and other river hazards. |
+| | **7. Yukon / Glacier Fjord (Alaska / Canada)** | Icy northern river and fjord | Icy meltwater rapids and **Icebergs** *(Greg)*: drifting icebergs, partly submerged ice shelves, and surfable calving wave surges; ice floes, slippery banks, freezing spray. |
+| | **8. Timber Flume (Pacific Northwest)** | Steep mountain gorge | Timber-chute log flume sections, beaver dams, slalom canyon, and big drops. (Alternative inspiration: the **Kaituna River, New Zealand**, famous for its waterfall drop.) |
+
+Later cups could add more real-river-inspired courses (e.g. the Nile, the Mekong, the Rhine, the Dart or Tryweryn slalom courses), plus themed twists such as **Jungle Falls** (night course with glowing water), **Volcano River** (lava-warmed steam vents), **City River Festival** (fireworks, cheering crowds), **Haunted Swamp** (ghost boats, fog).
 
 ### 7.2 Course pipeline
 - Block out the river spline and banks in **greybox** first; test flow and lap times with a debug boat.
@@ -566,6 +570,7 @@ Client:  ◄──────────────────────�
 | Vessels: Log Flume, Giant SUP, Kayak, Surfboard | Greg |
 | Whirlpools, rapids, differing currents around bends | Greg |
 | Shark attacks, slalom poles, icebergs | Greg |
+| Courses loosely based on real rivers: Thames (slow, with current differences around the big London bends), Orange River (SA), Zambezi, Colorado River | Greg (22 Dec 2026) |
 | Outboard Motor, Paddles, Paddle Team, Hook onto another boat, Anchor for an opponent, Wind Gust in favour or against, Bore Wave to ride | Greg |
 | No lags in multiplayer, nice and smooth; no platform or engine that compromises performance or graphics quality | Greg |
 | Extra vessels, obstacles, power-ups, courses, modes and technical design | Added in this draft for Greg & Jasper to review |
