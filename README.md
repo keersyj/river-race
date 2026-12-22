@@ -1,0 +1,34 @@
+# Log Flume Race
+
+*Working title. A fun multiplayer arcade river racing game in the spirit of Mario Kart, racing down dynamic, flowing rivers instead of asphalt tracks.*
+
+Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **surfboard** and more. Read the currents around bends, slingshot out of whirlpools, thread slalom gates, dodge shark attacks, and throw anchors, hooks, wind gusts and bore waves at your rivals.
+
+**Top requirement (Greg, 22 Dec 2026):** *"It must be no lags in multiplayer and nice and smooth. Do not use a platform or engine that will compromise performance or graphics quality."*
+
+## Key features
+- **The river is the track:** faster outer-bend currents vs slower inner-bend eddies, rapids, whirlpools you can slingshot out of, waterfalls, beaver dams, hippos, crocs, locks and sandbars.
+- **10 vessels** with different stats and personalities: Greg's Log Flume, Giant SUP, Kayak and Surfboard, plus Whitewater Raft, Jet Ski, Inflatable Flamingo Float, Outrigger Canoe, Airboat and Barrel / Tin Tub.
+- **River power-ups:** Greg's Outboard Motor, Paddles, Paddle Team, Hook, Anchor, Wind Gust and Bore Wave, plus Buoy Mine, Seaweed Tangle, Life Preserver Shield, Kraken Tentacle, Dam Release, Shark Bait and more, with Mario-Kart-style position-weighted items.
+- **Sharks and slalom poles:** telegraphed shark lunges you can dodge or counter; slalom gates that build a combo boost meter.
+- **Modes:** Grand Prix cups, VS Race, Time Trial with ghosts, Slalom Challenge, Free River / Battle, and more.
+- **Zero-lag multiplayer:** authoritative server, UDP transport, 60 Hz fixed simulation, client-side prediction and reconciliation, interpolation and lag compensation, deterministic shared river flow field. LAN, online and split-screen.
+- **Scalable stunning graphics:** stylised water with foam, wakes, reflections, refraction and spray on powerful GPUs, with quality presets for a solid 60 FPS on ordinary PCs.
+
+## Documents
+- [SPEC.md](SPEC.md): full Game Design & Technical Specification.
+- [ROADMAP.md](ROADMAP.md): phased milestone plan.
+
+## Working title ideas
+| Title | Feel |
+|---|---|
+| **Log Flume Race** | Current working title |
+| **Rapids Rush** | Fast and alliterative |
+| **Whitewater GP** | Sporty, championship feel |
+| **River Riot Racers** | Chaotic party vibe |
+| **Current Clash** | Competitive |
+| **Flume Frenzy** | Playful arcade |
+| **Downriver Dash** | Simple and descriptive |
+
+## Status
+Specification drafted (22 December 2026). Next: Greg and Jasper review the spec and choose the working title and engine, then Phase 0 (greybox river, physics and LAN multiplayer).

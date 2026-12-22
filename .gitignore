@@ -1,0 +1,54 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*~
+
+# Builds and exports
+build/
+builds/
+dist/
+export/
+exports/
+*.exe
+*.pck
+*.zip
+
+# Logs and temp
+*.log
+*.tmp
+crash/
+screenshots/tmp/
+
+# Godot
+.godot/
+.import/
+export_presets.cfg.bak
+
+# Unity
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+*.csproj
+*.sln
+*.user
+
+# Unreal Engine
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+*.VC.db
+*.opensdf
+*.sdf
+*.suo
+
+# Rust / Bevy
+target/
