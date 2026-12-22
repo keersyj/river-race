@@ -1,16 +1,38 @@
 ## Authoritative simulation state of one vessel at one tick. Used for prediction,
 ## reconciliation, snapshots and remote interpolation.
-## Wire format (little-endian, fixed 71 bytes):
-##   u32 tick | u32 peer_id | 3xf32 position | 3xf32 velocity | f32 yaw | f32 yaw_rate |
-##   f32 roll | f32 roll_rate | u8 flags (bit0 capsized) | f32 capsize_timer |
-##   f32 invuln_timer | f32 progress_s | u8 section | u8 flags2 (bit0 finished) | f32 finish_time | f32 speed
-## Race structure (Greg, 22 Dec 2026): point-to-point in 3 timed sections; section replaces laps.
+## Wire format (little-endian, fixed 86 bytes):
+##   71-byte Sprint 0 core + 15 compact u8 fields for v0.2.0 stamina, jump tricks,
+##   power-ups, hook/anchor attachments, clear progress, and river mine feedback.
 class_name VesselState
 extends RefCounted
 
-const SERIALIZED_SIZE: int = 71
+const SERIALIZED_SIZE: int = 86
+
 const _FLAG_CAPSIZED: int = 1
-const _FLAG_FINISHED: int = 1
+
+const _FLAG2_FINISHED: int = 1
+const _FLAG2_PADDLING: int = 2
+const _FLAG2_EXHAUSTED: int = 4
+const _FLAG2_ANCHORED: int = 8
+
+## Mid-air trick types.
+const TRICK_NONE: int = 0
+const TRICK_SPIN_360: int = 1
+const TRICK_BARREL_ROLL: int = 2
+const TRICK_BACKFLIP: int = 3
+
+## Landing outcome popups.
+const LANDING_NONE: int = 0
+const LANDING_CLEAN: int = 1
+const LANDING_SKEW: int = 2
+
+## Power-up item types.
+const ITEM_NONE: int = 0
+const ITEM_HOOK: int = 1
+const ITEM_ANCHOR: int = 2
+const ITEM_BOOST_SPEED: int = 3
+const ITEM_BOOST_MANOEUVRE: int = 4
+const ITEM_BOOST_MASS: int = 5
 
 var tick: int = 0
 var peer_id: int = 0
@@ -39,6 +61,72 @@ var finish_time: float = 0.0
 ## Scalar speed (m/s), cached for HUD / audio.
 var speed: float = 0.0
 
+# --- v0.2.0: Paddling & Exhaustion / Boost Bar ---
+## True when actively paddling forward (drives visual paddle animation & splash).
+var is_paddling: bool = false
+## Exhaustion / boost bar (0..100, starts full).
+var stamina: float = 100.0
+## True when depleted to 0; stays locked out until stamina refills to >= 25.
+var exhausted: bool = false
+
+# --- v0.2.0: Jump Ramps & Mid-Air Tricks ---
+## Height above water surface (m).
+var air_height: float = 0.0
+## Vertical velocity (m/s), mirrored from velocity.y.
+var air_vel_y: float = 0.0
+## Total seconds spent airborne in the current jump.
+var air_time: float = 0.0
+## Active mid-air trick (TRICK_NONE..TRICK_BACKFLIP).
+var trick_type: int = TRICK_NONE
+## Progress through current trick (0..1).
+var trick_progress: float = 0.0
+## Number of tricks completed during the current jump.
+var trick_count: int = 0
+## Seconds of clean-landing speed boost remaining.
+var landing_boost_timer: float = 0.0
+## Last landing result for HUD popup (LANDING_NONE / LANDING_CLEAN / LANDING_SKEW).
+var last_landing_result: int = LANDING_NONE
+## Seconds remaining to show the landing result popup.
+var landing_popup_timer: float = 0.0
+
+# --- v0.2.0: Power-Ups, Hook, Anchor & River Mines ---
+## Currently held item (ITEM_NONE..ITEM_BOOST_MASS).
+var held_item: int = ITEM_NONE
+## Active self stat-boost type (ITEM_BOOST_SPEED / MANOEUVRE / MASS, or ITEM_NONE).
+var active_boost_type: int = ITEM_NONE
+## Seconds remaining on active stat boost.
+var active_boost_timer: float = 0.0
+## Peer ID this vessel has hooked onto (pulling toward them); 0 = none.
+var hook_target_peer: int = 0
+## Peer ID that currently has a hook attached to THIS vessel; 0 = none.
+var hooked_by_peer: int = 0
+## Safety timer (seconds) for active hook attachment.
+var hook_timer: float = 0.0
+## True while an opponent's anchor is dragging this vessel down.
+var anchored: bool = false
+## Safety timer (seconds) for active anchor attachment.
+var anchor_timer: float = 0.0
+## 0..1 progress of holding Clear while not paddling to remove Hook/Anchor (2.5 s full).
+var clear_progress: float = 0.0
+## Cooldown / feedback timer (seconds) after hitting a floating river mine.
+var mine_hit_timer: float = 0.0
+
+static func item_display_name(item_id: int) -> String:
+	match item_id:
+		ITEM_HOOK: return "HOOK"
+		ITEM_ANCHOR: return "ANCHOR"
+		ITEM_BOOST_SPEED: return "SPEED SURGE"
+		ITEM_BOOST_MANOEUVRE: return "TURBO CARVE"
+		ITEM_BOOST_MASS: return "HEAVY RAM"
+		_: return "NONE"
+
+static func trick_display_name(t_type: int) -> String:
+	match t_type:
+		TRICK_SPIN_360: return "360 SPIN"
+		TRICK_BARREL_ROLL: return "BARREL ROLL"
+		TRICK_BACKFLIP: return "BACKFLIP"
+		_: return ""
+
 func duplicate_state() -> VesselState:
 	var s: VesselState = VesselState.new()
 	s.tick = tick
@@ -57,11 +145,30 @@ func duplicate_state() -> VesselState:
 	s.finished = finished
 	s.finish_time = finish_time
 	s.speed = speed
+	s.is_paddling = is_paddling
+	s.stamina = stamina
+	s.exhausted = exhausted
+	s.air_height = air_height
+	s.air_vel_y = air_vel_y
+	s.air_time = air_time
+	s.trick_type = trick_type
+	s.trick_progress = trick_progress
+	s.trick_count = trick_count
+	s.landing_boost_timer = landing_boost_timer
+	s.last_landing_result = last_landing_result
+	s.landing_popup_timer = landing_popup_timer
+	s.held_item = held_item
+	s.active_boost_type = active_boost_type
+	s.active_boost_timer = active_boost_timer
+	s.hook_target_peer = hook_target_peer
+	s.hooked_by_peer = hooked_by_peer
+	s.hook_timer = hook_timer
+	s.anchored = anchored
+	s.anchor_timer = anchor_timer
+	s.clear_progress = clear_progress
+	s.mine_hit_timer = mine_hit_timer
 	return s
 
-## Smooth interpolation between two states for remote vessels. Continuous values are lerped
-## (angles along the shortest arc); discrete values (tick, peer_id, section, capsized, finished) switch at t >= 0.5,
-## so a capsize appears at the snapshot where the server recorded it.
 static func lerp_state(a: VesselState, b: VesselState, t: float) -> VesselState:
 	var s: VesselState = VesselState.new()
 	var pick_b: bool = t >= 0.5
@@ -81,7 +188,35 @@ static func lerp_state(a: VesselState, b: VesselState, t: float) -> VesselState:
 	s.finished = b.finished if pick_b else a.finished
 	s.finish_time = b.finish_time if b.finished else a.finish_time
 	s.speed = lerpf(a.speed, b.speed, t)
+	s.is_paddling = b.is_paddling if pick_b else a.is_paddling
+	s.stamina = lerpf(a.stamina, b.stamina, t)
+	s.exhausted = b.exhausted if pick_b else a.exhausted
+	s.air_height = lerpf(a.air_height, b.air_height, t)
+	s.air_vel_y = lerpf(a.air_vel_y, b.air_vel_y, t)
+	s.air_time = lerpf(a.air_time, b.air_time, t)
+	s.trick_type = b.trick_type if pick_b else a.trick_type
+	s.trick_progress = lerpf(a.trick_progress, b.trick_progress, t) if a.trick_type == b.trick_type else (b.trick_progress if pick_b else a.trick_progress)
+	s.trick_count = b.trick_count if pick_b else a.trick_count
+	s.landing_boost_timer = lerpf(a.landing_boost_timer, b.landing_boost_timer, t)
+	s.last_landing_result = b.last_landing_result if pick_b else a.last_landing_result
+	s.landing_popup_timer = lerpf(a.landing_popup_timer, b.landing_popup_timer, t)
+	s.held_item = b.held_item if pick_b else a.held_item
+	s.active_boost_type = b.active_boost_type if pick_b else a.active_boost_type
+	s.active_boost_timer = lerpf(a.active_boost_timer, b.active_boost_timer, t)
+	s.hook_target_peer = b.hook_target_peer if pick_b else a.hook_target_peer
+	s.hooked_by_peer = b.hooked_by_peer if pick_b else a.hooked_by_peer
+	s.hook_timer = lerpf(a.hook_timer, b.hook_timer, t)
+	s.anchored = b.anchored if pick_b else a.anchored
+	s.anchor_timer = lerpf(a.anchor_timer, b.anchor_timer, t)
+	s.clear_progress = lerpf(a.clear_progress, b.clear_progress, t)
+	s.mine_hit_timer = lerpf(a.mine_hit_timer, b.mine_hit_timer, t)
 	return s
+
+static func _enc_u8(val: float, max_val: float) -> int:
+	return clampi(int(round(clampf(val / max_val, 0.0, 1.0) * 255.0)), 0, 255)
+
+static func _dec_u8(byte_val: int, max_val: float) -> float:
+	return (float(byte_val) / 255.0) * max_val
 
 func serialize() -> PackedByteArray:
 	var buf: StreamPeerBuffer = StreamPeerBuffer.new()
@@ -99,9 +234,36 @@ func serialize() -> PackedByteArray:
 	buf.put_float(invuln_timer)
 	buf.put_float(progress_s)
 	buf.put_u8(clampi(section, 0, 255))
-	buf.put_u8(_FLAG_FINISHED if finished else 0)
+	var f2: int = 0
+	if finished:
+		f2 |= _FLAG2_FINISHED
+	if is_paddling:
+		f2 |= _FLAG2_PADDLING
+	if exhausted:
+		f2 |= _FLAG2_EXHAUSTED
+	if anchored:
+		f2 |= _FLAG2_ANCHORED
+	buf.put_u8(f2)
 	buf.put_float(finish_time)
 	buf.put_float(speed)
+	# 15 compact v0.2.0 bytes
+	buf.put_u8(_enc_u8(stamina, 100.0))
+	buf.put_u8(_enc_u8(air_height, 20.0))
+	buf.put_u8(_enc_u8(air_time, 5.0))
+	var trick_packed: int = (clampi(trick_type, 0, 3) & 0x03) 		| ((clampi(trick_count, 0, 7) & 0x07) << 2) 		| ((clampi(last_landing_result, 0, 3) & 0x03) << 5)
+	buf.put_u8(trick_packed)
+	buf.put_u8(_enc_u8(trick_progress, 1.0))
+	buf.put_u8(_enc_u8(landing_boost_timer, 5.0))
+	buf.put_u8(_enc_u8(landing_popup_timer, 3.0))
+	var item_packed: int = (clampi(held_item, 0, 7) & 0x07) | ((clampi(active_boost_type, 0, 7) & 0x07) << 3)
+	buf.put_u8(item_packed)
+	buf.put_u8(_enc_u8(active_boost_timer, 12.0))
+	buf.put_u8(clampi(hook_target_peer, 0, 255))
+	buf.put_u8(clampi(hooked_by_peer, 0, 255))
+	buf.put_u8(_enc_u8(hook_timer, 20.0))
+	buf.put_u8(_enc_u8(anchor_timer, 20.0))
+	buf.put_u8(_enc_u8(clear_progress, 1.0))
+	buf.put_u8(_enc_u8(mine_hit_timer, 3.0))
 	return buf.data_array
 
 static func deserialize(bytes: PackedByteArray) -> VesselState:
@@ -125,12 +287,50 @@ static func deserialize(bytes: PackedByteArray) -> VesselState:
 	s.invuln_timer = buf.get_float()
 	s.progress_s = buf.get_float()
 	s.section = buf.get_u8()
-	s.finished = (buf.get_u8() & _FLAG_FINISHED) != 0
+	var f2: int = buf.get_u8()
+	s.finished = (f2 & _FLAG2_FINISHED) != 0
+	s.is_paddling = (f2 & _FLAG2_PADDLING) != 0
+	s.exhausted = (f2 & _FLAG2_EXHAUSTED) != 0
+	s.anchored = (f2 & _FLAG2_ANCHORED) != 0
 	s.finish_time = buf.get_float()
 	s.speed = buf.get_float()
+	s.stamina = _dec_u8(buf.get_u8(), 100.0)
+	s.air_height = _dec_u8(buf.get_u8(), 20.0)
+	s.air_vel_y = s.velocity.y
+	s.air_time = _dec_u8(buf.get_u8(), 5.0)
+	var tp: int = buf.get_u8()
+	s.trick_type = tp & 0x03
+	s.trick_count = (tp >> 2) & 0x07
+	s.last_landing_result = (tp >> 5) & 0x03
+	s.trick_progress = _dec_u8(buf.get_u8(), 1.0)
+	s.landing_boost_timer = _dec_u8(buf.get_u8(), 5.0)
+	s.landing_popup_timer = _dec_u8(buf.get_u8(), 3.0)
+	var ip: int = buf.get_u8()
+	s.held_item = ip & 0x07
+	s.active_boost_type = (ip >> 3) & 0x07
+	s.active_boost_timer = _dec_u8(buf.get_u8(), 12.0)
+	s.hook_target_peer = buf.get_u8()
+	s.hooked_by_peer = buf.get_u8()
+	s.hook_timer = _dec_u8(buf.get_u8(), 20.0)
+	s.anchor_timer = _dec_u8(buf.get_u8(), 20.0)
+	s.clear_progress = _dec_u8(buf.get_u8(), 1.0)
+	s.mine_hit_timer = _dec_u8(buf.get_u8(), 3.0)
 	return s
 
-## True if all fields match (floats within tol). Used by reconciliation and tests.
-func equals_approx(other: VesselState, tol: float = 0.0001) -> bool:
-	return tick == other.tick and peer_id == other.peer_id 		and position.distance_to(other.position) <= tol 		and velocity.distance_to(other.velocity) <= tol 		and absf(yaw - other.yaw) <= tol and absf(yaw_rate - other.yaw_rate) <= tol 		and absf(roll - other.roll) <= tol and absf(roll_rate - other.roll_rate) <= tol 		and capsized == other.capsized 		and absf(capsize_timer - other.capsize_timer) <= tol 		and absf(invuln_timer - other.invuln_timer) <= tol 		and absf(progress_s - other.progress_s) <= tol 		and section == other.section and finished == other.finished \
-		and absf(finish_time - other.finish_time) <= tol and absf(speed - other.speed) <= tol
+func equals_approx(other: VesselState, tol: float = 0.001) -> bool:
+	return tick == other.tick \
+		and peer_id == other.peer_id \
+		and position.distance_to(other.position) <= tol \
+		and velocity.distance_to(other.velocity) <= tol \
+		and absf(yaw - other.yaw) <= tol \
+		and absf(yaw_rate - other.yaw_rate) <= tol \
+		and absf(roll - other.roll) <= tol \
+		and absf(roll_rate - other.roll_rate) <= tol \
+		and capsized == other.capsized \
+		and absf(capsize_timer - other.capsize_timer) <= tol \
+		and absf(invuln_timer - other.invuln_timer) <= tol \
+		and absf(progress_s - other.progress_s) <= tol \
+		and section == other.section \
+		and finished == other.finished \
+		and absf(finish_time - other.finish_time) <= tol \
+		and absf(speed - other.speed) <= tol

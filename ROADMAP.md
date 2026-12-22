@@ -39,6 +39,16 @@ Goal: prove the game feels great and runs smoothly before building content.
 
 **Done when:** two players race and ram each other down the point-to-point Thames on LAN, steering, bumping and surfing are smooth at **150 ms RTT ping with 2% packet loss**, and the game holds its FPS targets on both PCs.
 
+## v0.2.0 Playtest Build (Completed 22 December 2026)
+Shipped with Jasper & Greg's playtest feedback on top of Sprint 0:
+- [x] Animated paddling on all 3 starter vessels (Log Flume canoe paddle, Rubber Duck twin oars, Kayak double-bladed stroke) + paddle splashes.
+- [x] Exhaustion / Stamina boost bar (drains on boost, exhaust lockout until 25%, passive + trick-landing refill).
+- [x] 8 Thames Jump Ramps + mid-air tricks (Barrel Roll, 360 Spin, Backflip) with clean-landing boost/stamina reward and skew/incomplete-landing capsize risk.
+- [x] Stronger, visibly readable Thames currents (outer bends >= 1.70× base, inner eddies <= 0.45× base, straightaway chutes, animated `>>>` flow chevrons & rushing streaks).
+- [x] 12 Floating Power-Up Buoys (**Hook**, **Anchor**, **Speed Surge**, **Turbo Carve**, **Heavy Ram**) with Jasper's **stop-paddling + hold Clear for 2.5 s** removal rule for Hook & Anchor, plus 3D tow-rope, iron anchor chain, and boost auras.
+- [x] 10 Floating Spiked **River Mines** in the channel (water blast knockback + capsize risk; Heavy Ram resists).
+- [x] **Stochastic collisions** weighted by vessel attributes (Mass, Stability) and **impact angle** (broadside T-bone vs rear-end shunt), seeded deterministically for 60 Hz netcode.
+
 ## Phase 1: First Playtest Milestone + Split-Screen
 Goal *(Greg's review)*: **1 river, 3 boats, 4 items and sharks, then playtest** before expanding to the full roster.
 - [ ] **1 river: The Thames** (London), point-to-point in 3 timed sections, with bend currents, cheeky cartoon sewage slicks and floating poop obstacles. *(Greg)*

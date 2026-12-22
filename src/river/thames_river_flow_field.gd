@@ -23,7 +23,7 @@ extends RiverFlowField
 ## Course identity mixed into course_hash().
 const COURSE_ID: String = "thames"
 ## Version of the course data/algorithm; bump if the river shape or flow rules change.
-const COURSE_DATA_VERSION: int = 1
+const COURSE_DATA_VERSION: int = 2
 
 ## Centreline control points (x, z), world metres. +X is world right at the start,
 ## the river flows toward -Z at the start (Godot forward).
@@ -71,17 +71,17 @@ const CURVATURE_SMOOTH_RADIUS: int = 6
 const BEND_EDGE_LATERAL: float = 0.85
 
 ## Base downstream current (m/s) on a straight, wide reach.
-const BASE_FLOW: float = 2.4
+const BASE_FLOW: float = 4.6
 ## Maximum outer-bend speed-up and inner-bend slow-down at |bend_strength| = 1.
-const OUTER_GAIN: float = 0.45
-const INNER_LOSS: float = 0.45
+const OUTER_GAIN: float = 0.85
+const INNER_LOSS: float = 0.65
 ## Bend strength = clamp(curvature * BEND_CURVATURE_SCALE); tuned so sweeping Thames bends
 ## (radius ~110-150 m) reach full strength.
 const BEND_CURVATURE_SCALE: float = 150.0
 ## Inner-bend slack/eddy: where the inner current is slower than this fraction, a small
 ## upstream component appears, strongest near the inner bank.
-const EDDY_THRESHOLD: float = 0.65
-const EDDY_MAX_UPSTREAM: float = 0.06
+const EDDY_THRESHOLD: float = 0.58
+const EDDY_MAX_UPSTREAM: float = 0.14
 ## Narrows speed-up: continuity, flow speeds up as the channel narrows.
 const NARROW_GAIN: float = 0.35
 
@@ -401,7 +401,8 @@ func _sample(pos: Vector3, tick: int) -> RiverSample:
 	shape = shape * (0.75 + 0.25 * absf(shape))
 	var bend_mult: float = 1.0 + (OUTER_GAIN * shape if shape >= 0.0 else INNER_LOSS * shape)
 	var narrow_mult: float = 1.0 + NARROW_GAIN * (HALF_WIDTH_NORMAL / half_w - 1.0) / (HALF_WIDTH_NORMAL / HALF_WIDTH_BRIDGE - 1.0)
-	var speed: float = BASE_FLOW * bend_mult * narrow_mult
+	var chute_mult: float = _straight_chute_mult(s, lat)
+	var speed: float = BASE_FLOW * bend_mult * narrow_mult * chute_mult
 	var flow: Vector3 = tangent * speed
 
 	# Inner-bend slack water / gentle upstream eddy near the inner bank.
@@ -526,3 +527,145 @@ func make_course_config() -> CourseConfig:
 	c.is_loop = false
 	c.section_count = GameConfig.DEFAULT_SECTION_COUNT
 	return c
+
+# ---------------------------------------------------------------------------------------------
+# v0.2.0 Course Features: Fast Current Chutes, Jump Ramps, Power-Up Buoys & River Mines
+# ---------------------------------------------------------------------------------------------
+
+## Mid-river fast-current chutes on straightaways: [center_s, half_len_s, center_lat, half_w_lat, bonus]
+const FAST_CHUTES: Array = [
+	[90.0, 48.0, 0.0, 0.34, 0.48],
+	[685.0, 52.0, -0.15, 0.34, 0.52],
+	[1325.0, 52.0, 0.15, 0.34, 0.52],
+]
+
+func _straight_chute_mult(s: float, lat: float) -> float:
+	var best: float = 0.0
+	for ch: Array in FAST_CHUTES:
+		var ds: float = absf(s - float(ch[0])) / float(ch[1])
+		if ds >= 1.0:
+			continue
+		var dl: float = absf(lat - float(ch[2])) / float(ch[3])
+		if dl >= 1.0:
+			continue
+		var w_s: float = 0.5 + 0.5 * cos(PI * ds)
+		var w_l: float = 0.5 + 0.5 * cos(PI * dl)
+		best = maxf(best, float(ch[4]) * w_s * w_l)
+	return 1.0 + best
+
+## Deterministic floating jump ramps along The Thames:
+## Each entry: { "s": float, "lat": float, "half_width_m": float, "length_m": float, "launch_vy": float, "pos": Vector3, "yaw": float }
+var _ramps_cache: Array[Dictionary] = []
+var _buoys_cache: Array[Dictionary] = []
+var _mines_cache: Array[Dictionary] = []
+
+const RAMP_SPECS: Array = [
+	[120.0, 0.25, 4.5, 9.5, 10.6],
+	[340.0, -0.35, 4.5, 9.5, 11.2],
+	[580.0, 0.30, 4.5, 9.5, 11.0],
+	[820.0, -0.20, 4.5, 9.5, 11.5],
+	[916.0, -0.18, 4.5, 9.5, 11.4],
+	[1085.0, 0.32, 4.5, 9.5, 11.5],
+	[1360.0, -0.25, 4.5, 9.5, 11.3],
+	[1600.0, 0.15, 4.5, 9.5, 11.8],
+]
+
+## 12 deterministic floating power-up buoys: [s, signed_lat, radius_m, item_id]
+const BUOY_SPECS: Array = [
+	[75.0, -0.22, 2.8, VesselState.ITEM_BOOST_SPEED],
+	[210.0, 0.30, 2.8, VesselState.ITEM_HOOK],
+	[390.0, -0.18, 2.8, VesselState.ITEM_ANCHOR],
+	[520.0, 0.25, 2.8, VesselState.ITEM_BOOST_MANOEUVRE],
+	[660.0, -0.28, 2.8, VesselState.ITEM_BOOST_MASS],
+	[790.0, 0.22, 2.8, VesselState.ITEM_HOOK],
+	[906.0, 0.22, 2.8, VesselState.ITEM_BOOST_MASS],
+	[1025.0, -0.24, 2.8, VesselState.ITEM_ANCHOR],
+	[1180.0, 0.28, 2.8, VesselState.ITEM_BOOST_SPEED],
+	[1310.0, -0.16, 2.8, VesselState.ITEM_HOOK],
+	[1470.0, 0.20, 2.8, VesselState.ITEM_BOOST_MANOEUVRE],
+	[1650.0, -0.20, 2.8, VesselState.ITEM_ANCHOR],
+]
+
+## 10 deterministic floating spiked river mines: [s, signed_lat, radius_m]
+const MINE_SPECS: Array = [
+	[165.0, 0.08, 2.3],
+	[290.0, -0.15, 2.3],
+	[455.0, 0.18, 2.3],
+	[620.0, -0.10, 2.3],
+	[745.0, 0.12, 2.3],
+	[908.0, -0.42, 2.3],
+	[1045.0, 0.15, 2.3],
+	[1240.0, -0.22, 2.3],
+	[1415.0, 0.18, 2.3],
+	[1560.0, -0.12, 2.3],
+]
+
+func get_jump_ramps() -> Array[Dictionary]:
+	if _ramps_cache.is_empty():
+		for i: int in RAMP_SPECS.size():
+			var sp: Array = RAMP_SPECS[i]
+			var s_pos: float = float(sp[0])
+			var lat: float = float(sp[1])
+			var pos: Vector3 = point_at(s_pos, lat)
+			var t: Vector3 = tangent_at_s(s_pos)
+			_ramps_cache.append({
+				"index": i,
+				"s": s_pos,
+				"lat": lat,
+				"half_width_m": float(sp[2]),
+				"length_m": float(sp[3]),
+				"launch_vy": float(sp[4]),
+				"pos": pos,
+				"yaw": atan2(-t.x, -t.z),
+				"tangent": t,
+			})
+	return _ramps_cache
+
+## Returns the jump ramp dictionary if world pos is inside a ramp's launch zone, else empty Dictionary.
+func sample_ramp(pos: Vector3) -> Dictionary:
+	for ramp: Dictionary in get_jump_ramps():
+		var rp: Vector3 = ramp["pos"]
+		var d: Vector3 = pos - rp
+		d.y = 0.0
+		var half_len: float = float(ramp["length_m"]) * 0.5
+		var half_w: float = float(ramp["half_width_m"])
+		if d.length_squared() > (half_len + half_w) * (half_len + half_w):
+			continue
+		var t: Vector3 = ramp["tangent"]
+		var right: Vector3 = Vector3.UP.cross(t).normalized()
+		var along: float = d.dot(t)
+		var across: float = absf(d.dot(right))
+		if absf(along) <= half_len and across <= half_w:
+			return ramp
+	return {}
+
+func get_powerup_buoys() -> Array[Dictionary]:
+	if _buoys_cache.is_empty():
+		for i: int in BUOY_SPECS.size():
+			var sp: Array = BUOY_SPECS[i]
+			var s_pos: float = float(sp[0])
+			var lat: float = float(sp[1])
+			_buoys_cache.append({
+				"index": i,
+				"s": s_pos,
+				"lat": lat,
+				"radius": float(sp[2]),
+				"item_id": int(sp[3]),
+				"pos": point_at(s_pos, lat),
+			})
+	return _buoys_cache
+
+func get_river_mines() -> Array[Dictionary]:
+	if _mines_cache.is_empty():
+		for i: int in MINE_SPECS.size():
+			var sp: Array = MINE_SPECS[i]
+			var s_pos: float = float(sp[0])
+			var lat: float = float(sp[1])
+			_mines_cache.append({
+				"index": i,
+				"s": s_pos,
+				"lat": lat,
+				"radius": float(sp[2]),
+				"pos": point_at(s_pos, lat),
+			})
+	return _mines_cache

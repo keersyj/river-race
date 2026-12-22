@@ -1,11 +1,12 @@
-## Stylised procedural 3D craft + seated racer for the Sprint 0 starter vessels
-## (Log Flume, Rubber Duck, Kayak). Workstream 3, src/vessels/. Visual only: never feeds
-## back into the simulation, so it cannot affect determinism.
+## Stylised procedural 3D craft + seated racer for Keersy River Race v0.2.0.
+## Visual only: never feeds back into the simulation, so it cannot affect determinism.
 ##
-## Usage:
-##   var v := VesselVisual.new(); v.setup("kayak"); add_child(v)
-##   v.apply_state(state, river)            # every rendered frame (state may be interpolated)
-##   v.apply_render_transform(pos, yaw, roll) # optional smoothed override
+## v0.2.0 additions:
+##   - Animated paddling on ALL 3 vessels (Log Flume canoe paddle, Rubber Duck twin oars,
+##     Kayak double-bladed figure-8 stroke) + racer torso lean/twist & paddle water splashes.
+##   - Mid-air jump trick animations (360 Spin, Barrel Roll, Backflip).
+##   - Glowing stat-boost auras (Speed Surge cyan, Turbo Carve green, Heavy Ram gold shield).
+##   - Visible 3D trailing chain + dark iron anchor when anchored by a rival!
 class_name VesselVisual
 extends Node3D
 
@@ -14,18 +15,31 @@ const WARN_TILT_FRACTION: float = 0.65
 var vessel_id: String = "log_flume"
 var stats: VesselStats = null
 
-var _hull: Node3D = null          # craft (rolls / pitches / flips)
-var _rider: Node3D = null         # racer character
+var _hull: Node3D = null
+var _rider: Node3D = null
+var _torso: Node3D = null
+var _arm_l: Node3D = null
+var _arm_r: Node3D = null
+var _paddle_rig: Node3D = null       # Log Flume single paddle / Kayak double paddle
+var _oar_l: Node3D = null            # Rubber Duck left mini-oar
+var _oar_r: Node3D = null            # Rubber Duck right mini-oar
+var _boost_aura: MeshInstance3D = null
+var _boost_aura_mat: StandardMaterial3D = null
+var _anchor_rig: Node3D = null       # Trailing chain + dark iron anchor
+
 var _rider_seat: Transform3D = Transform3D.IDENTITY
 var _flash_mats: Array[StandardMaterial3D] = []
 var _spray: CPUParticles3D = null
+var _paddle_splash: CPUParticles3D = null
 var _splash: CPUParticles3D = null
 var _particle_scale: float = 0.7
 
 var _state: VesselState = null
 var _river: RiverFlowField = null
 var _time: float = 0.0
+var _paddle_phase: float = 0.0
 var _was_capsized: bool = false
+var _last_mine_timer: float = 0.0
 var _capsize_side: float = 1.0
 var _recovery_total: float = 2.5
 var _last_water_y: float = 0.0
@@ -45,6 +59,9 @@ func setup(p_vessel_id: String) -> void:
 		remove_child(c)
 		c.queue_free()
 	_flash_mats.clear()
+	_paddle_rig = null
+	_oar_l = null
+	_oar_r = null
 	_hull = Node3D.new()
 	_hull.name = "Hull"
 	add_child(_hull)
@@ -59,14 +76,16 @@ func setup(p_vessel_id: String) -> void:
 		_:
 			_build_log_flume()
 	_build_racer()
+	_build_paddles()
+	_build_boost_aura()
+	_build_anchor_rig()
 	_build_particles()
 	set_particle_scale(_particle_scale)
 
-# ---------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------
 # Per-frame update
-# ---------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------
 
-## Places and animates the craft from a (possibly interpolated) VesselState.
 func apply_state(state: VesselState, river: RiverFlowField = null) -> void:
 	if state == null:
 		return
@@ -77,15 +96,22 @@ func apply_state(state: VesselState, river: RiverFlowField = null) -> void:
 		water = river.sample_at_tick(state.position, state.tick).water_height
 	_last_water_y = water
 	var hop: float = maxf(state.position.y - water, 0.0)
-	global_position = Vector3(state.position.x, water, state.position.z)
+	var wp: Vector3 = Vector3(state.position.x, water, state.position.z)
+	if is_inside_tree():
+		global_position = wp
+	else:
+		position = wp
 	rotation = Vector3(0.0, state.yaw, 0.0)
 	_animate(state, hop)
 
-## Optional: override the rendered pose with a smoothed position / yaw / roll.
 func apply_render_transform(pos: Vector3, yaw: float, roll: float) -> void:
 	if _state == null:
 		return
-	global_position = Vector3(pos.x, _last_water_y, pos.z)
+	var wp2: Vector3 = Vector3(pos.x, _last_water_y, pos.z)
+	if is_inside_tree():
+		global_position = wp2
+	else:
+		position = wp2
 	rotation = Vector3(0.0, yaw, 0.0)
 	var s: VesselState = _state.duplicate_state()
 	s.roll = roll
@@ -93,10 +119,31 @@ func apply_render_transform(pos: Vector3, yaw: float, roll: float) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if _state != null and _state.is_paddling and not _state.capsized:
+		var boosting: bool = _state.landing_boost_timer > 0.0 			or (_state.active_boost_type == VesselState.ITEM_BOOST_SPEED and _state.active_boost_timer > 0.0) 			or (_state.stamina < 99.0 and not _state.exhausted and _state.speed > stats.top_speed * 0.95)
+		var stroke_rate: float = 11.5 if boosting else 7.8
+		_paddle_phase += delta * stroke_rate
 
 func _animate(state: VesselState, hop: float) -> void:
 	if _hull == null:
 		return
+
+	# Trigger water blast splash when hit by a river mine
+	if state.mine_hit_timer > _last_mine_timer + 0.3 and _splash != null:
+		_splash.restart()
+		_splash.emitting = true
+	_last_mine_timer = state.mine_hit_timer
+
+	# Update stat boost aura
+	_update_boost_aura(state)
+
+	# Update trailing iron anchor visual
+	if _anchor_rig != null:
+		_anchor_rig.visible = state.anchored
+		if state.anchored:
+			_anchor_rig.rotation.y = sin(_time * 4.5) * 0.14
+			_anchor_rig.position.y = -0.05 + sin(_time * 6.0) * 0.06
+
 	if state.capsized:
 		if not _was_capsized:
 			_capsize_side = 1.0 if state.roll >= 0.0 else -1.0
@@ -106,22 +153,39 @@ func _animate(state: VesselState, hop: float) -> void:
 		_was_capsized = true
 		_animate_capsize(state)
 		_set_spray(0.0)
+		_set_paddle_splash(false)
 		_set_flash(0.0)
 		return
 	_was_capsized = false
 
-	# Normal racing pose: roll shows the wobble, pitch from hop / speed, bob on the water.
-	var bob: float = sin(_time * 3.1 + float(state.peer_id)) * 0.03
-	var pitch: float = clampf(state.velocity.y * 0.06, -0.25, 0.25) if hop > 0.0 else 0.0
-	_hull.transform = Transform3D(Basis.from_euler(Vector3(pitch, 0.0, -state.roll)), Vector3(0.0, hop + bob, 0.0))
+	# Normal racing + mid-air trick pose
+	var bob: float = sin(_time * 3.1 + float(state.peer_id)) * 0.03 if hop <= 0.05 else 0.0
+	var pitch: float = clampf(state.velocity.y * 0.05, -0.32, 0.35) if hop > 0.05 else 0.0
+	var trick_euler: Vector3 = Vector3.ZERO
+	if hop > 0.05 and state.trick_type != VesselState.TRICK_NONE:
+		var tp: float = clampf(state.trick_progress, 0.0, 1.0)
+		match state.trick_type:
+			VesselState.TRICK_SPIN_360:
+				trick_euler.y = tp * TAU
+			VesselState.TRICK_BARREL_ROLL:
+				trick_euler.z = tp * TAU
+			VesselState.TRICK_BACKFLIP:
+				trick_euler.x = tp * TAU
+
+	var hull_basis: Basis = Basis.from_euler(Vector3(pitch, 0.0, -state.roll)) * Basis.from_euler(trick_euler)
+	_hull.transform = Transform3D(hull_basis, Vector3(0.0, hop + bob, 0.0))
 	_rider.transform = _hull.transform * _rider_seat
-	# Rider leans into the tilt and counter-balances a little.
 	_rider.rotate_object_local(Vector3.BACK, state.roll * 0.35)
 
-	# Tilt telegraph: flash warning colour when close to capsizing.
+	# Animate paddling on all 3 vessels!
+	_animate_paddling(state, hop)
+
+	# Tilt telegraph: flash warning colour when close to capsizing (or red flash on mine hit)
 	var tilt: float = VesselSimulation.tilt_fraction(state, stats)
 	var warn: float = 0.0
-	if tilt > WARN_TILT_FRACTION and state.invuln_timer <= 0.0:
+	if state.mine_hit_timer > 1.0:
+		warn = 1.0
+	elif tilt > WARN_TILT_FRACTION and state.invuln_timer <= 0.0:
 		var k: float = clampf((tilt - WARN_TILT_FRACTION) / (1.0 - WARN_TILT_FRACTION), 0.0, 1.0)
 		warn = k * (0.55 + 0.45 * sin(_time * 18.0))
 	_set_flash(warn)
@@ -129,17 +193,100 @@ func _animate(state: VesselState, hop: float) -> void:
 	var spd: float = VesselSimulation.horizontal_speed_of(state)
 	_set_spray(0.0 if hop > 0.05 else clampf(spd / maxf(stats.top_speed, 1.0), 0.0, 1.3))
 
-## Cheeky climb-back-on-board sequence over the recovery (driven by capsize_timer, so every
-## client shows the same phase at the same tick).
+func _animate_paddling(state: VesselState, hop: float) -> void:
+	var active: bool = state.is_paddling and hop <= 0.08
+	var s_wave: float = sin(_paddle_phase) if active else 0.0
+	var c_wave: float = cos(_paddle_phase) if active else 0.0
+
+	if _torso != null:
+		if active:
+			match vessel_id:
+				VesselRoster.KAYAK:
+					_torso.rotation = Vector3(-0.12 - absf(s_wave) * 0.08, s_wave * 0.34, s_wave * 0.08)
+				VesselRoster.RUBBER_DUCK:
+					_torso.rotation = Vector3(-0.10 + c_wave * 0.16, 0.0, s_wave * 0.10)
+				_:
+					# Log Flume: strong forward lean & side pull
+					_torso.rotation = Vector3(-0.14 + c_wave * 0.18, s_wave * 0.22, s_wave * 0.10)
+		else:
+			_torso.rotation = _torso.rotation.lerp(Vector3.ZERO, 0.2)
+
+	if _arm_l != null and _arm_r != null:
+		if active:
+			match vessel_id:
+				VesselRoster.RUBBER_DUCK:
+					_arm_l.rotation = Vector3(PI * 0.5 - 0.3 + s_wave * 0.45, 0.0, -0.25 + c_wave * 0.18)
+					_arm_r.rotation = Vector3(PI * 0.5 - 0.3 + s_wave * 0.45, 0.0, 0.25 - c_wave * 0.18)
+				VesselRoster.KAYAK:
+					_arm_l.rotation = Vector3(PI * 0.5 - 0.25 + s_wave * 0.52, 0.0, 0.12)
+					_arm_r.rotation = Vector3(PI * 0.5 - 0.25 - s_wave * 0.52, 0.0, -0.12)
+				_:
+					_arm_l.rotation = Vector3(PI * 0.5 - 0.25 + c_wave * 0.45, 0.0, -0.1)
+					_arm_r.rotation = Vector3(PI * 0.5 - 0.25 + c_wave * 0.45, 0.0, 0.1)
+		else:
+			_arm_l.rotation = Vector3(PI * 0.5 - 0.3, 0.0, 0.0)
+			_arm_r.rotation = Vector3(PI * 0.5 - 0.3, 0.0, 0.0)
+
+	# Vessel-specific paddle / oar rigs
+	match vessel_id:
+		VesselRoster.KAYAK:
+			if _paddle_rig != null:
+				if active:
+					# Authentic alternating figure-8 kayak stroke!
+					_paddle_rig.position = Vector3(s_wave * 0.22, 0.52 + absf(c_wave) * 0.08, -0.45 + c_wave * 0.18)
+					_paddle_rig.rotation = Vector3(c_wave * 0.42, s_wave * 0.55, s_wave * 0.68)
+				else:
+					_paddle_rig.position = Vector3(0.0, 0.56, -0.42)
+					_paddle_rig.rotation = Vector3(0.0, 0.0, 0.08)
+		VesselRoster.RUBBER_DUCK:
+			if _oar_l != null and _oar_r != null:
+				if active:
+					# Twin mini-oars dipping and sweeping rhythmically!
+					_oar_l.rotation = Vector3(c_wave * 0.38, -0.25 - s_wave * 0.55, 0.45 + c_wave * 0.28)
+					_oar_r.rotation = Vector3(c_wave * 0.38, 0.25 + s_wave * 0.55, -0.45 - c_wave * 0.28)
+				else:
+					_oar_l.rotation = Vector3(0.0, 0.2, 0.25)
+					_oar_r.rotation = Vector3(0.0, -0.2, -0.25)
+		_:
+			# Log Flume chunky wooden canoe paddle alternating strong strokes
+			if _paddle_rig != null:
+				if active:
+					var side: float = 1.0 if sin(_paddle_phase * 0.5) >= 0.0 else -1.0
+					_paddle_rig.position = Vector3(side * 0.72, 0.46 - c_wave * 0.16, -0.35 + s_wave * 0.35)
+					_paddle_rig.rotation = Vector3(0.35 + s_wave * 0.65, 0.0, side * -0.28)
+				else:
+					_paddle_rig.position = Vector3(0.55, 0.55, -0.38)
+					_paddle_rig.rotation = Vector3(0.1, 0.0, -1.35)
+
+	# Emit water droplets when the paddle blade dips into the water!
+	var blade_in_water: bool = active and (absf(s_wave) > 0.55)
+	_set_paddle_splash(blade_in_water)
+
+func _update_boost_aura(state: VesselState) -> void:
+	if _boost_aura == null or _boost_aura_mat == null:
+		return
+	var active: bool = state.active_boost_type != VesselState.ITEM_NONE and state.active_boost_timer > 0.0
+	_boost_aura.visible = active
+	if not active:
+		return
+	var col: Color = Color(0.1, 0.9, 1.0, 0.75)
+	match state.active_boost_type:
+		VesselState.ITEM_BOOST_SPEED:
+			col = Color(0.12, 0.88, 1.0, 0.8)
+		VesselState.ITEM_BOOST_MANOEUVRE:
+			col = Color(0.20, 0.96, 0.42, 0.8)
+		VesselState.ITEM_BOOST_MASS:
+			col = Color(1.0, 0.68, 0.08, 0.92)
+	_boost_aura_mat.albedo_color = col
+	_boost_aura_mat.emission = Color(col.r, col.g, col.b) * (1.2 + 0.4 * sin(_time * 12.0))
+	var pulse: float = 1.0 + 0.08 * sin(_time * 10.0)
+	_boost_aura.scale = Vector3(pulse, 1.0, pulse)
+
 func _animate_capsize(state: VesselState) -> void:
 	var p: float = VesselSimulation.recovery_progress(state, stats)
 	var side: float = _capsize_side
 	var hull_roll: float = 0.0
 	var hull_y: float = 0.0
-	# Phase A 0.00-0.15: flip upside down.
-	# Phase B 0.15-0.45: upside down, bobbing; racer splashes in beside it.
-	# Phase C 0.45-0.65: boat rights itself.
-	# Phase D 0.65-1.00: racer hauls themselves back on board.
 	if p < 0.15:
 		var t: float = _ease(p / 0.15)
 		hull_roll = lerpf(-state.roll, side * PI, t)
@@ -152,9 +299,8 @@ func _animate_capsize(state: VesselState) -> void:
 		hull_roll = lerpf(side * PI, side * TAU, t2)
 		hull_y = sin(t2 * PI) * 0.15
 	else:
-		hull_roll = 0.0
 		var t3: float = (p - 0.65) / 0.35
-		hull_roll = sin(t3 * TAU * 1.5) * 0.12 * (1.0 - t3)  # rocking as the racer climbs in
+		hull_roll = sin(t3 * TAU * 1.5) * 0.12 * (1.0 - t3)
 	_hull.transform = Transform3D(Basis.from_euler(Vector3(0.0, 0.0, -hull_roll)), Vector3(0.0, hull_y, 0.0))
 
 	var seat: Transform3D = _rider_seat
@@ -164,17 +310,17 @@ func _animate_capsize(state: VesselState) -> void:
 	if p < 0.12:
 		var ta: float = _ease(p / 0.12)
 		rt = _lerp_tf(seat, in_water, ta)
-		rt.origin.y += sin(ta * PI) * 0.8  # comic tumble into the water
+		rt.origin.y += sin(ta * PI) * 0.8
 	elif p < 0.5:
 		rt = in_water
 		rt.origin.z = lerpf(0.3, 0.0, (p - 0.12) / 0.38)
-		rt.origin.y += sin(_time * 6.0) * 0.05  # paddling about
+		rt.origin.y += sin(_time * 6.0) * 0.05
 	elif p < 0.7:
 		rt = _lerp_tf(in_water, hang, _ease((p - 0.5) / 0.2))
 	elif p < 0.95:
 		var td: float = _ease((p - 0.7) / 0.25)
 		rt = _lerp_tf(hang, seat, td)
-		rt.origin.y += sin(td * PI) * 0.45  # haul up and over the side
+		rt.origin.y += sin(td * PI) * 0.45
 	else:
 		rt = _lerp_tf(hang, seat, 1.0)
 	_rider.transform = rt
@@ -201,17 +347,23 @@ func _set_spray(amount: float) -> void:
 	_spray.initial_velocity_min = 1.0 + amount * 1.5
 	_spray.initial_velocity_max = 2.0 + amount * 2.5
 
-## QualitySettings particle group callback (visual only).
+func _set_paddle_splash(active: bool) -> void:
+	if _paddle_splash == null:
+		return
+	_paddle_splash.emitting = active and _particle_scale > 0.0
+
 func set_particle_scale(scale: float) -> void:
 	_particle_scale = clampf(scale, 0.0, 1.0)
 	if _spray != null:
 		_spray.amount = maxi(1, int(round(48.0 * maxf(_particle_scale, 0.05))))
+	if _paddle_splash != null:
+		_paddle_splash.amount = maxi(1, int(round(20.0 * maxf(_particle_scale, 0.05))))
 	if _splash != null:
 		_splash.amount = maxi(1, int(round(24.0 * maxf(_particle_scale, 0.05))))
 
-# ---------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------
 # Procedural construction helpers
-# ---------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------
 
 static func _mat(color: Color, rough: float = 0.6) -> StandardMaterial3D:
 	var m: StandardMaterial3D = StandardMaterial3D.new()
@@ -253,17 +405,12 @@ func _build_log_flume() -> void:
 	var inner: StandardMaterial3D = _mat(Color(0.78, 0.58, 0.34), 0.8)
 	var guard: StandardMaterial3D = _mat(Color(0.95, 0.25, 0.15), 0.4)
 	var guard2: StandardMaterial3D = _mat(Color(0.15, 0.55, 0.95), 0.4)
-	# Main log lying along Z (forward = -Z): cylinder axis Y -> rotate X by 90 degrees.
 	_add(_hull, _cyl(0.75, 0.8, 4.2), wood, Vector3(0.0, 0.25, 0.0), Vector3(PI / 2.0, 0.0, 0.0), Vector3.ONE, true)
-	# Hollowed inside.
 	_add(_hull, _box(Vector3(0.95, 0.25, 3.2)), inner, Vector3(0.0, 0.86, 0.1))
-	# Bow and stern caps.
 	_add(_hull, _cyl(0.62, 0.75, 0.25), wood_dark, Vector3(0.0, 0.25, -2.15), Vector3(PI / 2.0, 0.0, 0.0))
 	_add(_hull, _cyl(0.8, 0.7, 0.25), wood_dark, Vector3(0.0, 0.25, 2.15), Vector3(PI / 2.0, 0.0, 0.0))
-	# Bright splash guards along both sides.
 	_add(_hull, _box(Vector3(0.12, 0.35, 3.4)), guard, Vector3(-0.74, 0.85, 0.0), Vector3.ZERO, Vector3.ONE, true)
 	_add(_hull, _box(Vector3(0.12, 0.35, 3.4)), guard2, Vector3(0.74, 0.85, 0.0), Vector3.ZERO, Vector3.ONE, true)
-	# Seat.
 	_add(_hull, _box(Vector3(0.9, 0.12, 0.5)), wood_dark, Vector3(0.0, 0.95, 0.45))
 	_rider_seat = Transform3D(Basis.IDENTITY, Vector3(0.0, 1.0, 0.45))
 
@@ -273,17 +420,12 @@ func _build_rubber_duck() -> void:
 	var black: StandardMaterial3D = _mat(Color(0.05, 0.05, 0.05), 0.3)
 	var white: StandardMaterial3D = _mat(Color(1.0, 1.0, 1.0), 0.3)
 	_add(_hull, _sphere(1.0), yellow, Vector3(0.0, 0.35, 0.3), Vector3.ZERO, Vector3(1.25, 0.75, 1.6), true)
-	# Tail curl.
 	_add(_hull, _sphere(0.45), yellow, Vector3(0.0, 0.85, 1.75), Vector3(0.6, 0.0, 0.0), Vector3(0.8, 1.2, 0.6))
-	# Head.
 	_add(_hull, _sphere(0.7), yellow, Vector3(0.0, 1.15, -1.05), Vector3.ZERO, Vector3.ONE, true)
-	# Beak.
 	_add(_hull, _sphere(0.35), orange, Vector3(0.0, 1.0, -1.7), Vector3.ZERO, Vector3(1.3, 0.45, 1.0))
-	# Eyes.
 	for sx: float in [-1.0, 1.0]:
 		_add(_hull, _sphere(0.16), white, Vector3(sx * 0.32, 1.38, -1.55))
 		_add(_hull, _sphere(0.09), black, Vector3(sx * 0.34, 1.4, -1.67))
-		# Wings.
 		_add(_hull, _sphere(0.5), yellow, Vector3(sx * 1.15, 0.45, 0.35), Vector3(0.0, 0.0, sx * 0.3), Vector3(0.35, 0.8, 1.2))
 	_rider_seat = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.95, 0.35))
 
@@ -291,17 +433,11 @@ func _build_kayak() -> void:
 	var hull_c: StandardMaterial3D = _mat(Color(0.1, 0.75, 0.7), 0.35)
 	var deck: StandardMaterial3D = _mat(Color(0.95, 0.95, 0.9), 0.4)
 	var trim: StandardMaterial3D = _mat(Color(0.95, 0.35, 0.1), 0.4)
-	var shaft: StandardMaterial3D = _mat(Color(0.15, 0.15, 0.18), 0.5)
-	# Sleek pointed hull: stretched sphere with cones at bow and stern.
 	_add(_hull, _sphere(1.0), hull_c, Vector3(0.0, 0.15, 0.0), Vector3.ZERO, Vector3(0.55, 0.32, 1.7), true)
 	_add(_hull, _cyl(0.0, 0.42, 1.1), hull_c, Vector3(0.0, 0.15, -2.0), Vector3(-PI / 2.0, 0.0, 0.0), Vector3(1.0, 1.0, 0.6))
 	_add(_hull, _cyl(0.0, 0.42, 1.0), hull_c, Vector3(0.0, 0.15, 1.95), Vector3(PI / 2.0, 0.0, 0.0), Vector3(1.0, 1.0, 0.6))
 	_add(_hull, _sphere(1.0), deck, Vector3(0.0, 0.3, 0.1), Vector3.ZERO, Vector3(0.45, 0.12, 1.3))
 	_add(_hull, _cyl(0.3, 0.3, 0.08), trim, Vector3(0.0, 0.38, 0.25), Vector3.ZERO, Vector3(1.2, 1.0, 1.0))
-	# Double-bladed paddle across the cockpit.
-	_add(_hull, _cyl(0.035, 0.035, 2.4), shaft, Vector3(0.0, 0.95, -0.15), Vector3(0.0, 0.0, PI / 2.0 + 0.35))
-	_add(_hull, _box(Vector3(0.45, 0.03, 0.18)), trim, Vector3(-1.12, 0.55, -0.15), Vector3(0.0, 0.0, 0.35))
-	_add(_hull, _box(Vector3(0.45, 0.03, 0.18)), trim, Vector3(1.12, 1.35, -0.15), Vector3(0.0, 0.0, 0.35))
 	_rider_seat = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.38, 0.25))
 
 func _build_racer() -> void:
@@ -314,19 +450,118 @@ func _build_racer() -> void:
 	var vest: StandardMaterial3D = _mat(vest_color, 0.5)
 	var helmet: StandardMaterial3D = _mat(Color(1.0, 0.9, 0.2), 0.3)
 	var dark: StandardMaterial3D = _mat(Color(0.1, 0.1, 0.15), 0.7)
-	# Body.
-	_add(_rider, _cyl(0.26, 0.32, 0.7), vest, Vector3(0.0, 0.35, 0.0))
-	# Legs stretched forward.
+
+	# Legs stay planted on seat
 	for sx: float in [-1.0, 1.0]:
 		_add(_rider, _cyl(0.1, 0.1, 0.7), dark, Vector3(sx * 0.14, 0.12, -0.4), Vector3(PI / 2.0, 0.0, 0.0))
-		# Arms.
-		_add(_rider, _cyl(0.07, 0.07, 0.6), skin, Vector3(sx * 0.34, 0.5, -0.2), Vector3(PI / 2.0 - 0.3, 0.0, 0.0))
-	# Head + helmet.
-	_add(_rider, _sphere(0.22), skin, Vector3(0.0, 0.88, 0.0))
-	_add(_rider, _sphere(0.25), helmet, Vector3(0.0, 0.95, 0.02), Vector3.ZERO, Vector3(1.0, 0.8, 1.0))
+
+	# Articulated torso node (leans & twists while paddling!)
+	_torso = Node3D.new()
+	_torso.name = "Torso"
+	_rider.add_child(_torso)
+	_add(_torso, _cyl(0.26, 0.32, 0.7), vest, Vector3(0.0, 0.35, 0.0))
+	_add(_torso, _sphere(0.22), skin, Vector3(0.0, 0.88, 0.0))
+	_add(_torso, _sphere(0.25), helmet, Vector3(0.0, 0.95, 0.02), Vector3.ZERO, Vector3(1.0, 0.8, 1.0))
+
+	# Articulated arms
+	_arm_l = Node3D.new()
+	_arm_l.position = Vector3(-0.32, 0.55, -0.05)
+	_torso.add_child(_arm_l)
+	_add(_arm_l, _cyl(0.07, 0.07, 0.58), skin, Vector3(0.0, -0.22, 0.0))
+
+	_arm_r = Node3D.new()
+	_arm_r.position = Vector3(0.32, 0.55, -0.05)
+	_torso.add_child(_arm_r)
+	_add(_arm_r, _cyl(0.07, 0.07, 0.58), skin, Vector3(0.0, -0.22, 0.0))
+
 	_rider.transform = _rider_seat
 
+func _build_paddles() -> void:
+	var wood_shaft: StandardMaterial3D = _mat(Color(0.68, 0.45, 0.22), 0.7)
+	var carbon_shaft: StandardMaterial3D = _mat(Color(0.15, 0.16, 0.20), 0.45)
+	var bright_orange: StandardMaterial3D = _mat(Color(1.0, 0.42, 0.08), 0.35)
+	var bright_yellow: StandardMaterial3D = _mat(Color(1.0, 0.88, 0.15), 0.35)
+
+	match vessel_id:
+		VesselRoster.KAYAK:
+			# Double-bladed kayak paddle attached to racer torso
+			_paddle_rig = Node3D.new()
+			_paddle_rig.name = "KayakPaddle"
+			_paddle_rig.position = Vector3(0.0, 0.56, -0.42)
+			_torso.add_child(_paddle_rig)
+			_add(_paddle_rig, _cyl(0.032, 0.032, 2.55), carbon_shaft, Vector3.ZERO, Vector3(0.0, 0.0, PI * 0.5))
+			_add(_paddle_rig, _box(Vector3(0.48, 0.04, 0.20)), bright_orange, Vector3(-1.26, 0.0, 0.0))
+			_add(_paddle_rig, _box(Vector3(0.48, 0.04, 0.20)), bright_orange, Vector3(1.26, 0.0, 0.0), Vector3(0.45, 0.0, 0.0))
+		VesselRoster.RUBBER_DUCK:
+			# Twin bright mini-paddles/oars on left & right sides of the duck!
+			_oar_l = Node3D.new()
+			_oar_l.name = "DuckOarL"
+			_oar_l.position = Vector3(-0.92, 0.36, -0.15)
+			_rider.add_child(_oar_l)
+			_add(_oar_l, _cyl(0.035, 0.035, 1.35), wood_shaft, Vector3(-0.55, -0.15, 0.0), Vector3(0.0, 0.0, PI * 0.5 + 0.35))
+			_add(_oar_l, _box(Vector3(0.42, 0.05, 0.22)), bright_orange, Vector3(-1.22, -0.38, 0.0), Vector3(0.0, 0.0, 0.35))
+
+			_oar_r = Node3D.new()
+			_oar_r.name = "DuckOarR"
+			_oar_r.position = Vector3(0.92, 0.36, -0.15)
+			_rider.add_child(_oar_r)
+			_add(_oar_r, _cyl(0.035, 0.035, 1.35), wood_shaft, Vector3(0.55, -0.15, 0.0), Vector3(0.0, 0.0, -PI * 0.5 - 0.35))
+			_add(_oar_r, _box(Vector3(0.42, 0.05, 0.22)), bright_orange, Vector3(1.22, -0.38, 0.0), Vector3(0.0, 0.0, -0.35))
+		_:
+			# Log Flume chunky wooden canoe paddle!
+			_paddle_rig = Node3D.new()
+			_paddle_rig.name = "CanoePaddle"
+			_paddle_rig.position = Vector3(0.65, 0.50, -0.35)
+			_torso.add_child(_paddle_rig)
+			_add(_paddle_rig, _cyl(0.04, 0.04, 1.75), wood_shaft, Vector3(0.0, -0.25, 0.0))
+			# T-grip at top
+			_add(_paddle_rig, _cyl(0.035, 0.035, 0.22), bright_yellow, Vector3(0.0, 0.62, 0.0), Vector3(0.0, 0.0, PI * 0.5))
+			# Wide chunky canoe blade at bottom
+			_add(_paddle_rig, _box(Vector3(0.06, 0.58, 0.24)), bright_orange, Vector3(0.0, -1.18, 0.0))
+
+func _build_boost_aura() -> void:
+	_boost_aura = MeshInstance3D.new()
+	_boost_aura.name = "BoostAura"
+	var tm: TorusMesh = TorusMesh.new()
+	tm.inner_radius = 1.45
+	tm.outer_radius = 1.75
+	tm.rings = 20
+	tm.ring_segments = 8
+	_boost_aura.mesh = tm
+	_boost_aura_mat = _mat(Color(1.0, 0.75, 0.1, 0.85), 0.2)
+	_boost_aura_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_boost_aura_mat.emission_enabled = true
+	_boost_aura_mat.emission = Color(1.0, 0.75, 0.1)
+	_boost_aura.material_override = _boost_aura_mat
+	_boost_aura.position = Vector3(0.0, 0.45, 0.0)
+	_boost_aura.visible = false
+	_hull.add_child(_boost_aura)
+
+func _build_anchor_rig() -> void:
+	_anchor_rig = Node3D.new()
+	_anchor_rig.name = "AnchorRig"
+	_anchor_rig.position = Vector3(0.0, 0.35, 2.2)
+	_anchor_rig.visible = false
+	add_child(_anchor_rig)
+	var iron: StandardMaterial3D = _mat(Color(0.18, 0.20, 0.24), 0.45)
+	var chain_col: StandardMaterial3D = _mat(Color(0.35, 0.38, 0.42), 0.5)
+	# Chain links trailing behind the stern
+	for i: int in 6:
+		_add(_anchor_rig, _box(Vector3(0.12, 0.12, 0.34)), chain_col, Vector3(0.0, -0.05 * float(i), 0.35 + float(i) * 0.42))
+	# Heavy dark iron anchor at the end of the chain
+	var az: float = 3.05
+	_add(_anchor_rig, _cyl(0.09, 0.11, 1.35), iron, Vector3(0.0, -0.25, az), Vector3(PI * 0.45, 0.0, 0.0))
+	_add(_anchor_rig, _box(Vector3(0.85, 0.14, 0.16)), iron, Vector3(0.0, -0.10, az - 0.35))
+	# Flukes
+	_add(_anchor_rig, _box(Vector3(1.25, 0.18, 0.22)), iron, Vector3(0.0, -0.35, az + 0.45))
+
 func _build_particles() -> void:
+	var pm: SphereMesh = _sphere(0.08)
+	var foam: StandardMaterial3D = _mat(Color(0.95, 0.98, 1.0, 0.85), 0.9)
+	foam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	foam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.material = foam
+
 	_spray = CPUParticles3D.new()
 	_spray.name = "WakeSpray"
 	_spray.emitting = false
@@ -337,15 +572,27 @@ func _build_particles() -> void:
 	_spray.spread = 25.0
 	_spray.gravity = Vector3(0.0, -6.0, 0.0)
 	_spray.position = Vector3(0.0, 0.15, 1.9)
-	var pm: SphereMesh = _sphere(0.08)
-	var foam: StandardMaterial3D = _mat(Color(0.95, 0.98, 1.0, 0.85), 0.9)
-	foam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	foam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pm.material = foam
 	_spray.mesh = pm
 	_spray.scale_amount_min = 0.6
 	_spray.scale_amount_max = 1.4
 	add_child(_spray)
+
+	_paddle_splash = CPUParticles3D.new()
+	_paddle_splash.name = "PaddleSplash"
+	_paddle_splash.emitting = false
+	_paddle_splash.amount = 20
+	_paddle_splash.lifetime = 0.45
+	_paddle_splash.local_coords = false
+	_paddle_splash.direction = Vector3(0.0, 0.85, 0.5)
+	_paddle_splash.spread = 48.0
+	_paddle_splash.initial_velocity_min = 1.4
+	_paddle_splash.initial_velocity_max = 2.8
+	_paddle_splash.gravity = Vector3(0.0, -8.0, 0.0)
+	_paddle_splash.position = Vector3(0.0, 0.18, 0.0)
+	_paddle_splash.mesh = pm
+	_paddle_splash.scale_amount_min = 0.45
+	_paddle_splash.scale_amount_max = 0.95
+	add_child(_paddle_splash)
 
 	_splash = CPUParticles3D.new()
 	_splash.name = "CapsizeSplash"

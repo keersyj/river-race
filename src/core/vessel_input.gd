@@ -1,6 +1,7 @@
 ## One player's controls for one simulation tick. Tiny fixed-size UDP packet (8 bytes).
 ## Wire format (little-endian):
-##   u32 tick | i8 throttle | i8 steer | i8 lean | u8 flags (bit 0 = boost, bit 1 = drift, bit 2 = hop)
+##   u32 tick | i8 throttle | i8 steer | i8 lean | u8 flags
+##   flags: bit0 = boost, bit1 = drift, bit2 = hop, bit3 = use_item, bit4 = clear_held
 ## Axes are quantised to 1/127, so values round-trip to within ~0.008.
 class_name VesselInput
 extends RefCounted
@@ -10,21 +11,27 @@ const _AXIS_SCALE: float = 127.0
 const _FLAG_BOOST: int = 1
 const _FLAG_DRIFT: int = 2
 const _FLAG_HOP: int = 4
+const _FLAG_USE_ITEM: int = 8
+const _FLAG_CLEAR: int = 16
 
 var tick: int = 0
 ## -1 = full brake/back-paddle, +1 = full paddle.
 var throttle: float = 0.0
 ## -1 = left, +1 = right.
 var steer: float = 0.0
-## -1 = lean left, +1 = lean right (also counter-lean to save a capsize).
+## -1 = lean left, +1 = lean right (also counter-lean to save a capsize, or Barrel Roll mid-air).
 var lean: float = 0.0
 var boost_pressed: bool = false
-## Carve / drift held (Shift). Hold while turning to charge a carve mini-turbo.
+## Carve / drift held (Shift). Also triggers 360 Spin when airborne.
 var drift_held: bool = false
-## Hop just pressed (Space). Small jump to start a carve or dodge a low obstacle.
+## Hop just pressed (Space). Also triggers Backflip when airborne.
 var hop_pressed: bool = false
+## Use held power-up (Tab / X for P1, RShift / Slash for P2).
+var use_item_pressed: bool = false
+## Hold to remove attached Hook / Anchor while not paddling (R for P1, Backspace for P2).
+var clear_held: bool = false
 
-static func create(p_tick: int, p_throttle: float, p_steer: float, p_lean: float, p_boost: bool, p_drift: bool = false, p_hop: bool = false) -> VesselInput:
+static func create(p_tick: int, p_throttle: float, p_steer: float, p_lean: float, p_boost: bool, p_drift: bool = false, p_hop: bool = false, p_use_item: bool = false, p_clear: bool = false) -> VesselInput:
 	var i: VesselInput = VesselInput.new()
 	i.tick = p_tick
 	i.throttle = clampf(p_throttle, -1.0, 1.0)
@@ -33,10 +40,11 @@ static func create(p_tick: int, p_throttle: float, p_steer: float, p_lean: float
 	i.boost_pressed = p_boost
 	i.drift_held = p_drift
 	i.hop_pressed = p_hop
+	i.use_item_pressed = p_use_item
+	i.clear_held = p_clear
 	return i
 
-## Builds an input for the given tick from the project input map
-## (steer_left/right, throttle/brake, lean_left/right, boost). Local client only.
+## Builds an input for the given tick from the project input map. Local client only.
 static func from_input_map(p_tick: int) -> VesselInput:
 	var i: VesselInput = VesselInput.new()
 	i.tick = p_tick
@@ -46,16 +54,17 @@ static func from_input_map(p_tick: int) -> VesselInput:
 	i.boost_pressed = Input.is_action_pressed(&"boost")
 	i.drift_held = Input.is_action_pressed(&"drift")
 	i.hop_pressed = Input.is_action_just_pressed(&"hop")
+	i.use_item_pressed = Input.is_action_just_pressed(&"use_item")
+	i.clear_held = Input.is_action_pressed(&"clear_hazard") if InputMap.has_action(&"clear_hazard") else false
 	return i
 
 func duplicate_input() -> VesselInput:
-	return VesselInput.create(tick, throttle, steer, lean, boost_pressed, drift_held, hop_pressed)
+	return VesselInput.create(tick, throttle, steer, lean, boost_pressed, drift_held, hop_pressed, use_item_pressed, clear_held)
 
 static func _encode_axis(v: float) -> int:
 	return clampi(int(round(clampf(v, -1.0, 1.0) * _AXIS_SCALE)), -127, 127)
 
 static func _decode_axis(b: int) -> float:
-	# get_8() returns unsigned 0..255; convert to signed.
 	var s: int = b if b < 128 else b - 256
 	return float(s) / _AXIS_SCALE
 
@@ -73,6 +82,10 @@ func serialize() -> PackedByteArray:
 		flags |= _FLAG_DRIFT
 	if hop_pressed:
 		flags |= _FLAG_HOP
+	if use_item_pressed:
+		flags |= _FLAG_USE_ITEM
+	if clear_held:
+		flags |= _FLAG_CLEAR
 	buf.put_u8(flags)
 	return buf.data_array
 
@@ -92,8 +105,9 @@ static func deserialize(bytes: PackedByteArray) -> VesselInput:
 	i.boost_pressed = (flags & _FLAG_BOOST) != 0
 	i.drift_held = (flags & _FLAG_DRIFT) != 0
 	i.hop_pressed = (flags & _FLAG_HOP) != 0
+	i.use_item_pressed = (flags & _FLAG_USE_ITEM) != 0
+	i.clear_held = (flags & _FLAG_CLEAR) != 0
 	return i
 
 func equals_approx(other: VesselInput, tol: float = 1.0 / 127.0 + 0.0001) -> bool:
-	return tick == other.tick 		and absf(throttle - other.throttle) <= tol 		and absf(steer - other.steer) <= tol 		and absf(lean - other.lean) <= tol 		and boost_pressed == other.boost_pressed \
-		and drift_held == other.drift_held and hop_pressed == other.hop_pressed
+	return tick == other.tick 		and absf(throttle - other.throttle) <= tol 		and absf(steer - other.steer) <= tol 		and absf(lean - other.lean) <= tol 		and boost_pressed == other.boost_pressed 		and drift_held == other.drift_held 		and hop_pressed == other.hop_pressed 		and use_item_pressed == other.use_item_pressed 		and clear_held == other.clear_held

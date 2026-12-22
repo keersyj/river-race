@@ -46,6 +46,7 @@ var mode: Mode = Mode.OFFLINE
 ## Pluggable deterministic step: Callable(state: VesselState, input: VesselInput, tick: int) -> VesselState.
 ## Must not modify the state passed in. Defaults to a simple placeholder paddling model.
 var sim_step_fn: Callable = Callable()
+var post_step_fn: Callable = Callable()
 var course_hash: int = GameConfig.COURSE_HASH_SEED
 var input_lead_ticks: int = DEFAULT_INPUT_LEAD_TICKS
 ## When true, _physics_process drives the 60 Hz loop. Tests can set false and call step_tick().
@@ -262,6 +263,9 @@ func _host_tick() -> void:
 			nx.tick = server_tick + 1
 		nx.peer_id = id
 		states[id] = nx
+	# 2b. World power-ups / hooks / anchors (server authoritative).
+	if post_step_fn.is_valid():
+		post_step_fn.call(states, used, server_tick + 1)
 	# 3. Pairwise bumps (server authoritative).
 	_resolve_bumps(server_tick + 1)
 	server_tick += 1
@@ -285,6 +289,7 @@ func _consume_input(id: int) -> VesselInput:
 		else:
 			inp = last.duplicate_input()
 			inp.hop_pressed = false
+			inp.use_item_pressed = false
 		return inp
 	if q.size() > MAX_INPUT_QUEUE:
 		q.pop_front()

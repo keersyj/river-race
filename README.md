@@ -40,5 +40,18 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 | **Flume Frenzy** | Playful arcade |
 | **Downriver Dash** | Simple and descriptive |
 
+## v0.2.0 Playtest Release (The Thames)
+Built with Jasper & Greg's playtest feedback (22 December 2026):
+- **Animated paddling on every vessel:** chunky wooden canoe paddle (Log Flume), twin mini-oars (Rubber Duck), and double-bladed alternating figure-8 stroke (Kayak), with paddle water splashes.
+- **Exhaustion / Stamina Boost Bar:** drains while boosting (`F` / RMB), locks out briefly if depleted until recovering to 25%, and refills passively or via clean mid-air jump tricks.
+- **Jump Ramps & Mid-Air Tricks:** 8 floating Thames ramps launch boats for big air; perform **Barrel Roll** (`Q/E`), **360 Spin** (`Shift`), or **Backflip** (`Space`) for a clean-landing speed boost & stamina refill — or risk a heavy wobble / **capsize** if you land skew or mid-trick!
+- **Stronger, Unmistakably Visible Currents:** fast outer-bend jets (up to ~1.85× base flow), slow inner eddies (down to ~0.35× base flow), straightaway fast-current chutes, and animated `>>>` water flow chevrons & rushing streaks.
+- **Floating Power-Up Buoys & River Mines:** 12 glowing buoys grant **Hook**, **Anchor**, **Speed Surge**, **Turbo Carve**, or **Heavy Ram** (2.5× mass). Hook & Anchor stay attached until the target **stops paddling and holds Clear (`R` / `Backspace`) for 2.5 s**! Plus 10 spiked floating **River Mines** to dodge (heavy knockback + capsize blast, resisted by Heavy Ram).
+- **Stochastic Attribute & Impact-Angle Collisions:** boat-to-boat bumps are server-authoritative and deterministically stochastic — Mass, Stability, and ramming angle (broadside T-bone vs rear shunt) set capsize probability, so even a Kayak has a real upset chance against a Log Flume!
+
+### Controls (v0.2.0)
+- **Player 1:** `WASD` Move • `Shift` Drift / Mid-air 360 Spin • `Space` Hop / Mid-air Backflip • `Q/E` Counter-Lean / Mid-air Barrel Roll • `F` / RMB Boost • `Tab` / `X` Use Power-Up • Stop paddling + Hold `R` (2.5 s) to remove Hook/Anchor • `Esc` Menu
+- **Player 2 (Split-Screen):** `Arrow Keys` Move • `Right-Shift` Drift / 360 Spin • `.` Hop / Backflip • `, / '` Counter-Lean / Barrel Roll • `Enter` / `Right-Ctrl` Boost • `/` Use Power-Up • Stop paddling + Hold `Backspace` (2.5 s) to remove Hook/Anchor
+
 ## Status
-Specification updated with Greg's review (22 December 2026). Engine: **Godot 4.7.2, locked for Sprint 0**. Sprint 0 ("First Splash") is under way on Godot: greybox point-to-point Thames, Log Flume, 2-player LAN, and 2-boat ramming tests at the 150 ms RTT + 2% packet loss pass mark. Next milestone after Sprint 0: the first playtest with 1 river (The Thames), 3 boats (Log Flume, Rubber Duck, Kayak), 4 items and sharks, plus split-screen.
+**v0.2.0 released** on Godot 4.7.2 with 354/354 automated tests passing across all 6 test suites (contracts, river/water, 60 Hz UDP netcode at 150 ms RTT + 2% packet loss, vessels, integration, and v0.2.0 features).

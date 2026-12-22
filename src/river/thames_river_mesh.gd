@@ -26,6 +26,9 @@ var water_material: ShaderMaterial = null
 var water_instance: MeshInstance3D = null
 var banks_instance: MeshInstance3D = null
 var walls_instance: MeshInstance3D = null
+var _buoy_nodes: Array[Node3D] = []
+var _buoy_cores: Array[Node3D] = []
+var _mine_nodes: Array[Node3D] = []
 
 const BANK_SLOPE_WIDTH: float = 7.0
 const BANK_TOP_HEIGHT: float = 2.2
@@ -33,7 +36,7 @@ const WALL_HEIGHT: float = 1.1
 const WATER_EDGE_EXTEND: float = 1.0
 ## Vertex colours are 8-bit (0..1), so the speed ratio is stored divided by this
 ## (decoded in river_water.gdshader as COLOR.r * 2.0).
-const SPEED_COLOR_SCALE: float = 2.0
+const SPEED_COLOR_SCALE: float = 2.5
 
 func _ready() -> void:
 	if get_child_count() == 0:
@@ -52,6 +55,9 @@ func build(field: ThamesRiverFlowField) -> void:
 	_build_bridges()
 	_build_section_arches()
 	_build_finish()
+	_build_jump_ramps()
+	_build_powerup_buoys()
+	_build_river_mines()
 	apply_quality_detail()
 
 ## Sets the material water_detail from the current QualitySettings preset (0 Low, 1 Medium, 2 High).
@@ -370,3 +376,192 @@ func _build_finish() -> void:
 		bm.material_override = buoy_a if i % 2 == 0 else buoy_b
 		bm.position = Vector3(x, 0.2, 0.0)
 		gate.add_child(bm)
+
+# ---------------------------------------------------------------------------------------------
+# v0.2.0 River Props: Jump Ramps, Floating Power-Up Buoys & Floating Spiked River Mines
+# ---------------------------------------------------------------------------------------------
+
+func _build_jump_ramps() -> void:
+	var wood: StandardMaterial3D = _mat(Color(0.62, 0.38, 0.18), 0.8)
+	var pontoon: StandardMaterial3D = _mat(Color(0.95, 0.45, 0.08), 0.45)
+	var chevron: StandardMaterial3D = _mat(Color(1.0, 0.92, 0.12), 0.3)
+	chevron.emission_enabled = true
+	chevron.emission = Color(1.0, 0.82, 0.08) * 0.55
+
+	for ramp: Dictionary in flow_field.get_jump_ramps():
+		var idx: int = int(ramp["index"])
+		var s_pos: float = float(ramp["s"])
+		var lat: float = float(ramp["lat"])
+		var hw_r: float = float(ramp["half_width_m"])
+		var len_r: float = float(ramp["length_m"])
+		var hw_river: float = flow_field.half_width_at_s(s_pos)
+
+		var root_node: Node3D = Node3D.new()
+		root_node.name = "JumpRamp_%d" % idx
+		add_child(root_node)
+		_place(root_node, s_pos, lat * hw_river, 0.0)
+
+		# Sloped wooden ramp deck rising downstream (-Z is forward in _place frame!)
+		var deck: MeshInstance3D = _box(root_node, Vector3(hw_r * 1.9, 0.35, len_r), Vector3(0.0, 0.95, 0.0), wood)
+		deck.rotation = Vector3(0.24, 0.0, 0.0)  # slopes UP toward -Z!
+
+		# Side orange float pontoons
+		for sx: float in [-1.0, 1.0]:
+			_box(root_node, Vector3(0.55, 0.65, len_r * 0.95), Vector3(sx * hw_r * 0.95, 0.28, 0.0), pontoon)
+
+		# Bright yellow chevron stripes on the deck so players spot ramps from far away!
+		for c_i: int in 3:
+			var z_off: float = lerpf(len_r * 0.28, -len_r * 0.28, float(c_i) / 2.0)
+			var y_off: float = 0.95 - z_off * sin(0.24) + 0.22
+			for side: float in [-1.0, 1.0]:
+				var bar: MeshInstance3D = _box(root_node, Vector3(hw_r * 0.65, 0.08, 0.45), Vector3(side * hw_r * 0.32, y_off, z_off), chevron)
+				bar.rotation = Vector3(0.24, side * 0.45, 0.0)
+
+func _build_powerup_buoys() -> void:
+	_buoy_nodes.clear()
+	_buoy_cores.clear()
+	var base_mat: StandardMaterial3D = _mat(Color(0.95, 0.97, 1.0), 0.35)
+	var ring_mat: StandardMaterial3D = _mat(Color(0.10, 0.85, 1.0), 0.25)
+	ring_mat.emission_enabled = true
+	ring_mat.emission = Color(0.15, 0.88, 1.0) * 0.9
+	var core_mat: StandardMaterial3D = _mat(Color(1.0, 0.86, 0.12), 0.2)
+	core_mat.emission_enabled = true
+	core_mat.emission = Color(1.0, 0.78, 0.10) * 1.1
+
+	for buoy: Dictionary in flow_field.get_powerup_buoys():
+		var idx: int = int(buoy["index"])
+		var s_pos: float = float(buoy["s"])
+		var lat: float = float(buoy["lat"])
+		var hw_river: float = flow_field.half_width_at_s(s_pos)
+
+		var root_node: Node3D = Node3D.new()
+		root_node.name = "PowerUpBuoy_%d" % idx
+		add_child(root_node)
+		_place(root_node, s_pos, lat * hw_river, 0.0)
+
+		# Floating white/cyan torus ring base on the water
+		var base_ring: MeshInstance3D = MeshInstance3D.new()
+		var tm: TorusMesh = TorusMesh.new()
+		tm.inner_radius = 0.85
+		tm.outer_radius = 1.35
+		tm.rings = 16
+		tm.ring_segments = 8
+		base_ring.mesh = tm
+		base_ring.material_override = base_mat
+		base_ring.position = Vector3(0.0, 0.18, 0.0)
+		root_node.add_child(base_ring)
+
+		# Glowing cyan beacon ring above the water
+		var halo: MeshInstance3D = MeshInstance3D.new()
+		var tm2: TorusMesh = TorusMesh.new()
+		tm2.inner_radius = 1.05
+		tm2.outer_radius = 1.25
+		tm2.rings = 16
+		tm2.ring_segments = 6
+		halo.mesh = tm2
+		halo.material_override = ring_mat
+		halo.position = Vector3(0.0, 1.55, 0.0)
+		halo.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+		root_node.add_child(halo)
+
+		# Rotating glowing golden power-up cube core
+		var core: Node3D = Node3D.new()
+		core.position = Vector3(0.0, 1.55, 0.0)
+		root_node.add_child(core)
+		var cube: MeshInstance3D = _box(core, Vector3(1.15, 1.15, 1.15), Vector3.ZERO, core_mat)
+		cube.rotation = Vector3(0.6, 0.7, 0.4)
+
+		_buoy_nodes.append(root_node)
+		_buoy_cores.append(core)
+
+func _build_river_mines() -> void:
+	_mine_nodes.clear()
+	var body_mat: StandardMaterial3D = _mat(Color(0.14, 0.15, 0.18), 0.55)
+	var stripe_mat: StandardMaterial3D = _mat(Color(1.0, 0.84, 0.08), 0.35)
+	stripe_mat.emission_enabled = true
+	stripe_mat.emission = Color(1.0, 0.75, 0.05) * 0.35
+	var spike_mat: StandardMaterial3D = _mat(Color(0.95, 0.16, 0.12), 0.3)
+	spike_mat.emission_enabled = true
+	spike_mat.emission = Color(1.0, 0.18, 0.10) * 0.85
+
+	var spike_dirs: Array[Vector3] = [
+		Vector3(0, 1, 0),
+		Vector3(1, 0.35, 0), Vector3(-1, 0.35, 0),
+		Vector3(0, 0.35, 1), Vector3(0, 0.35, -1),
+		Vector3(0.7, 0.7, 0.7), Vector3(-0.7, 0.7, 0.7),
+		Vector3(0.7, 0.7, -0.7), Vector3(-0.7, 0.7, -0.7),
+	]
+
+	for mine: Dictionary in flow_field.get_river_mines():
+		var idx: int = int(mine["index"])
+		var s_pos: float = float(mine["s"])
+		var lat: float = float(mine["lat"])
+		var hw_river: float = flow_field.half_width_at_s(s_pos)
+
+		var root_node: Node3D = Node3D.new()
+		root_node.name = "RiverMine_%d" % idx
+		add_child(root_node)
+		_place(root_node, s_pos, lat * hw_river, 0.0)
+
+		# Charcoal iron sphere half-submerged in the river
+		var sph: MeshInstance3D = MeshInstance3D.new()
+		var sm: SphereMesh = SphereMesh.new()
+		sm.radius = 1.05
+		sm.height = 2.1
+		sph.mesh = sm
+		sph.material_override = body_mat
+		sph.position = Vector3(0.0, 0.55, 0.0)
+		root_node.add_child(sph)
+
+		# Bright yellow hazard warning band around the equator
+		var band: MeshInstance3D = MeshInstance3D.new()
+		var cm: CylinderMesh = CylinderMesh.new()
+		cm.top_radius = 1.09
+		cm.bottom_radius = 1.09
+		cm.height = 0.28
+		band.mesh = cm
+		band.material_override = stripe_mat
+		band.position = Vector3(0.0, 0.60, 0.0)
+		root_node.add_child(band)
+
+		# Bright red warning spikes protruding from the mine
+		for dir: Vector3 in spike_dirs:
+			var d: Vector3 = dir.normalized()
+			var spk: MeshInstance3D = MeshInstance3D.new()
+			var cone: CylinderMesh = CylinderMesh.new()
+			cone.top_radius = 0.04
+			cone.bottom_radius = 0.16
+			cone.height = 0.55
+			spk.mesh = cone
+			spk.material_override = spike_mat
+			spk.position = Vector3(0.0, 0.55, 0.0) + d * 1.15
+			var up_v: Vector3 = Vector3.UP
+			if absf(d.dot(up_v)) < 0.99:
+				var axis: Vector3 = up_v.cross(d).normalized()
+				var ang: float = acos(clampf(up_v.dot(d), -1.0, 1.0))
+				spk.basis = Basis(axis, ang)
+			root_node.add_child(spk)
+
+		_mine_nodes.append(root_node)
+
+## Animates floating power-up buoys and river mines each frame (bobbing, rotating, submerging while on cooldown).
+func update_props(time_sec: float, buoy_cooldowns: Dictionary = {}, mine_cooldowns: Dictionary = {}) -> void:
+	for i: int in _buoy_nodes.size():
+		var bn: Node3D = _buoy_nodes[i]
+		var cd: float = float(buoy_cooldowns.get(i, 0.0))
+		bn.visible = cd <= 0.01
+		if bn.visible:
+			bn.position.y = sin(time_sec * 2.8 + float(i) * 1.3) * 0.18
+			if i < _buoy_cores.size():
+				_buoy_cores[i].rotation.y = time_sec * 2.2 + float(i)
+	for j: int in _mine_nodes.size():
+		var mn: Node3D = _mine_nodes[j]
+		var mcd: float = float(mine_cooldowns.get(j, 0.0))
+		if mcd > 0.01:
+			# Briefly submerged after detonation
+			mn.position.y = -2.2
+			mn.visible = false
+		else:
+			mn.visible = true
+			mn.position.y = sin(time_sec * 2.1 + float(j) * 1.7) * 0.14
+			mn.rotation.z = sin(time_sec * 1.5 + float(j)) * 0.10

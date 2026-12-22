@@ -38,7 +38,7 @@ func _test_config() -> void:
 	_check(GameConfig.PASS_MARK_RTT_MS == 150, "pass mark RTT 150 ms")
 	_check(is_equal_approx(GameConfig.PASS_MARK_PACKET_LOSS, 0.02), "pass mark packet loss 2%")
 	_check(GameConfig.DEFAULT_SECTION_COUNT == 3, "3 timed sections by default")
-	_check(GameConfig.APP_VERSION == "v0.1.0-sprint0", "app version")
+	_check(GameConfig.APP_VERSION == "v0.2.0", "app version")
 	_check(str(ProjectSettings.get_setting("application/config/name")) == "Keersy River Race", "project name")
 
 func _test_input_map() -> void:

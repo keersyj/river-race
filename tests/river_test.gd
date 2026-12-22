@@ -123,8 +123,8 @@ func _test_bend_currents() -> void:
 	_check(bends > 100, "sampled %d sweeping-bend cross-sections" % bends)
 	_check(all_outer_faster, "outer-bend current strictly faster than inner-bend current on every sweeping bend")
 	_check(min_ratio > 1.25, "outer/inner speed ratio clearly different (min %.2f)" % min_ratio)
-	_check(max_outer > 1.35 and max_outer < 1.5, "outer bend reaches ~1.45x base (max %.2fx)" % max_outer)
-	_check(min_inner < 0.65 and min_inner > 0.45, "inner bend slack water ~0.55x base (min %.2fx)" % min_inner)
+	_check(max_outer >= 1.70 and max_outer < 2.2, "outer bend reaches ~1.85x base (max %.2fx)" % max_outer)
+	_check(min_inner <= 0.45 and min_inner > 0.10, "inner bend slack water <= 0.45x base (min %.2fx)" % min_inner)
 	# Straightaway: symmetric flow near base speed.
 	var straight_s: float = -1.0
 	s = 10.0

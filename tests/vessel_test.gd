@@ -462,7 +462,7 @@ func _test_visuals() -> void:
 		for c: Node in v.find_children("*", "MeshInstance3D", true, false):
 			meshes += 1
 		_check(v.vessel_id == id and meshes >= 8, "%s visual built (%d meshes)" % [id, meshes])
-		_check(v.find_children("*", "CPUParticles3D", true, false).size() == 2, "%s has spray + splash particles" % id)
+		_check(v.find_children("*", "CPUParticles3D", true, false).size() >= 2, "%s has spray + splash particles" % id)
 		var stats: VesselStats = VesselRoster.get_stats(id)
 		var s: VesselState = _start(1, river)
 		var ok: bool = true

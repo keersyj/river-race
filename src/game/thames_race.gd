@@ -1,4 +1,7 @@
-## Keersy River Race — Playable Sprint 0 Thames Race (Solo, 2P Split-Screen, LAN Host/Join).
+## Keersy River Race v0.2.0 — Playable Thames Race (Solo, 2P Split-Screen, LAN Host/Join).
+## Includes paddling animations, exhaustion/stamina boost bar, jump ramps + mid-air tricks,
+## stronger visible currents, floating power-up buoys (Hook, Anchor, Speed/Manoeuvre/Mass boosts),
+## floating spiked river mines, and stochastic attribute+angle boat-to-boat collisions!
 class_name ThamesRace
 extends Node3D
 
@@ -25,6 +28,13 @@ var is_ai: Dictionary = {}        # int -> bool
 var visuals: Dictionary = {}      # int -> VesselVisual
 var section_splits: Dictionary = {} # int -> Dictionary {1: float, 2: float}
 
+# --- v0.2.0 World Props & Hook Rope Visuals ---
+var buoy_cooldowns: Dictionary = {}   # buoy_index -> float seconds
+var mine_cooldowns: Dictionary = {}   # mine_index -> float seconds
+var _hook_ropes: Dictionary = {}      # hooker_peer_id -> MeshInstance3D
+var _upset_popup_timer: float = 0.0
+var _upset_popup_text: String = ""
+
 # --- LAN ---
 var net_session: RaceNetSession = null
 var _lan_status_text: String = ""
@@ -48,10 +58,14 @@ var _finish_shown: bool = false
 # --- Demo / screenshot autopilot flag (off during normal play) ---
 var autopilot_p1: bool = false
 
-# --- Split-screen Left/Right modifier key tracking ---
+# --- Split-screen Left/Right modifier & edge-trigger tracking ---
 var _lshift_held: bool = false
 var _rshift_held: bool = false
 var _rctrl_held: bool = false
+var _p1_hop_prev: bool = false
+var _p2_hop_prev: bool = false
+var _p1_item_prev: bool = false
+var _p2_item_prev: bool = false
 
 func _ready() -> void:
 	play_mode = RaceLaunchConfig.play_mode
@@ -196,10 +210,12 @@ func _create_net_session() -> void:
 	net_session.course_hash = river.course_hash()
 	net_session.auto_tick = false
 	net_session.sim_step_fn = _net_sim_step
+	net_session.post_step_fn = _net_post_step
 	net_session.local_input_fn = _sample_p1_input
 	net_session.peer_joined.connect(_on_net_peer_joined)
 	net_session.peer_left.connect(_on_net_peer_left)
 	net_session.handshake_completed.connect(_on_net_handshake)
+	net_session.bump_occurred.connect(_on_bump_occurred)
 	add_child(net_session)
 
 func _setup_lan_host() -> void:
@@ -236,6 +252,15 @@ func _net_sim_step(st: VesselState, inp: VesselInput, _tick: int) -> VesselState
 	var nxt: VesselState = VesselSimulation.step(st, inp, v_stats, river, wakes, course, GameConfig.TICK_DT)
 	wakes.record(nxt, v_stats)
 	return nxt
+
+func _net_post_step(active_states: Dictionary, tick_inputs: Dictionary, _tick: int) -> void:
+	PowerUpResolver.step_world(active_states, tick_inputs, net_session.stats, river, buoy_cooldowns, mine_cooldowns, GameConfig.TICK_DT)
+
+func _on_bump_occurred(_tick: int, evs: Array[BumpEvent]) -> void:
+	for ev: BumpEvent in evs:
+		if ev.is_upset:
+			_upset_popup_timer = 1.8
+			_upset_popup_text = "UPSET BUMP!"
 
 func _on_net_peer_joined(peer_id: int) -> void:
 	if net_session.is_host():
@@ -307,7 +332,6 @@ func _setup_cameras_and_hud() -> void:
 
 		var shared_world: World3D = get_viewport().world_3d
 
-		# Top half — P1
 		var c1: SubViewportContainer = SubViewportContainer.new()
 		c1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		c1.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -326,7 +350,6 @@ func _setup_cameras_and_hud() -> void:
 		_vp1.add_child(_cam_p1)
 		_cam_p1.current = true
 
-		# Bottom half — P2
 		var c2: SubViewportContainer = SubViewportContainer.new()
 		c2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		c2.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -345,9 +368,8 @@ func _setup_cameras_and_hud() -> void:
 		_vp2.add_child(_cam_p2)
 		_cam_p2.current = true
 
-		# Compact HUDs anchored to top half & bottom half
-		_hud_p1 = _build_player_hud("P1", 0.0, 0.5)
-		_hud_p2 = _build_player_hud("P2", 0.5, 1.0)
+		_hud_p1 = _build_player_hud("P1", 0.0, 0.5, "R", "Tab/X")
+		_hud_p2 = _build_player_hud("P2", 0.5, 1.0, "Backspace", "/")
 	else:
 		_cam_p1 = Camera3D.new()
 		_cam_p1.name = "ChaseCamera"
@@ -355,9 +377,8 @@ func _setup_cameras_and_hud() -> void:
 		_cam_p1.far = 900.0
 		add_child(_cam_p1)
 		_cam_p1.current = true
-		_hud_p1 = _build_player_hud("", 0.0, 1.0)
+		_hud_p1 = _build_player_hud("", 0.0, 1.0, "R", "Tab/X")
 
-	# LAN status banner
 	if play_mode == RaceLaunchConfig.PlayMode.LAN_HOST or play_mode == RaceLaunchConfig.PlayMode.LAN_JOIN:
 		_lan_banner = Label.new()
 		_lan_banner.anchor_left = 0.2
@@ -372,10 +393,10 @@ func _setup_cameras_and_hud() -> void:
 
 	_build_finish_overlay()
 
-func _hud_box_style(bg: Color = Color(0.05, 0.13, 0.20, 0.78)) -> StyleBoxFlat:
+func _hud_box_style(bg: Color = Color(0.05, 0.13, 0.20, 0.80)) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.border_color = Color(0.32, 0.72, 0.86, 0.65)
+	sb.border_color = Color(0.32, 0.72, 0.86, 0.70)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(8)
 	sb.content_margin_left = 12
@@ -384,7 +405,24 @@ func _hud_box_style(bg: Color = Color(0.05, 0.13, 0.20, 0.78)) -> StyleBoxFlat:
 	sb.content_margin_bottom = 8
 	return sb
 
-func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float) -> Dictionary:
+func _make_bar(fill_col: Color, height: int = 14) -> Array:
+	var bar: ProgressBar = ProgressBar.new()
+	bar.min_value = 0.0
+	bar.max_value = 1.0
+	bar.step = 0.01
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, height)
+	var bg: StyleBoxFlat = StyleBoxFlat.new()
+	bg.bg_color = Color(0.10, 0.18, 0.24, 1.0)
+	bg.set_corner_radius_all(5)
+	var fill: StyleBoxFlat = StyleBoxFlat.new()
+	fill.bg_color = fill_col
+	fill.set_corner_radius_all(5)
+	bar.add_theme_stylebox_override(&"background", bg)
+	bar.add_theme_stylebox_override(&"fill", fill)
+	return [bar, fill]
+
+func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, clear_key: String, item_key: String) -> Dictionary:
 	var root: Control = Control.new()
 	root.anchor_left = 0.0
 	root.anchor_right = 1.0
@@ -429,7 +467,7 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float) -> 
 	tr_panel.anchor_left = 1.0
 	tr_panel.anchor_right = 1.0
 	tr_panel.anchor_top = 0.0
-	tr_panel.offset_left = -210
+	tr_panel.offset_left = -220
 	tr_panel.offset_right = -16
 	tr_panel.offset_top = 14
 	tr_panel.add_theme_stylebox_override(&"panel", _hud_box_style())
@@ -442,15 +480,49 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float) -> 
 	perf_lbl.add_theme_color_override(&"font_color", Color(0.82, 0.94, 0.98))
 	tr_panel.add_child(perf_lbl)
 
-	# Bottom-right: Speed + Stability/Tilt bar
+	# Bottom-left: Power-Up Item Slot + Active Boost Timer
+	var bl_panel: PanelContainer = PanelContainer.new()
+	bl_panel.anchor_left = 0.0
+	bl_panel.anchor_top = 1.0
+	bl_panel.anchor_bottom = 1.0
+	bl_panel.offset_left = 16
+	bl_panel.offset_right = 270
+	bl_panel.offset_top = -94
+	bl_panel.offset_bottom = -14
+	bl_panel.add_theme_stylebox_override(&"panel", _hud_box_style())
+	root.add_child(bl_panel)
+
+	var bl_v: VBoxContainer = VBoxContainer.new()
+	bl_v.add_theme_constant_override(&"separation", 4)
+	bl_panel.add_child(bl_v)
+
+	var item_hdr: Label = Label.new()
+	item_hdr.text = "POWER-UP  [%s]" % item_key
+	item_hdr.add_theme_font_size_override(&"font_size", 12)
+	item_hdr.add_theme_color_override(&"font_color", Color(0.70, 0.90, 0.98))
+	bl_v.add_child(item_hdr)
+
+	var item_lbl: Label = Label.new()
+	item_lbl.text = "NONE  (Hit Glowing Buoys!)"
+	item_lbl.add_theme_font_size_override(&"font_size", 17)
+	item_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.92, 0.35))
+	bl_v.add_child(item_lbl)
+
+	var active_boost_lbl: Label = Label.new()
+	active_boost_lbl.text = ""
+	active_boost_lbl.add_theme_font_size_override(&"font_size", 13)
+	active_boost_lbl.add_theme_color_override(&"font_color", Color(0.30, 0.96, 0.65))
+	bl_v.add_child(active_boost_lbl)
+
+	# Bottom-right: Speed + Boost/Stamina Bar + Balance/Tilt Bar
 	var br_panel: PanelContainer = PanelContainer.new()
 	br_panel.anchor_left = 1.0
 	br_panel.anchor_right = 1.0
 	br_panel.anchor_top = 1.0
 	br_panel.anchor_bottom = 1.0
-	br_panel.offset_left = -250
+	br_panel.offset_left = -270
 	br_panel.offset_right = -16
-	br_panel.offset_top = -98
+	br_panel.offset_top = -142
 	br_panel.offset_bottom = -14
 	br_panel.add_theme_stylebox_override(&"panel", _hud_box_style())
 	root.add_child(br_panel)
@@ -466,27 +538,63 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float) -> 
 	speed_lbl.add_theme_color_override(&"font_color", Color(1.0, 1.0, 1.0))
 	br_v.add_child(speed_lbl)
 
+	var stamina_lbl: Label = Label.new()
+	stamina_lbl.text = "Boost / Stamina  [F]"
+	stamina_lbl.add_theme_font_size_override(&"font_size", 12)
+	stamina_lbl.add_theme_color_override(&"font_color", Color(0.45, 0.95, 1.0))
+	br_v.add_child(stamina_lbl)
+
+	var s_pair: Array = _make_bar(Color(0.15, 0.86, 1.0, 1.0), 14)
+	br_v.add_child(s_pair[0])
+
 	var tilt_lbl: Label = Label.new()
 	tilt_lbl.text = "Balance / Tilt"
 	tilt_lbl.add_theme_font_size_override(&"font_size", 12)
 	tilt_lbl.add_theme_color_override(&"font_color", Color(0.78, 0.92, 0.98))
 	br_v.add_child(tilt_lbl)
 
-	var tilt_bar: ProgressBar = ProgressBar.new()
-	tilt_bar.min_value = 0.0
-	tilt_bar.max_value = 1.0
-	tilt_bar.step = 0.01
-	tilt_bar.show_percentage = false
-	tilt_bar.custom_minimum_size = Vector2(0, 14)
-	var tb_bg: StyleBoxFlat = StyleBoxFlat.new()
-	tb_bg.bg_color = Color(0.10, 0.18, 0.24, 1.0)
-	tb_bg.set_corner_radius_all(5)
-	var tb_fill: StyleBoxFlat = StyleBoxFlat.new()
-	tb_fill.bg_color = Color(0.20, 0.85, 0.45, 1.0)
-	tb_fill.set_corner_radius_all(5)
-	tilt_bar.add_theme_stylebox_override(&"background", tb_bg)
-	tilt_bar.add_theme_stylebox_override(&"fill", tb_fill)
-	br_v.add_child(tilt_bar)
+	var t_pair: Array = _make_bar(Color(0.20, 0.85, 0.45, 1.0), 12)
+	br_v.add_child(t_pair[0])
+
+	# Centre-top: Airborne Trick Prompt / Clean or Skew Landing / Mine / Upset Popup
+	var action_panel: PanelContainer = PanelContainer.new()
+	action_panel.anchor_left = 0.22
+	action_panel.anchor_right = 0.78
+	action_panel.anchor_top = 0.12
+	action_panel.anchor_bottom = 0.21
+	action_panel.visible = false
+	action_panel.add_theme_stylebox_override(&"panel", _hud_box_style(Color(0.06, 0.20, 0.32, 0.88)))
+	root.add_child(action_panel)
+
+	var action_lbl: Label = Label.new()
+	action_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	action_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	action_lbl.add_theme_font_size_override(&"font_size", 18)
+	action_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.95, 0.40))
+	action_panel.add_child(action_lbl)
+
+	# Centre-lower: Hooked / Anchored Hold-to-Remove Banner + Progress Bar
+	var haz_panel: PanelContainer = PanelContainer.new()
+	haz_panel.anchor_left = 0.22
+	haz_panel.anchor_right = 0.78
+	haz_panel.anchor_top = 0.68
+	haz_panel.anchor_bottom = 0.82
+	haz_panel.visible = false
+	haz_panel.add_theme_stylebox_override(&"panel", _hud_box_style(Color(0.55, 0.14, 0.08, 0.90)))
+	root.add_child(haz_panel)
+
+	var haz_v: VBoxContainer = VBoxContainer.new()
+	haz_v.add_theme_constant_override(&"separation", 6)
+	haz_panel.add_child(haz_v)
+
+	var haz_lbl: Label = Label.new()
+	haz_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	haz_lbl.add_theme_font_size_override(&"font_size", 17)
+	haz_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.96, 0.82))
+	haz_v.add_child(haz_lbl)
+
+	var h_pair: Array = _make_bar(Color(1.0, 0.82, 0.15, 1.0), 16)
+	haz_v.add_child(h_pair[0])
 
 	# Centre capsize banner
 	var cap_panel: PanelContainer = PanelContainer.new()
@@ -512,10 +620,21 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float) -> 
 		"split": split_lbl,
 		"perf": perf_lbl,
 		"speed": speed_lbl,
-		"tilt_bar": tilt_bar,
-		"tilt_fill": tb_fill,
+		"stamina_lbl": stamina_lbl,
+		"stamina_bar": s_pair[0],
+		"stamina_fill": s_pair[1],
+		"tilt_bar": t_pair[0],
+		"tilt_fill": t_pair[1],
+		"item_lbl": item_lbl,
+		"active_boost_lbl": active_boost_lbl,
+		"action_panel": action_panel,
+		"action_lbl": action_lbl,
+		"haz_panel": haz_panel,
+		"haz_lbl": haz_lbl,
+		"haz_bar": h_pair[0],
 		"cap_panel": cap_panel,
 		"cap_lbl": cap_lbl,
+		"clear_key": clear_key,
 	}
 
 func _build_finish_overlay() -> void:
@@ -580,40 +699,63 @@ func _sample_p1_input(tick: int) -> VesselInput:
 		return VesselInput.create(tick, 1.0, 0.0, 0.0, false)
 
 	if play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN:
-		var thr: float = (1.0 if Input.is_physical_key_pressed(KEY_W) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_S) else 0.0)
-		var str_v: float = (1.0 if Input.is_physical_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_A) else 0.0)
-		var lean_v: float = (1.0 if Input.is_physical_key_pressed(KEY_E) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_Q) else 0.0)
-		var drift_v: bool = _lshift_held
-		var hop_v: bool = Input.is_physical_key_pressed(KEY_SPACE)
-		var boost_v: bool = Input.is_physical_key_pressed(KEY_F)
-		return VesselInput.create(tick, thr, str_v, lean_v, boost_v, drift_v, hop_v)
+		var thr: float = (1.0 if Input.is_key_pressed(KEY_W) else 0.0) - (1.0 if Input.is_key_pressed(KEY_S) else 0.0)
+		var str_v: float = (1.0 if Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) else 0.0)
+		var ln: float = (1.0 if Input.is_key_pressed(KEY_E) else 0.0) - (1.0 if Input.is_key_pressed(KEY_Q) else 0.0)
+		var bst: bool = Input.is_key_pressed(KEY_F) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		var drf: bool = _lshift_held
+		var hop_now: bool = Input.is_key_pressed(KEY_SPACE)
+		var hop_edge: bool = hop_now and not _p1_hop_prev
+		_p1_hop_prev = hop_now
+		var item_now: bool = Input.is_key_pressed(KEY_TAB) or Input.is_key_pressed(KEY_X)
+		var item_edge: bool = item_now and not _p1_item_prev
+		_p1_item_prev = item_now
+		var clr: bool = Input.is_key_pressed(KEY_R)
+		return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr)
 
 	return VesselInput.from_input_map(tick)
 
 func _sample_p2_input(tick: int) -> VesselInput:
-	var thr: float = (1.0 if Input.is_physical_key_pressed(KEY_UP) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_DOWN) else 0.0)
-	var str_v: float = (1.0 if Input.is_physical_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_LEFT) else 0.0)
-	var lean_v: float = (1.0 if Input.is_physical_key_pressed(KEY_APOSTROPHE) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_COMMA) else 0.0)
-	var drift_v: bool = _rshift_held
-	var hop_v: bool = Input.is_physical_key_pressed(KEY_SLASH) or Input.is_physical_key_pressed(KEY_PERIOD)
-	var boost_v: bool = Input.is_physical_key_pressed(KEY_ENTER) or Input.is_physical_key_pressed(KEY_KP_ENTER) or _rctrl_held
-	return VesselInput.create(tick, thr, str_v, lean_v, boost_v, drift_v, hop_v)
+	var thr: float = (1.0 if Input.is_key_pressed(KEY_UP) else 0.0) - (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0)
+	var str_v: float = (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0)
+	var ln: float = (1.0 if Input.is_key_pressed(KEY_APOSTROPHE) else 0.0) - (1.0 if Input.is_key_pressed(KEY_COMMA) else 0.0)
+	var bst: bool = Input.is_key_pressed(KEY_ENTER) or Input.is_key_pressed(KEY_KP_ENTER) or _rctrl_held
+	var drf: bool = _rshift_held
+	var hop_now: bool = Input.is_key_pressed(KEY_PERIOD)
+	var hop_edge: bool = hop_now and not _p2_hop_prev
+	_p2_hop_prev = hop_now
+	var item_now: bool = Input.is_key_pressed(KEY_SLASH)
+	var item_edge: bool = item_now and not _p2_item_prev
+	_p2_item_prev = item_now
+	var clr: bool = Input.is_key_pressed(KEY_BACKSPACE)
+	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr)
 
 func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float) -> VesselInput:
-	var look_s: float = clampf(st.progress_s + 22.0, 0.0, river.get_length() + 10.0)
-	var weave: float = sin(float(tick) * 0.02 + float(st.peer_id) * 2.1) * 0.22
-	var target_lat: float = clampf(lane_bias + weave, -0.58, 0.58)
-	var target_pos: Vector3 = river.point_at(look_s, target_lat)
-	var to_target: Vector3 = target_pos - st.position
-	to_target.y = 0.0
-	var desired_yaw: float = atan2(-to_target.x, -to_target.z)
+	# If hooked or anchored, AI smartly stops paddling and holds Clear to remove it!
+	if st.hooked_by_peer > 0 or st.anchored:
+		return VesselInput.create(tick, 0.0, 0.0, 0.0, false, false, false, false, true)
+
+	var look_s: float = clampf(st.progress_s + 22.0, 0.0, river.get_length())
+	var target_lat: float = lane_bias
+	# Dodge nearby floating river mines ahead!
+	for mine: Dictionary in river.get_river_mines():
+		var ms: float = float(mine["s"])
+		if ms > st.progress_s and ms - st.progress_s < 24.0:
+			var mlat: float = float(mine["lat"])
+			if absf(mlat - target_lat) < 0.25:
+				target_lat = clampf(mlat + (0.35 if mlat <= 0.0 else -0.35), -0.65, 0.65)
+				break
+
+	var target: Vector3 = river.point_at(look_s, target_lat)
+	var to_t: Vector3 = target - st.position
+	to_t.y = 0.0
+	var desired_yaw: float = atan2(-to_t.x, -to_t.z)
 	var yaw_err: float = wrapf(desired_yaw - st.yaw, -PI, PI)
-	# Positive steer turns right (decreases yaw); negative steer turns left (increases yaw)
-	var steer: float = clampf(-yaw_err * 1.9, -1.0, 1.0)
-	var drift_on: bool = absf(yaw_err) > 0.55 and st.speed > 7.5
-	var boost_on: bool = absf(yaw_err) < 0.15 and ((tick + st.peer_id * 97) % 240) < 35
-	var lean: float = clampf(-st.roll * 1.2, -1.0, 1.0)
-	return VesselInput.create(tick, pace, steer, lean, boost_on, drift_on, false)
+	var steer: float = clampf(-yaw_err * 1.4, -1.0, 1.0)
+	var lean: float = clampf(-st.roll * 1.8, -1.0, 1.0)
+	var use_boost: bool = (not st.exhausted) and st.stamina > 65.0 and absf(yaw_err) < 0.25
+	var use_item: bool = st.held_item != VesselState.ITEM_NONE and (tick % 30 == 0)
+	return VesselInput.create(tick, pace, steer, lean, use_boost, false, false, use_item, false)
 
 # ==============================================================================
 # 60 Hz Simulation Step
@@ -623,6 +765,8 @@ func _physics_process(_delta: float) -> void:
 	step_simulation_tick()
 
 func step_simulation_tick() -> void:
+	if _upset_popup_timer > 0.0:
+		_upset_popup_timer = maxf(_upset_popup_timer - GameConfig.TICK_DT, 0.0)
 	if net_session != null:
 		net_session.step_tick()
 		sim_tick = net_session.server_tick
@@ -636,6 +780,7 @@ func step_simulation_tick() -> void:
 func _step_local_tick() -> void:
 	var ids: Array = states.keys()
 	ids.sort()
+	var tick_inputs: Dictionary = {}
 	# 1. Step every vessel deterministically
 	for id: int in ids:
 		var st: VesselState = states[id]
@@ -649,11 +794,15 @@ func _step_local_tick() -> void:
 			inp = _sample_p1_input(sim_tick)
 		else:
 			inp = _sample_p2_input(sim_tick)
+		tick_inputs[id] = inp
 		var nxt: VesselState = VesselSimulation.step(st, inp, v_stats, river, wakes, course, GameConfig.TICK_DT)
 		states[id] = nxt
 		wakes.record(nxt, v_stats)
 
-	# 2. Resolve pairwise boat-to-boat bumps
+	# 2. Power-up buoys, item activations, Hook tow-rope pull, and mine visual cooldowns
+	PowerUpResolver.step_world(states, tick_inputs, stats_map, river, buoy_cooldowns, mine_cooldowns, GameConfig.TICK_DT)
+
+	# 3. Resolve pairwise stochastic boat-to-boat bumps
 	for i: int in range(ids.size()):
 		for j: int in range(i + 1, ids.size()):
 			var a_id: int = ids[i]
@@ -662,6 +811,9 @@ func _step_local_tick() -> void:
 			for ev: BumpEvent in evs:
 				if states.has(ev.peer_id):
 					BumpResolver.apply(states[ev.peer_id], ev)
+					if ev.is_upset:
+						_upset_popup_timer = 1.8
+						_upset_popup_text = "UPSET BUMP!"
 
 	sim_tick += 1
 	race_elapsed = float(sim_tick) * GameConfig.TICK_DT
@@ -691,15 +843,13 @@ func _check_finish(active: Dictionary) -> void:
 		var sp: Dictionary = section_splits.get(local_id, {})
 		var s1_str: String = _fmt_time(float(sp[1])) if sp.has(1) else "--"
 		var s2_str: String = _fmt_time(float(sp[2])) if sp.has(2) else "--"
-		_finish_summary_label.text = "Position: %s of %d
-Total Time: %s
-Section 1 Split: %s   •   Section 2 Split: %s" % [
+		_finish_summary_label.text = "Position: %s of %d\nTotal Time: %s\nSection 1 Split: %s   •   Section 2 Split: %s" % [
 			_ordinal(rank), active.size(), _fmt_time(p1.finish_time), s1_str, s2_str
 		]
 		_finish_overlay.visible = true
 
 # ==============================================================================
-# Frame Update: Visuals, Cameras, HUD
+# Frame Update: Visuals, Hook Ropes, Props, Cameras, HUD
 # ==============================================================================
 
 func _process(delta: float) -> void:
@@ -720,16 +870,60 @@ func _sync_visuals_and_cameras(cam_lerp: float) -> void:
 		var vis: VesselVisual = visuals[pid]
 		vis.apply_state(active[pid], river)
 
+	if river_mesh != null:
+		river_mesh.update_props(race_elapsed, buoy_cooldowns, mine_cooldowns)
+	_sync_hook_ropes(active)
+
 	var p1_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
 	if _cam_p1 != null and active.has(p1_id):
 		_update_chase_camera(_cam_p1, active[p1_id], cam_lerp)
 	if _cam_p2 != null and active.has(2):
 		_update_chase_camera(_cam_p2, active[2], cam_lerp)
 
+func _sync_hook_ropes(active: Dictionary) -> void:
+	var live_hookers: Dictionary = {}
+	for pid: int in active.keys():
+		var st: VesselState = active[pid]
+		if st.hook_target_peer > 0 and active.has(st.hook_target_peer):
+			live_hookers[pid] = true
+			var target: VesselState = active[st.hook_target_peer]
+			var rope: MeshInstance3D = _hook_ropes.get(pid, null)
+			if rope == null:
+				rope = MeshInstance3D.new()
+				rope.name = "HookRope_%d" % pid
+				var cyl: CylinderMesh = CylinderMesh.new()
+				cyl.top_radius = 0.08
+				cyl.bottom_radius = 0.08
+				cyl.height = 1.0
+				rope.mesh = cyl
+				var mat: StandardMaterial3D = StandardMaterial3D.new()
+				mat.albedo_color = Color(1.0, 0.90, 0.25)
+				mat.emission_enabled = true
+				mat.emission = Color(1.0, 0.80, 0.15) * 1.1
+				rope.material_override = mat
+				add_child(rope)
+				_hook_ropes[pid] = rope
+			var p_from: Vector3 = st.position + Vector3(0.0, 0.85, 0.0)
+			var p_to: Vector3 = target.position + Vector3(0.0, 0.85, 0.0)
+			var diff: Vector3 = p_to - p_from
+			var dist: float = maxf(diff.length(), 0.1)
+			rope.visible = true
+			rope.global_position = (p_from + p_to) * 0.5
+			var dir: Vector3 = diff / dist
+			var up_v: Vector3 = Vector3.UP
+			if absf(dir.dot(up_v)) < 0.99:
+				var axis: Vector3 = up_v.cross(dir).normalized()
+				var ang: float = acos(clampf(up_v.dot(dir), -1.0, 1.0))
+				rope.basis = Basis(axis, ang).scaled(Vector3(1.0, dist, 1.0))
+	for old_pid: Variant in _hook_ropes.keys():
+		if not live_hookers.has(old_pid):
+			var r: MeshInstance3D = _hook_ropes[old_pid]
+			r.visible = false
+
 func _update_chase_camera(cam: Camera3D, st: VesselState, t: float) -> void:
 	var fwd: Vector3 = VesselSimulation.forward_of(st.yaw)
-	var desired_pos: Vector3 = st.position - fwd * 9.0 + Vector3(0.0, 4.2, 0.0)
-	var look_target: Vector3 = st.position + fwd * 11.0 + Vector3(0.0, 1.0, 0.0)
+	var desired_pos: Vector3 = st.position - fwd * 9.5 + Vector3(0.0, 4.4, 0.0)
+	var look_target: Vector3 = st.position + fwd * 12.0 + Vector3(0.0, 1.0, 0.0)
 	if t >= 0.99 or cam.global_position.length_squared() < 0.001:
 		cam.global_position = desired_pos
 	else:
@@ -770,6 +964,41 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 	var kmh: float = st.speed * 3.6
 	(hud["speed"] as Label).text = "%.0f km/h  (%.1f m/s)" % [kmh, st.speed]
 
+	# Boost / Stamina Bar
+	(hud["stamina_bar"] as ProgressBar).value = clampf(st.stamina / VesselSimulation.STAMINA_MAX, 0.0, 1.0)
+	var s_fill: StyleBoxFlat = hud["stamina_fill"]
+	var s_lbl: Label = hud["stamina_lbl"]
+	if st.exhausted:
+		s_lbl.text = "EXHAUSTED! Recovering..."
+		s_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.35, 0.30))
+		s_fill.bg_color = Color(0.92, 0.24, 0.20, 1.0) if int(race_elapsed * 8.0) % 2 == 0 else Color(0.45, 0.45, 0.48, 1.0)
+	elif st.landing_boost_timer > 0.0:
+		s_lbl.text = "TRICK LANDING BOOST!  %.0f%%" % st.stamina
+		s_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.90, 0.25))
+		s_fill.bg_color = Color(1.0, 0.84, 0.14, 1.0)
+	else:
+		s_lbl.text = "Boost / Stamina  %.0f%%" % st.stamina
+		s_lbl.add_theme_color_override(&"font_color", Color(0.45, 0.95, 1.0))
+		s_fill.bg_color = Color(0.15, 0.88, 1.0, 1.0) if st.stamina > 30.0 else Color(0.96, 0.68, 0.16, 1.0)
+
+	# Power-Up Slot + Active Boost
+	var item_lbl: Label = hud["item_lbl"]
+	if st.held_item != VesselState.ITEM_NONE:
+		item_lbl.text = VesselState.item_display_name(st.held_item)
+		item_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.92, 0.30))
+	else:
+		item_lbl.text = "EMPTY  (Hit Buoys)"
+		item_lbl.add_theme_color_override(&"font_color", Color(0.65, 0.78, 0.84))
+
+	var ab_lbl: Label = hud["active_boost_lbl"]
+	if st.active_boost_type != VesselState.ITEM_NONE and st.active_boost_timer > 0.0:
+		ab_lbl.text = "ACTIVE: %s (%.1fs)" % [VesselState.item_display_name(st.active_boost_type), st.active_boost_timer]
+	elif st.hook_target_peer > 0:
+		ab_lbl.text = "HOOK PULLING RIVAL!"
+	else:
+		ab_lbl.text = ""
+
+	# Balance / Tilt bar
 	var v_stats: VesselStats = (net_session.stats.get(pid, null) if net_session != null else stats_map.get(pid, null))
 	if v_stats == null:
 		v_stats = VesselRoster.get_stats(VesselRoster.LOG_FLUME)
@@ -782,6 +1011,50 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 		fill.bg_color = Color(0.96, 0.64, 0.16, 1.0)
 	else:
 		fill.bg_color = Color(0.20, 0.85, 0.45, 1.0)
+
+	# Action / Trick / Landing / Mine / Upset Popup
+	var act_panel: PanelContainer = hud["action_panel"]
+	var act_lbl: Label = hud["action_lbl"]
+	if st.air_height > VesselSimulation.TRICK_MIN_HEIGHT and not st.capsized:
+		act_panel.visible = true
+		if st.trick_type != VesselState.TRICK_NONE:
+			act_lbl.text = "TRICK: %s!  (%.0f%%)" % [VesselState.trick_display_name(st.trick_type), st.trick_progress * 100.0]
+			act_lbl.add_theme_color_override(&"font_color", Color(0.35, 1.0, 0.65))
+		else:
+			act_lbl.text = "AIRBORNE!  [Q/E] Roll   [Shift] Spin   [Space] Flip"
+			act_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.94, 0.35))
+	elif st.mine_hit_timer > 0.6:
+		act_panel.visible = true
+		act_lbl.text = "RIVER MINE BLAST!"
+		act_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.38, 0.25))
+	elif st.landing_popup_timer > 0.0 and st.last_landing_result == VesselState.LANDING_CLEAN:
+		act_panel.visible = true
+		act_lbl.text = "CLEAN LANDING!  +BOOST & STAMINA"
+		act_lbl.add_theme_color_override(&"font_color", Color(0.35, 1.0, 0.55))
+	elif st.landing_popup_timer > 0.0 and st.last_landing_result == VesselState.LANDING_SKEW:
+		act_panel.visible = true
+		act_lbl.text = "SKEW LANDING!  WATCH YOUR BALANCE!"
+		act_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.45, 0.25))
+	elif _upset_popup_timer > 0.0:
+		act_panel.visible = true
+		act_lbl.text = _upset_popup_text
+		act_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.85, 0.25))
+	else:
+		act_panel.visible = false
+
+	# Hooked / Anchored Hold-to-Remove Banner
+	var haz_panel: PanelContainer = hud["haz_panel"]
+	if (st.hooked_by_peer > 0 or st.anchored) and not st.capsized:
+		haz_panel.visible = true
+		var key_str: String = str(hud["clear_key"])
+		var pct: int = int(round(st.clear_progress * 100.0))
+		if st.anchored:
+			(hud["haz_lbl"] as Label).text = "ANCHORED! Stop paddling & hold [%s] to haul up (%d%%)" % [key_str, pct]
+		else:
+			(hud["haz_lbl"] as Label).text = "HOOKED! Stop paddling & hold [%s] to remove (%d%%)" % [key_str, pct]
+		(hud["haz_bar"] as ProgressBar).value = clampf(st.clear_progress, 0.0, 1.0)
+	else:
+		haz_panel.visible = false
 
 	var cap_panel: PanelContainer = hud["cap_panel"]
 	cap_panel.visible = st.capsized

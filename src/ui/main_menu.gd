@@ -353,14 +353,14 @@ func _build_ui() -> void:
 	legend_panel.add_child(legend_v)
 
 	var p1_ctrl: Label = Label.new()
-	p1_ctrl.text = "P1 CONTROLS:   WASD Steer & Throttle   •   Shift Drift   •   Space Hop   •   F / Right-Click Boost   •   Q / E Counter-Lean   •   Esc Menu"
+	p1_ctrl.text = "P1: WASD Move • Shift Drift/Spin • Space Hop/Flip • Q/E Lean/Roll • F/RMB Boost • Tab/X Item • Stop+Hold R Remove Hook/Anchor"
 	p1_ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p1_ctrl.add_theme_font_size_override(&"font_size", 13)
 	p1_ctrl.add_theme_color_override(&"font_color", Color(0.90, 0.97, 1.0))
 	legend_v.add_child(p1_ctrl)
 
 	var p2_ctrl: Label = Label.new()
-	p2_ctrl.text = "P2 SPLIT-SCREEN:   Arrow Keys Steer & Throttle   •   Right-Shift Drift   •   / or . Hop   •   Enter / Right-Ctrl Boost   •   , / ' Counter-Lean"
+	p2_ctrl.text = "P2 SPLIT: Arrows Move • RShift Drift/Spin • . Hop/Flip • ,/' Lean/Roll • Enter/RCtrl Boost • / Item • Stop+Hold Backspace Clear"
 	p2_ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p2_ctrl.add_theme_font_size_override(&"font_size", 13)
 	p2_ctrl.add_theme_color_override(&"font_color", Color(0.74, 0.90, 0.98))

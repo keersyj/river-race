@@ -1,11 +1,11 @@
-## Keersy River Race: shared global constants (integrator-owned, src/core/).
-## Every workstream reads these; never hard-code tick rates, ports, protocol numbers
+## Shared game constants for Keersy River Race. Single source of truth for all workstreams.
+## Change tick rate, network budgets or race structure here; never hardcode duplicate tick rates
 ## or pass-mark values elsewhere.
 class_name GameConfig
 extends RefCounted
 
 const APP_NAME: String = "Keersy River Race"
-const APP_VERSION: String = "v0.1.0-sprint0"
+const APP_VERSION: String = "v0.2.0"
 
 ## Fixed deterministic simulation rate. Gameplay only ever advances in whole ticks.
 const TICK_RATE: int = 60
@@ -37,7 +37,7 @@ const DEFAULT_SECTION_COUNT: int = 3
 const COURSE_HASH_SEED: int = 0x4B525230  # "KRR0"
 
 ## Bumped whenever a wire format in src/core changes incompatibly.
-const PROTOCOL_VERSION: int = 1
+const PROTOCOL_VERSION: int = 2
 
 ## Default graphics preset: Medium for a locked 60 FPS on Greg's PC (High for Jasper's NVIDIA PC).
 const DEFAULT_QUALITY_PRESET: int = 1  # QualitySettings.Preset.MEDIUM
