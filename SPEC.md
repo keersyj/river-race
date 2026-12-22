@@ -190,12 +190,16 @@ Each stat is rated **1–5** (5 = best). Stats are a starting point for tuning d
 | **Outrigger Canoe** *(new)* | 4 | 3 | 3 | 4 | 4 | 3 | Long canoe with a side float. Stable, good wave rider, turns better one way than the other (small quirk to master). |
 | **Airboat** *(new)* | 5 | 4 | 2 | 3 | 1 | 1 | Flat-bottomed boat with a giant rear fan. Very fast, barely affected by currents, but clumsy in turns and bad on waves. Loud and characterful. |
 | **Barrel / Tin Tub** *(new)* | 3 | 5 | 5 | 1 | 2 | 4 | A wooden barrel or tin bath tub. Spins on the spot, accelerates quickly, hopelessly unstable. High skill ceiling, very funny. |
+| **Rubber Duck** (Giant Inflatable Rubber Duck) *(Greg, basic starter)* | 3 | 3 | 3 | 3 | 3 | 3 | A giant yellow inflatable rubber duck with a cheerful squeak on every bump. Balanced, friendly and easy to drive: the classic starter vessel for new and younger players. |
+| **Lilo** (Inflatable Air Mattress / Pool Lounger) *(Greg, basic starter)* | 2 | 3 | 2 | 4 | 5 | 4 | A long inflatable pool lounger. Slow and lazy to turn, but very floaty and comfy: it rides waves and bore waves beautifully and shrugs off small bumps. Great for relaxed cruising. |
+| **Rubber Ring** (Inflatable Swim Ring / Tube) *(Greg, basic starter)* | 3 | 4 | 4 | 2 | 3 | 5 | An inflatable swim ring / tube that spins as it drifts. Quick off the line and carried along strongly by fast currents, but light, so big hits and whirlpools spin it around. |
 
 ### 4.3 Balance notes
+- **Basic starter vessels** *(Greg, 22 Dec 2026)*: **Rubber Duck**, **Lilo** and **Rubber Ring** are simple, friendly inflatables that are available from the start, alongside Greg's four original vessels. Their stats are deliberately middle-of-the-road to forgiving (stat totals 18–21, in line with the rest of the fleet), so beginners can jump in without being at a big disadvantage, while skilled players still get more out of the specialist vessels.
 - No vessel should be best at everything. Speed boats (Jet Ski, Airboat) pay with carving or wave-riding; nimble boats (Kayak, Barrel) pay with stability or top speed.
 - **Weight classes** (light / medium / heavy) decide who gets bumped in collisions: heavy pushes light.
 - Vessels can be **customised** later: colours, stickers, flags, crew characters (could reuse Whiteboard World's custom character portrait idea).
-- Unlockables: win cups to unlock new vessels and liveries.
+- Unlockables: win cups to unlock new vessels and liveries. The basic starter vessels (Rubber Duck, Lilo, Rubber Ring) and Greg's four original vessels are unlocked from the start.
 
 ---
 
@@ -569,6 +573,7 @@ Client:  ◄──────────────────────�
 |---|---|
 | Multiplayer river race like *Mario Kart*, racing down rivers on vessels | Greg (22 Dec 2026) |
 | Vessels: Log Flume, Giant SUP, Kayak, Surfboard | Greg |
+| Basic starter vessels: Rubber Duck (Giant Inflatable Rubber Duck), Lilo (Inflatable Air Mattress / Pool Lounger), Rubber Ring (Inflatable Swim Ring / Tube) | Greg (22 Dec 2026) |
 | Whirlpools, rapids, differing currents around bends | Greg |
 | Shark attacks, slalom poles, icebergs | Greg |
 | Courses loosely based on real rivers: Thames (slow, with current differences around the big London bends), Orange River (SA), Zambezi, Colorado River | Greg (22 Dec 2026) |

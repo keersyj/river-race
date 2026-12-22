@@ -10,6 +10,8 @@ Keersy River Race is a fun, fast and fair multiplayer river racing game for Jasp
 
 The full design is in [SPEC.md](SPEC.md).
 
+The step-by-step build schedule, workstreams and test gates are in [DEV_PLAN.md](DEV_PLAN.md).
+
 ## Phase 0: Prototype (greybox river + physics + LAN multiplayer)
 Goal: prove the game feels great and runs smoothly before building content.
 - [x] Title chosen: **Keersy River Race** (22 December 2026).
@@ -27,7 +29,7 @@ Goal: prove the game feels great and runs smoothly before building content.
 
 ## Phase 1: Core vessels & power-ups
 Goal: the core racing and item fun.
-- [ ] Vessels: Log Flume, Giant SUP, Kayak, Surfboard, plus 2–3 extras (Whitewater Raft, Jet Ski, Inflatable Flamingo) with stats and distinct handling. *(Greg's vessels)*
+- [ ] Vessels: Log Flume, Giant SUP, Kayak, Surfboard *(Greg's vessels)*, plus Greg's **basic starter vessels: Rubber Duck, Lilo and Rubber Ring** *(Greg, 22 Dec 2026)*, and 2–3 extras (Whitewater Raft, Jet Ski, Inflatable Flamingo), with stats and distinct handling.
 - [ ] Vessel select screen with stat bars.
 - [ ] Item buoys and item roulette; position-weighted item probabilities.
 - [ ] Power-ups: Outboard Motor, Paddles, Paddle Team, Hook onto another boat, Anchor for an opponent. *(Greg)*
@@ -75,6 +77,7 @@ Goal: a beautiful, smooth beta ready for friends and family.
 |---|---|---|
 | Multiplayer river race like Mario Kart, on rivers with vessels | Greg (22 Dec 2026) | Spec drafted |
 | Log Flume, Giant SUP, Kayak, Surfboard | Greg (22 Dec 2026) | Spec drafted, Phase 1 |
+| Basic starter vessels: Rubber Duck, Lilo, Rubber Ring | Greg (22 Dec 2026) | Spec drafted, Phase 1 |
 | Whirlpools, rapids, differing currents around bends | Greg (22 Dec 2026) | Spec drafted, Phase 2 |
 | Outboard Motor, Paddles, Paddle Team, Hook, Anchor, Wind Gust, Bore Wave | Greg (22 Dec 2026) | Spec drafted, Phases 1–2 |
 | Shark attacks, slalom poles | Greg (22 Dec 2026) | Spec drafted, Phase 2 |

@@ -2,13 +2,13 @@
 
 *A fun multiplayer arcade river racing game in the spirit of Mario Kart, racing down dynamic, flowing rivers instead of asphalt tracks.*
 
-Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **surfboard** and more. Read the currents around bends, slingshot out of whirlpools, thread slalom gates, dodge shark attacks, weave past drifting and calving icebergs, and throw anchors, hooks, wind gusts and bore waves at your rivals.
+Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **surfboard**, **rubber duck**, **lilo**, **rubber ring** and more. Read the currents around bends, slingshot out of whirlpools, thread slalom gates, dodge shark attacks, weave past drifting and calving icebergs, and throw anchors, hooks, wind gusts and bore waves at your rivals.
 
 **Top requirement (Greg, 22 Dec 2026):** *"It must be no lags in multiplayer and nice and smooth. Do not use a platform or engine that will compromise performance or graphics quality."*
 
 ## Key features
 - **The river is the track:** faster outer-bend currents vs slower inner-bend eddies, rapids, whirlpools you can slingshot out of, waterfalls, beaver dams, hippos, crocs, locks and sandbars.
-- **10 vessels** with different stats and personalities: Greg's Log Flume, Giant SUP, Kayak and Surfboard, plus Whitewater Raft, Jet Ski, Inflatable Flamingo Float, Outrigger Canoe, Airboat and Barrel / Tin Tub.
+- **13 vessels** with different stats and personalities: Greg's Log Flume, Giant SUP, Kayak and Surfboard; Greg's **basic starter vessels** Rubber Duck, Lilo and Rubber Ring; plus Whitewater Raft, Jet Ski, Inflatable Flamingo Float, Outrigger Canoe, Airboat and Barrel / Tin Tub.
 - **River power-ups:** Greg's Outboard Motor, Paddles, Paddle Team, Hook, Anchor, Wind Gust and Bore Wave, plus Buoy Mine, Seaweed Tangle, Life Preserver Shield, Kraken Tentacle, Dam Release, Shark Bait and more, with Mario-Kart-style position-weighted items.
 - **Sharks, slalom poles and icebergs:** telegraphed shark lunges you can dodge or counter; slalom gates that build a combo boost meter; drifting and calving icebergs that heavy craft can glance off and whose wave surges can be surfed.
 - **Courses based on real rivers** *(Greg)*: 8 courses in 2 cups, loosely based on iconic rivers. Great Rivers Cup: The Thames (London, with cheeky sewage and poop obstacles), Orange River (South Africa), Zambezi and Colorado River (Grand Canyon). World Waters Cup: River Severn (home of the Severn Bore), Amazon, Yukon / Glacier Fjord and Timber Flume (Pacific Northwest).
@@ -19,6 +19,7 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 ## Documents
 - [SPEC.md](SPEC.md): full Game Design & Technical Specification.
 - [ROADMAP.md](ROADMAP.md): phased milestone plan.
+- [DEV_PLAN.md](DEV_PLAN.md): development plan for the parallel dev team: engine & buildability check, 4 workstreams, sprints, test gates and git workflow.
 
 ## Title (decided)
 | Title | Feel |
