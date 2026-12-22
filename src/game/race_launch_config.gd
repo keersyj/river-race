@@ -1,4 +1,4 @@
-## Shared launch options passed from Main Menu to Thames Race scene.
+## Shared launch options passed from Main Menu to Race scene.
 class_name RaceLaunchConfig
 extends RefCounted
 
@@ -7,13 +7,23 @@ enum PlayMode { SOLO, SPLIT_SCREEN, LAN_HOST, LAN_JOIN }
 ## v0.2.1 camera views.
 enum CameraMode { CHASE = 0, PILOT_POV = 1, WIDE = 2 }
 
+## v0.3.0 selectable courses.
+const COURSE_THAMES: String = "thames"
+const COURSE_ZAMBEZI: String = "zambezi"
+
 static func camera_mode_name(mode: int) -> String:
 	match mode:
 		CameraMode.PILOT_POV: return "PILOT POV"
 		CameraMode.WIDE: return "WIDE"
 		_: return "CHASE"
 
+static func course_display_name(cid: String) -> String:
+	match cid:
+		COURSE_ZAMBEZI: return "Zambezi Gorge"
+		_: return "The Thames"
+
 static var play_mode: PlayMode = PlayMode.SOLO
+static var course_id: String = COURSE_THAMES
 static var p1_vessel_id: String = VesselRoster.LOG_FLUME
 static var p2_vessel_id: String = VesselRoster.RUBBER_DUCK
 static var lan_ip: String = "127.0.0.1"

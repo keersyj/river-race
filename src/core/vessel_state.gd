@@ -1,12 +1,12 @@
 ## Authoritative simulation state of one vessel at one tick. Used for prediction,
 ## reconciliation, snapshots and remote interpolation.
-## Wire format (little-endian, fixed 86 bytes):
-##   71-byte Sprint 0 core + 15 compact u8 fields for v0.2.0 stamina, jump tricks,
-##   power-ups, hook/anchor attachments, clear progress, and river mine feedback.
+## Wire format (little-endian, fixed 89 bytes):
+##   71-byte Sprint 0 core + 15 compact u8 fields for v0.2.0 + 3 compact u8 fields for v0.3.0
+##   (underwater dive timer, peak air height, and dive-dodge popup timer).
 class_name VesselState
 extends RefCounted
 
-const SERIALIZED_SIZE: int = 86
+const SERIALIZED_SIZE: int = 89
 
 const _FLAG_CAPSIZED: int = 1
 
@@ -14,6 +14,7 @@ const _FLAG2_FINISHED: int = 1
 const _FLAG2_PADDLING: int = 2
 const _FLAG2_EXHAUSTED: int = 4
 const _FLAG2_ANCHORED: int = 8
+const _FLAG2_SUBMERGED: int = 16
 
 ## Mid-air trick types.
 const TRICK_NONE: int = 0
@@ -111,6 +112,18 @@ var clear_progress: float = 0.0
 ## Cooldown / feedback timer (seconds) after hitting a floating river mine.
 var mine_hit_timer: float = 0.0
 
+# --- v0.3.0: Hold-Jump Underwater Dive & Timed Hook/Anchor Dodge ---
+## True while gliding underwater after holding Jump on landing.
+var submerged: bool = false
+## Seconds remaining underwater.
+var submerge_timer: float = 0.0
+## Peak height above water reached in the current jump or waterfall drop (metres).
+var peak_air_height: float = 0.0
+## Item just dodged underwater (ITEM_HOOK or ITEM_ANCHOR, or ITEM_NONE).
+var dodge_popup_item: int = ITEM_NONE
+## Seconds remaining to show the DIVE DODGE HUD banner.
+var dodge_popup_timer: float = 0.0
+
 static func item_display_name(item_id: int) -> String:
 	match item_id:
 		ITEM_HOOK: return "HOOK"
@@ -167,6 +180,11 @@ func duplicate_state() -> VesselState:
 	s.anchor_timer = anchor_timer
 	s.clear_progress = clear_progress
 	s.mine_hit_timer = mine_hit_timer
+	s.submerged = submerged
+	s.submerge_timer = submerge_timer
+	s.peak_air_height = peak_air_height
+	s.dodge_popup_item = dodge_popup_item
+	s.dodge_popup_timer = dodge_popup_timer
 	return s
 
 static func lerp_state(a: VesselState, b: VesselState, t: float) -> VesselState:
@@ -210,6 +228,11 @@ static func lerp_state(a: VesselState, b: VesselState, t: float) -> VesselState:
 	s.anchor_timer = lerpf(a.anchor_timer, b.anchor_timer, t)
 	s.clear_progress = lerpf(a.clear_progress, b.clear_progress, t)
 	s.mine_hit_timer = lerpf(a.mine_hit_timer, b.mine_hit_timer, t)
+	s.submerged = b.submerged if pick_b else a.submerged
+	s.submerge_timer = lerpf(a.submerge_timer, b.submerge_timer, t)
+	s.peak_air_height = lerpf(a.peak_air_height, b.peak_air_height, t)
+	s.dodge_popup_item = b.dodge_popup_item if pick_b else a.dodge_popup_item
+	s.dodge_popup_timer = lerpf(a.dodge_popup_timer, b.dodge_popup_timer, t)
 	return s
 
 static func _enc_u8(val: float, max_val: float) -> int:
@@ -243,19 +266,25 @@ func serialize() -> PackedByteArray:
 		f2 |= _FLAG2_EXHAUSTED
 	if anchored:
 		f2 |= _FLAG2_ANCHORED
+	if submerged:
+		f2 |= _FLAG2_SUBMERGED
 	buf.put_u8(f2)
 	buf.put_float(finish_time)
 	buf.put_float(speed)
 	# 15 compact v0.2.0 bytes
 	buf.put_u8(_enc_u8(stamina, 100.0))
-	buf.put_u8(_enc_u8(air_height, 20.0))
+	buf.put_u8(_enc_u8(air_height, 25.0))
 	buf.put_u8(_enc_u8(air_time, 5.0))
-	var trick_packed: int = (clampi(trick_type, 0, 3) & 0x03) 		| ((clampi(trick_count, 0, 7) & 0x07) << 2) 		| ((clampi(last_landing_result, 0, 3) & 0x03) << 5)
+	var trick_packed: int = (clampi(trick_type, 0, 3) & 0x03) \
+		| ((clampi(trick_count, 0, 7) & 0x07) << 2) \
+		| ((clampi(last_landing_result, 0, 3) & 0x03) << 5)
 	buf.put_u8(trick_packed)
 	buf.put_u8(_enc_u8(trick_progress, 1.0))
 	buf.put_u8(_enc_u8(landing_boost_timer, 5.0))
 	buf.put_u8(_enc_u8(landing_popup_timer, 3.0))
-	var item_packed: int = (clampi(held_item, 0, 7) & 0x07) | ((clampi(active_boost_type, 0, 7) & 0x07) << 3)
+	var item_packed: int = (clampi(held_item, 0, 7) & 0x07) \
+		| ((clampi(active_boost_type, 0, 7) & 0x07) << 3) \
+		| ((clampi(dodge_popup_item, 0, 3) & 0x03) << 6)
 	buf.put_u8(item_packed)
 	buf.put_u8(_enc_u8(active_boost_timer, 12.0))
 	buf.put_u8(clampi(hook_target_peer, 0, 255))
@@ -264,6 +293,10 @@ func serialize() -> PackedByteArray:
 	buf.put_u8(_enc_u8(anchor_timer, 20.0))
 	buf.put_u8(_enc_u8(clear_progress, 1.0))
 	buf.put_u8(_enc_u8(mine_hit_timer, 3.0))
+	# 3 compact v0.3.0 bytes
+	buf.put_u8(_enc_u8(submerge_timer, 4.0))
+	buf.put_u8(_enc_u8(peak_air_height, 25.0))
+	buf.put_u8(_enc_u8(dodge_popup_timer, 3.0))
 	return buf.data_array
 
 static func deserialize(bytes: PackedByteArray) -> VesselState:
@@ -292,10 +325,11 @@ static func deserialize(bytes: PackedByteArray) -> VesselState:
 	s.is_paddling = (f2 & _FLAG2_PADDLING) != 0
 	s.exhausted = (f2 & _FLAG2_EXHAUSTED) != 0
 	s.anchored = (f2 & _FLAG2_ANCHORED) != 0
+	s.submerged = (f2 & _FLAG2_SUBMERGED) != 0
 	s.finish_time = buf.get_float()
 	s.speed = buf.get_float()
 	s.stamina = _dec_u8(buf.get_u8(), 100.0)
-	s.air_height = _dec_u8(buf.get_u8(), 20.0)
+	s.air_height = _dec_u8(buf.get_u8(), 25.0)
 	s.air_vel_y = s.velocity.y
 	s.air_time = _dec_u8(buf.get_u8(), 5.0)
 	var tp: int = buf.get_u8()
@@ -308,6 +342,7 @@ static func deserialize(bytes: PackedByteArray) -> VesselState:
 	var ip: int = buf.get_u8()
 	s.held_item = ip & 0x07
 	s.active_boost_type = (ip >> 3) & 0x07
+	s.dodge_popup_item = (ip >> 6) & 0x03
 	s.active_boost_timer = _dec_u8(buf.get_u8(), 12.0)
 	s.hook_target_peer = buf.get_u8()
 	s.hooked_by_peer = buf.get_u8()
@@ -315,6 +350,9 @@ static func deserialize(bytes: PackedByteArray) -> VesselState:
 	s.anchor_timer = _dec_u8(buf.get_u8(), 20.0)
 	s.clear_progress = _dec_u8(buf.get_u8(), 1.0)
 	s.mine_hit_timer = _dec_u8(buf.get_u8(), 3.0)
+	s.submerge_timer = _dec_u8(buf.get_u8(), 4.0)
+	s.peak_air_height = _dec_u8(buf.get_u8(), 25.0)
+	s.dodge_popup_timer = _dec_u8(buf.get_u8(), 3.0)
 	return s
 
 func equals_approx(other: VesselState, tol: float = 0.001) -> bool:

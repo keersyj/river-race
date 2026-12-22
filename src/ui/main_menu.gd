@@ -15,6 +15,9 @@ const VESSEL_ACCENTS: Dictionary = {
 	VesselRoster.KAYAK: Color(0.92, 0.32, 0.20),
 }
 
+var _course_id: String = RaceLaunchConfig.course_id
+var _course_buttons: Dictionary = {}
+var _course_desc_label: Label = null
 var _p1_vessel_id: String = RaceLaunchConfig.p1_vessel_id
 var _p2_vessel_id: String = RaceLaunchConfig.p2_vessel_id
 var _quality_preset: QualitySettings.Preset = RaceLaunchConfig.quality_preset
@@ -35,6 +38,7 @@ var _stat_values: Dictionary = {}
 func _ready() -> void:
 	QualitySettings.apply_preset(get_viewport(), _quality_preset)
 	_build_ui()
+	_select_course(_course_id)
 	_select_vessel(_p1_vessel_id)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -114,7 +118,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.2.1 Playtest (The Thames)  •  1.8 km Point-to-Point  •  3 Timed Sections  •  60 Hz Physics"
+	subtitle.text = "v0.3.0 Playtest  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
@@ -174,6 +178,7 @@ func _build_ui() -> void:
 		["speed", "Straight-Line Speed", Color(0.25, 0.72, 0.98)],
 		["manoeuvrability", "Manoeuvrability", Color(0.98, 0.76, 0.22)],
 		["mass", "Mass (Bump & Ram Weight)", Color(0.94, 0.44, 0.30)],
+		["jump_height", "Jump Height (Hop & Dive Depth)", Color(0.45, 0.90, 1.00)],
 	]
 	for item: Array in stats_meta:
 		var key: String = item[0]
@@ -252,9 +257,34 @@ func _build_ui() -> void:
 	right_v.add_theme_constant_override(&"separation", 12)
 	right_panel.add_child(right_v)
 
+	var c_hdr: Label = Label.new()
+	c_hdr.text = "2. CHOOSE COURSE"
+	c_hdr.add_theme_font_size_override(&"font_size", 18)
+	c_hdr.add_theme_color_override(&"font_color", Color(0.98, 0.86, 0.42))
+	right_v.add_child(c_hdr)
+
+	var c_row: HBoxContainer = HBoxContainer.new()
+	c_row.add_theme_constant_override(&"separation", 10)
+	right_v.add_child(c_row)
+
+	for cid: String in [RaceLaunchConfig.COURSE_THAMES, RaceLaunchConfig.COURSE_ZAMBEZI]:
+		var cb: Button = Button.new()
+		cb.text = RaceLaunchConfig.course_display_name(cid)
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.custom_minimum_size = Vector2(0, 38)
+		cb.pressed.connect(_select_course.bind(cid))
+		c_row.add_child(cb)
+		_course_buttons[cid] = cb
+
+	_course_desc_label = Label.new()
+	_course_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_course_desc_label.add_theme_font_size_override(&"font_size", 13)
+	_course_desc_label.add_theme_color_override(&"font_color", Color(0.76, 0.92, 0.98))
+	right_v.add_child(_course_desc_label)
+
 	var m_hdr: Label = Label.new()
-	m_hdr.text = "2. PLAY THE THAMES"
-	m_hdr.add_theme_font_size_override(&"font_size", 19)
+	m_hdr.text = "3. PLAY MODE"
+	m_hdr.add_theme_font_size_override(&"font_size", 18)
 	m_hdr.add_theme_color_override(&"font_color", Color(0.98, 0.86, 0.42))
 	right_v.add_child(m_hdr)
 
@@ -395,6 +425,22 @@ func _build_ui() -> void:
 	p2_ctrl.add_theme_color_override(&"font_color", Color(0.74, 0.90, 0.98))
 	legend_v.add_child(p2_ctrl)
 
+func _select_course(cid: String) -> void:
+	_course_id = cid
+	RaceLaunchConfig.course_id = cid
+	if _course_desc_label != null:
+		if cid == RaceLaunchConfig.COURSE_ZAMBEZI:
+			_course_desc_label.text = "Zambezi Gorge: Tight canyon S-bends, 2 huge waterfalls, 4 spinning whirlpools & surging whitewater rapids!"
+		else:
+			_course_desc_label.text = "The Thames: Classic London bends, bridge narrows, fast outer currents & rolling Tidal Bore Wave."
+	for k: String in _course_buttons.keys():
+		var cb: Button = _course_buttons[k]
+		if k == cid:
+			var col: Color = Color(0.76, 0.36, 0.16) if k == RaceLaunchConfig.COURSE_ZAMBEZI else Color(0.14, 0.52, 0.68)
+			_style_button(cb, col.darkened(0.10), col, Color(1.0, 0.95, 0.60), 15)
+		else:
+			_style_button(cb, Color(0.10, 0.24, 0.35), Color(0.16, 0.34, 0.48), Color(0.28, 0.52, 0.66), 14)
+
 func _select_vessel(vessel_id: String) -> void:
 	if not VesselRoster.has_vessel(vessel_id):
 		return
@@ -403,7 +449,7 @@ func _select_vessel(vessel_id: String) -> void:
 	var r: Dictionary = VesselRoster.get_ratings(vessel_id)
 	_vessel_name_label.text = str(r["display_name"])
 	_vessel_blurb_label.text = str(VESSEL_BLURBS.get(vessel_id, ""))
-	for key: String in ["stability", "speed", "manoeuvrability", "mass"]:
+	for key: String in ["stability", "speed", "manoeuvrability", "mass", "jump_height"]:
 		var val: float = float(r.get(key, 0.0))
 		(_stat_bars[key] as ProgressBar).value = val
 		(_stat_values[key] as Label).text = "%.1f / 5" % val
@@ -437,6 +483,7 @@ func _launch_mode(mode: RaceLaunchConfig.PlayMode) -> void:
 			return
 		RaceLaunchConfig.lan_ip = ip_txt
 	RaceLaunchConfig.play_mode = mode
+	RaceLaunchConfig.course_id = _course_id
 	RaceLaunchConfig.p1_vessel_id = _p1_vessel_id
 	RaceLaunchConfig.p2_vessel_id = _p2_vessel_id
 	RaceLaunchConfig.quality_preset = _quality_preset

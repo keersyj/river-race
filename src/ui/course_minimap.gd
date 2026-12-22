@@ -20,7 +20,7 @@ const RACER_COLORS: Array[Color] = [
 	Color(0.85, 0.95, 0.95),  # 8 white-cyan
 ]
 
-var river: ThamesRiverFlowField = null
+var river: RiverFlowField = null
 var course: CourseConfig = null
 
 var _centre: PackedVector2Array = PackedVector2Array()
@@ -44,7 +44,7 @@ func _ready() -> void:
 		size = PANEL_SIZE
 
 ## Samples the course spline (140 points) and fits the river ribbon into the panel.
-func setup(p_river: ThamesRiverFlowField, p_course: CourseConfig) -> void:
+func setup(p_river: RiverFlowField, p_course: CourseConfig) -> void:
 	river = p_river
 	course = p_course
 	_resample()
@@ -60,14 +60,14 @@ func _resample() -> void:
 	_left.clear()
 	_right.clear()
 	_centre_s.clear()
-	if river == null:
+	if river == null or not river.has_method(&"point_at"):
 		return
 	var length: float = river.get_length()
 	for i: int in range(COURSE_SAMPLES + 1):
 		var s: float = length * float(i) / float(COURSE_SAMPLES)
-		var c: Vector3 = river.point_at(s, 0.0)
-		var l: Vector3 = river.point_at(s, -1.0)
-		var rr: Vector3 = river.point_at(s, 1.0)
+		var c: Vector3 = river.call(&"point_at", s, 0.0)
+		var l: Vector3 = river.call(&"point_at", s, -1.0)
+		var rr: Vector3 = river.call(&"point_at", s, 1.0)
 		_centre.append(Vector2(c.x, c.z))
 		_left.append(Vector2(l.x, l.z))
 		_right.append(Vector2(rr.x, rr.z))
@@ -160,7 +160,8 @@ func _draw() -> void:
 	draw_style_box(sb, Rect2(Vector2.ZERO, sz))
 
 	var font: Font = get_theme_default_font()
-	draw_string(font, Vector2(0.0, 17.0), "THE THAMES", HORIZONTAL_ALIGNMENT_CENTER, sz.x, 13, Color(0.95, 0.98, 1.0))
+	var title_str: String = course.display_name.to_upper() if (course != null and not course.display_name.is_empty()) else "THE THAMES"
+	draw_string(font, Vector2(0.0, 17.0), title_str, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 13, Color(0.95, 0.98, 1.0))
 	draw_line(Vector2(10.0, HEADER_H), Vector2(sz.x - 10.0, HEADER_H), Color(0.32, 0.72, 0.86, 0.45), 1.0)
 
 	if _centre.size() < 2:

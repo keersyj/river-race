@@ -33,6 +33,16 @@ const TRICK_DUR_ROLL: float = 0.52
 const TRICK_DUR_SPIN: float = 0.68
 const TRICK_DUR_FLIP: float = 0.82
 const LANDING_BOOST_BONUS: float = 4.0
+# --- v0.3.0: Stamina-Cost Jumping & Hold-Jump Underwater Dive ----------------
+const HOP_STAMINA_COST: float = 12.0
+const HOP_EXHAUSTED_SCALE: float = 0.68
+const DIVE_MIN_PEAK_HEIGHT: float = 0.45
+const DIVE_BASE_SEC: float = 0.55
+const DIVE_SEC_PER_M: float = 0.22
+const DIVE_MIN_SEC: float = 0.65
+const DIVE_MAX_SEC: float = 2.60
+const DIVE_GLIDE_BONUS: float = 1.2
+const WATERFALL_LIP_LAUNCH_VY: float = 3.2
 
 # --- Power-Up Stat Multipliers & Hazards (v0.2.0) -----------------------------
 const SPEED_BOOST_MULT: float = 1.35
@@ -161,6 +171,16 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 			s.anchored = false
 	if s.mine_hit_timer > 0.0:
 		s.mine_hit_timer = maxf(s.mine_hit_timer - dt, 0.0)
+	if s.dodge_popup_timer > 0.0:
+		s.dodge_popup_timer = maxf(s.dodge_popup_timer - dt, 0.0)
+		if s.dodge_popup_timer <= 0.0:
+			s.dodge_popup_item = VesselState.ITEM_NONE
+	if s.submerged:
+		s.submerge_timer = maxf(s.submerge_timer - dt, 0.0)
+		if s.submerge_timer <= 0.0001:
+			s.submerged = false
+			s.submerge_timer = 0.0
+			s.peak_air_height = 0.0
 
 	var rs: RiverSample = _sample_river(river, prev.position, prev.tick)
 	var fwd: Vector3 = forward_of(s.yaw)
@@ -183,6 +203,9 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		airborne = false
 		vy = 0.0
 		s.is_paddling = false
+		s.submerged = false
+		s.submerge_timer = 0.0
+		s.peak_air_height = 0.0
 		s.air_time = 0.0
 		s.air_height = 0.0
 		s.trick_type = VesselState.TRICK_NONE
@@ -259,21 +282,39 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		var v_fwd: float = rel.dot(fwd)
 		var v_lat: float = rel.dot(right)
 
-		if not airborne and not s.finished:
-			if river != null and river.has_method(&"sample_ramp"):
+		if not airborne and not s.submerged and not s.finished:
+			if river != null and river.has_method(&"sample_waterfall_lip"):
+				var wf: Dictionary = river.call(&"sample_waterfall_lip", prev.position)
+				if not wf.is_empty() and vel.dot(rs.tangent) > 2.5:
+					airborne = true
+					vy = maxf(vy, WATERFALL_LIP_LAUNCH_VY)
+					s.air_time = 0.0
+					s.peak_air_height = 0.0
+					s.trick_type = VesselState.TRICK_NONE
+					s.trick_progress = 0.0
+					s.trick_count = 0
+			if not airborne and river != null and river.has_method(&"sample_ramp"):
 				var ramp: Dictionary = river.call(&"sample_ramp", prev.position)
 				if not ramp.is_empty() and vel.dot(fwd) > 2.5:
 					airborne = true
 					var spd_scale: float = clampf(vel.dot(fwd) / maxf(stats.top_speed * 0.7, 1.0), 0.78, 1.15)
 					vy = float(ramp["launch_vy"]) * spd_scale
 					s.air_time = 0.0
+					s.peak_air_height = 0.0
 					s.trick_type = VesselState.TRICK_NONE
 					s.trick_progress = 0.0
 					s.trick_count = 0
 			if not airborne and input.hop_pressed:
 				airborne = true
-				vy = HOP_SPEED
+				var base_imp: float = stats.jump_impulse if stats.jump_impulse > 0.1 else HOP_SPEED
+				if s.stamina >= HOP_STAMINA_COST and not s.exhausted:
+					s.stamina = maxf(s.stamina - HOP_STAMINA_COST, 0.0)
+					vy = base_imp
+				else:
+					s.stamina = maxf(s.stamina - HOP_STAMINA_COST, 0.0)
+					vy = base_imp * HOP_EXHAUSTED_SCALE
 				s.air_time = 0.0
+				s.peak_air_height = 0.0
 				s.trick_type = VesselState.TRICK_NONE
 				s.trick_progress = 0.0
 				s.trick_count = 0
@@ -329,7 +370,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 					s.trick_progress = 0.0
 
 		# --- Paddling state ---
-		s.is_paddling = (not airborne) and (not s.finished) and (throttle > 0.05) and (not is_clearing)
+		s.is_paddling = (not airborne) and (not s.submerged) and (not s.finished) and (throttle > 0.05) and (not is_clearing)
 
 		# --- Drift / carve ---
 		var drifting: bool = input.drift_held and not airborne and not s.finished and vel.dot(fwd) > 3.0
@@ -337,7 +378,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		# --- Wakes ---
 		var surf_boost: float = 0.0
 		var wake_roll: float = 0.0
-		if wakes != null and not airborne:
+		if wakes != null and not airborne and not s.submerged:
 			var ws: WakeSample = wakes.sample_wake(prev.position, s.yaw, s.peer_id, stats, prev.tick)
 			if ws != null and ws.in_wake:
 				surf_boost = maxf(ws.surf_boost, 0.0)
@@ -347,7 +388,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		var top_spd: float = stats.top_speed * (SPEED_BOOST_MULT if has_speed_boost else 1.0)
 		if s.anchored:
 			top_spd *= ANCHOR_SPEED_MULT
-		var bonus: float = (BOOST_BUTTON_BONUS if can_boost else 0.0) 			+ (LANDING_BOOST_BONUS if s.landing_boost_timer > 0.0 else 0.0) 			+ surf_boost
+		var bonus: float = (BOOST_BUTTON_BONUS if can_boost else 0.0) + (DIVE_GLIDE_BONUS if s.submerged else 0.0) 			+ (LANDING_BOOST_BONUS if s.landing_boost_timer > 0.0 else 0.0) 			+ surf_boost
 		if s.anchored:
 			bonus *= 0.45
 		var accel: float = stats.acceleration * (SPEED_BOOST_MULT if has_speed_boost else 1.0) 			+ (SURF_ACCEL_BONUS if surf_boost > 0.0 else 0.0)
@@ -367,7 +408,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 			else:
 				v_fwd = move_toward(v_fwd, rtarget, accel * dt)
 		else:
-			var drag_rate: float = (COAST_DRAG * absf(v_fwd) + accel * 0.25) * (1.8 if s.anchored else 1.0)
+			var drag_rate: float = (COAST_DRAG * (0.65 if s.submerged else 1.0) * absf(v_fwd) + accel * 0.25) * (1.8 if s.anchored else 1.0)
 			if v_fwd > bonus:
 				v_fwd = move_toward(v_fwd, bonus, drag_rate * dt)
 			else:
@@ -441,7 +482,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		if rs.turbulence > 0.0 and not airborne:
 			var phase: float = float(s.tick) * 0.21 + prev.position.x * 0.37 + prev.position.z * 0.23 + float(s.peer_id) * 1.7
 			var wobble: float = sin(phase) * 0.7 + sin(phase * 2.3 + 1.1) * 0.3
-			roll_acc += wobble * rs.turbulence * TURBULENCE_ROLL_GAIN * stab_scale
+			roll_acc += wobble * rs.turbulence * (0.35 if s.submerged else 1.0) * TURBULENCE_ROLL_GAIN * stab_scale
 		if not airborne:
 			roll_acc += flow.dot(right) * CROSS_FLOW_ROLL_GAIN * stab_scale
 			roll_acc += wake_roll / WAKE_NUDGE_TIME
@@ -458,10 +499,13 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 	var rs_after: RiverSample = _sample_river(river, s.position, s.tick)
 	if airborne:
 		s.position.y = prev.position.y + vy * dt
+		var h_now: float = maxf(s.position.y - rs_after.water_height, 0.0)
+		s.peak_air_height = maxf(s.peak_air_height, h_now)
 		if vy < 0.0 and s.position.y <= rs_after.water_height:
 			airborne = false
 			vy = 0.0
 			s.position.y = rs_after.water_height
+			var landed_peak: float = s.peak_air_height
 			if not s.capsized and not s.finished:
 				var incomplete_trick: bool = (s.trick_type != VesselState.TRICK_NONE) and (s.trick_progress > 0.15) and (s.trick_progress < 0.85)
 				var vel_horiz: Vector3 = Vector3(vel.x, 0.0, vel.z)
@@ -482,13 +526,22 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 					s.landing_boost_timer = clampf(1.2 + 0.65 * float(completed) + s.air_time * 0.45, 1.5, 3.2)
 					s.last_landing_result = VesselState.LANDING_CLEAN
 					s.landing_popup_timer = 1.8
+				# v0.3.0: Hold Jump on landing to plunge underwater!
+				if input.hop_held and landed_peak >= DIVE_MIN_PEAK_HEIGHT and s.last_landing_result != VesselState.LANDING_SKEW:
+					s.submerged = true
+					s.submerge_timer = clampf(DIVE_BASE_SEC + landed_peak * DIVE_SEC_PER_M, DIVE_MIN_SEC, DIVE_MAX_SEC)
+					s.peak_air_height = landed_peak
+				else:
+					s.peak_air_height = 0.0
+			else:
+				s.peak_air_height = 0.0
 			s.air_time = 0.0
 			s.air_height = 0.0
 			s.trick_type = VesselState.TRICK_NONE
 			s.trick_progress = 0.0
 			s.trick_count = 0
 		else:
-			s.air_height = maxf(s.position.y - rs_after.water_height, 0.0)
+			s.air_height = h_now
 	else:
 		s.position.y = rs_after.water_height
 		vy = 0.0
@@ -504,6 +557,9 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 				s.roll_rate *= 0.5
 		elif absf(s.roll) > limit and not s.finished:
 			s.capsized = true
+			s.submerged = false
+			s.submerge_timer = 0.0
+			s.peak_air_height = 0.0
 			s.capsize_timer = stats.capsize_recovery_sec
 			s.roll_rate = 0.0
 			s.is_paddling = false

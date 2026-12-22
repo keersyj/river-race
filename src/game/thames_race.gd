@@ -11,10 +11,10 @@ const SPLIT_MINIMAP_SHIFT: float = 206.0
 const GRID_LATERALS: Array[float] = [0.0, -4.2, 4.2, -2.1, 2.1, -6.0, 6.0, 0.0]
 
 # --- Core simulation / course ---
-var river: ThamesRiverFlowField = null
+var river: RiverFlowField = null
 var course: CourseConfig = null
 var wakes: RiverWakeField = null
-var river_mesh: ThamesRiverMesh = null
+var river_mesh: Node3D = null
 
 var play_mode: RaceLaunchConfig.PlayMode = RaceLaunchConfig.PlayMode.SOLO
 var sim_tick: int = 0
@@ -91,16 +91,27 @@ func _ready() -> void:
 	play_mode = RaceLaunchConfig.play_mode
 	QualitySettings.apply_preset(get_viewport(), RaceLaunchConfig.quality_preset)
 
-	river = ThamesRiverFlowField.new()
-	course = river.make_course_config()
 	wakes = RiverWakeField.new()
-
-	_setup_environment()
-
-	river_mesh = ThamesRiverMesh.new()
-	river_mesh.name = "ThamesRiverMesh"
-	add_child(river_mesh)
-	river_mesh.build(river)
+	if RaceLaunchConfig.course_id == RaceLaunchConfig.COURSE_ZAMBEZI:
+		var zf: ZambeziRiverFlowField = ZambeziRiverFlowField.new()
+		river = zf
+		course = zf.make_course_config()
+		_setup_environment()
+		var zm: ZambeziRiverMesh = ZambeziRiverMesh.new()
+		zm.name = "ZambeziRiverMesh"
+		add_child(zm)
+		zm.build(zf)
+		river_mesh = zm
+	else:
+		var tf: ThamesRiverFlowField = ThamesRiverFlowField.new()
+		river = tf
+		course = tf.make_course_config()
+		_setup_environment()
+		var tm: ThamesRiverMesh = ThamesRiverMesh.new()
+		tm.name = "ThamesRiverMesh"
+		add_child(tm)
+		tm.build(tf)
+		river_mesh = tm
 
 	match play_mode:
 		RaceLaunchConfig.PlayMode.SOLO:
@@ -157,8 +168,9 @@ func _setup_environment() -> void:
 	var env: Environment = Environment.new()
 	var sky: Sky = Sky.new()
 	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.24, 0.56, 0.88)
-	sky_mat.sky_horizon_color = Color(0.72, 0.87, 0.96)
+	var is_zambezi: bool = RaceLaunchConfig.course_id == RaceLaunchConfig.COURSE_ZAMBEZI
+	sky_mat.sky_top_color = Color(0.20, 0.48, 0.82) if is_zambezi else Color(0.24, 0.56, 0.88)
+	sky_mat.sky_horizon_color = Color(0.95, 0.80, 0.58) if is_zambezi else Color(0.72, 0.87, 0.96)
 	sky_mat.ground_bottom_color = Color(0.18, 0.30, 0.20)
 	sky_mat.ground_horizon_color = Color(0.55, 0.72, 0.64)
 	sky_mat.sun_angle_max = 28.0
@@ -190,14 +202,14 @@ func _setup_environment() -> void:
 # ==============================================================================
 
 func _start_yaw_at(s: float) -> float:
-	var t: Vector3 = river.tangent_at_s(s)
+	var t: Vector3 = river.call(&"tangent_at_s", s)
 	return atan2(-t.x, -t.z)
 
 func _spawn_local_racer(peer_id: int, vid: String, display_label: String, slot_idx: int, ai_flag: bool) -> void:
 	var lat_m: float = GRID_LATERALS[slot_idx % GRID_LATERALS.size()]
-	var hw: float = maxf(river.half_width_at_s(START_S), 6.0)
+	var hw: float = maxf(float(river.call(&"half_width_at_s", START_S)), 6.0)
 	var signed_lat: float = clampf(lat_m / hw, -0.65, 0.65)
-	var pos: Vector3 = river.point_at(START_S, signed_lat)
+	var pos: Vector3 = river.call(&"point_at", START_S, signed_lat)
 	var yaw: float = _start_yaw_at(START_S)
 
 	var v_stats: VesselStats = VesselRoster.get_stats(vid)
@@ -262,7 +274,7 @@ func _setup_lan_host() -> void:
 		return
 	var p1_vid: String = RaceLaunchConfig.p1_vessel_id
 	var p1_stats: VesselStats = VesselRoster.get_stats(p1_vid)
-	var pos: Vector3 = river.point_at(START_S, 0.0)
+	var pos: Vector3 = river.call(&"point_at", START_S, 0.0)
 	var yaw: float = _start_yaw_at(START_S)
 	net_session.add_vessel(1, p1_stats, pos)
 	var st: VesselState = VesselSimulation.make_initial_state(1, pos, yaw, river)
@@ -303,8 +315,8 @@ func _on_net_peer_joined(peer_id: int) -> void:
 		var vid: String = VesselRoster.STARTER_IDS[slot % VesselRoster.STARTER_IDS.size()]
 		var v_stats: VesselStats = VesselRoster.get_stats(vid)
 		var lat_m: float = GRID_LATERALS[slot % GRID_LATERALS.size()]
-		var hw: float = maxf(river.half_width_at_s(START_S), 6.0)
-		var pos: Vector3 = river.point_at(START_S, clampf(lat_m / hw, -0.65, 0.65))
+		var hw: float = maxf(float(river.call(&"half_width_at_s", START_S)), 6.0)
+		var pos: Vector3 = river.call(&"point_at", START_S, clampf(lat_m / hw, -0.65, 0.65))
 		var yaw: float = _start_yaw_at(START_S)
 		var st: VesselState = VesselSimulation.make_initial_state(peer_id, pos, yaw, river)
 		net_session.states[peer_id] = st
@@ -648,6 +660,34 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 	var h_pair: Array = _make_bar(Color(1.0, 0.82, 0.15, 1.0), 16)
 	haz_v.add_child(h_pair[0])
 
+	# v0.3.0: Blue translucent underwater dive tint (strongest in Pilot POV!)
+	var uw_tint: ColorRect = ColorRect.new()
+	uw_tint.name = "UnderwaterTint"
+	uw_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
+	uw_tint.color = Color(0.04, 0.42, 0.62, 0.36)
+	uw_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	uw_tint.visible = false
+	root.add_child(uw_tint)
+	root.move_child(uw_tint, 0)
+
+	# v0.3.0: Crisp UNDERWATER (1.4s) HUD badge
+	var dive_panel: PanelContainer = PanelContainer.new()
+	dive_panel.anchor_left = 0.34
+	dive_panel.anchor_right = 0.66
+	dive_panel.anchor_top = 0.14
+	dive_panel.anchor_bottom = 0.23
+	dive_panel.visible = false
+	dive_panel.add_theme_stylebox_override(&"panel", _hud_box_style(Color(0.04, 0.34, 0.54, 0.90)))
+	root.add_child(dive_panel)
+
+	var dive_lbl: Label = Label.new()
+	dive_lbl.text = "UNDERWATER (1.0s)"
+	dive_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dive_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dive_lbl.add_theme_font_size_override(&"font_size", 20)
+	dive_lbl.add_theme_color_override(&"font_color", Color(0.65, 0.97, 1.0))
+	dive_panel.add_child(dive_lbl)
+
 	# Centre capsize banner
 	var cap_panel: PanelContainer = PanelContainer.new()
 	cap_panel.anchor_left = 0.25
@@ -686,6 +726,9 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 		"haz_bar": h_pair[0],
 		"cap_panel": cap_panel,
 		"cap_lbl": cap_lbl,
+		"uw_tint": uw_tint,
+		"dive_panel": dive_panel,
+		"dive_lbl": dive_lbl,
 		"clear_key": clear_key,
 	}
 
@@ -841,7 +884,8 @@ func _sample_p1_input(tick: int) -> VesselInput:
 	var ji: bool = bool(j[6])
 	item_edge = item_edge or (ji and not _p1_joy_item_prev)
 	_p1_joy_item_prev = ji
-	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr)
+	var p1_hop_held: bool = (hop_now if split else Input.is_action_pressed(&"hop")) or jh
+	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr, p1_hop_held)
 
 func _sample_p2_input(tick: int) -> VesselInput:
 	# Arrow keys OR I/J/K/L (alternate layout, less laptop keyboard ghosting with WASD).
@@ -872,7 +916,8 @@ func _sample_p2_input(tick: int) -> VesselInput:
 	var ji: bool = bool(j[6])
 	item_edge = item_edge or (ji and not _p2_joy_item_prev)
 	_p2_joy_item_prev = ji
-	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr)
+	var p2_hop_held: bool = hop_now or jh
+	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr, p2_hop_held)
 
 func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float) -> VesselInput:
 	# If hooked or anchored, AI smartly stops paddling and holds Clear to remove it!
@@ -890,7 +935,7 @@ func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float
 				target_lat = clampf(mlat + (0.35 if mlat <= 0.0 else -0.35), -0.65, 0.65)
 				break
 
-	var target: Vector3 = river.point_at(look_s, target_lat)
+	var target: Vector3 = river.call(&"point_at", look_s, target_lat)
 	var to_t: Vector3 = target - st.position
 	to_t.y = 0.0
 	var desired_yaw: float = atan2(-to_t.x, -to_t.z)
@@ -1015,8 +1060,8 @@ func _sync_visuals_and_cameras(cam_lerp: float) -> void:
 		var vis: VesselVisual = visuals[pid]
 		vis.apply_state(active[pid], river)
 
-	if river_mesh != null:
-		river_mesh.update_props(race_elapsed, buoy_cooldowns, mine_cooldowns)
+	if river_mesh != null and river_mesh.has_method(&"update_props"):
+		river_mesh.call(&"update_props", race_elapsed, buoy_cooldowns, mine_cooldowns)
 	_sync_hook_ropes(active)
 
 	var p1_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
@@ -1027,8 +1072,8 @@ func _sync_visuals_and_cameras(cam_lerp: float) -> void:
 	if _cam_p2 != null and active.has(2):
 		_cam_roll_p2 = lerpf(_cam_roll_p2, (active[2] as VesselState).roll, clampf(cam_lerp * 0.45, 0.0, 1.0))
 		_update_view_camera(_cam_p2, active[2], cam_lerp, cam_mode_p2, 2, _cam_roll_p2)
-	if river_mesh != null:
-		river_mesh.update_tidal_bore(sim_tick, race_elapsed)
+	if river_mesh != null and river_mesh.has_method(&"update_tidal_bore"):
+		river_mesh.call(&"update_tidal_bore", sim_tick, race_elapsed)
 	_update_minimap(active, p1_id)
 
 func _sync_hook_ropes(active: Dictionary) -> void:
@@ -1315,10 +1360,28 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 	else:
 		fill.bg_color = Color(0.20, 0.85, 0.45, 1.0)
 
-	# Action / Trick / Landing / Mine / Upset Popup
+	# v0.3.0 Underwater dive overlay tint & UNDERWATER badge
+	var uw_tint: ColorRect = hud["uw_tint"]
+	var dive_panel: PanelContainer = hud["dive_panel"]
+	var cur_cam_mode: int = cam_mode_p2 if (tag == "P2") else cam_mode_p1
+	if st.submerged and not st.capsized:
+		uw_tint.visible = true
+		uw_tint.color = Color(0.04, 0.42, 0.64, 0.44 if cur_cam_mode == RaceLaunchConfig.CameraMode.PILOT_POV else 0.18)
+		dive_panel.visible = true
+		(hud["dive_lbl"] as Label).text = "UNDERWATER (%.1fs)" % maxf(st.submerge_timer, 0.0)
+	else:
+		uw_tint.visible = false
+		dive_panel.visible = false
+
+	# Action / Trick / Dive Dodge / Landing / Mine / Upset Popup
 	var act_panel: PanelContainer = hud["action_panel"]
 	var act_lbl: Label = hud["action_lbl"]
-	if st.air_height > VesselSimulation.TRICK_MIN_HEIGHT and not st.capsized:
+	if st.dodge_popup_timer > 0.0 and st.dodge_popup_item != VesselState.ITEM_NONE:
+		act_panel.visible = true
+		var d_name: String = "Hook" if st.dodge_popup_item == VesselState.ITEM_HOOK else "Anchor"
+		act_lbl.text = "DIVE DODGE!  Dodged %s!" % d_name
+		act_lbl.add_theme_color_override(&"font_color", Color(0.35, 0.98, 1.0))
+	elif st.air_height > VesselSimulation.TRICK_MIN_HEIGHT and not st.capsized:
 		act_panel.visible = true
 		if st.trick_type != VesselState.TRICK_NONE:
 			act_lbl.text = "TRICK: %s!  (%.0f%%)" % [VesselState.trick_display_name(st.trick_type), st.trick_progress * 100.0]
@@ -1487,14 +1550,21 @@ func _update_minimap(active: Dictionary, p1_id: int) -> void:
 			label = "P2"
 		racers.append({"peer_id": pid, "position": st.position, "yaw": st.yaw, "capsized": st.capsized, "local": local, "label": label, "hook_target": st.hook_target_peer, "anchored": st.anchored})
 	minimap.update_racers(racers)
-	minimap.set_bore_s(river.bore_s_at_tick(sim_tick))
+	minimap.set_bore_s(float(river.call(&"bore_s_at_tick", sim_tick)) if river.has_method(&"bore_s_at_tick") else -1.0)
 
 func _bore_warning_for(st: VesselState) -> String:
-	var gap: float = river.bore_gap_ahead(st.progress_s, sim_tick)
-	if gap > 0.0 and gap <= 120.0 and not st.finished:
-		return "TIDAL BORE AHEAD! (%d m)  Meet bow-first or hop!" % int(round(gap))
-	if absf(gap) <= ThamesRiverFlowField.BORE_BAND_M * 0.5 + 2.0:
-		return "TIDAL BORE!"
+	if river.has_method(&"bore_gap_ahead"):
+		var gap: float = float(river.call(&"bore_gap_ahead", st.progress_s, sim_tick))
+		if gap > 0.0 and gap <= 120.0 and not st.finished:
+			return "TIDAL BORE AHEAD! (%d m)  Meet bow-first or hop!" % int(round(gap))
+		if absf(gap) <= ThamesRiverFlowField.BORE_BAND_M * 0.5 + 2.0:
+			return "TIDAL BORE!"
+		return ""
+	if river.has_method(&"get_waterfalls") and not st.finished:
+		for wf: Dictionary in river.call(&"get_waterfalls"):
+			var wgap: float = float(wf["s"]) - st.progress_s
+			if wgap > 0.0 and wgap <= 95.0:
+				return "WATERFALL AHEAD: %s (%d m)  Hold [Space] on landing to DIVE!" % [str(wf["name"]).to_upper(), int(round(wgap))]
 	return ""
 
 func _update_view_and_bore_overlays() -> void:

@@ -40,6 +40,13 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 | **Flume Frenzy** | Playful arcade |
 | **Downriver Dash** | Simple and descriptive |
 
+## v0.3.0 Playtest Release (Zambezi Gorge & Underwater Dive)
+- **New Course — Zambezi Gorge:** selectable on the Main Menu alongside **The Thames**. ~1.8 km canyon river with tighter S-bends, steeper terracotta & basalt cliffs, tropical rim greenery, **2 dramatic Waterfalls** (*Devil's Chute* 9 m drop & *Thunder Falls* 11 m drop), **4 spinning Whirlpools** (ride the outer rim for a slingshot boost; avoid the centre vortex pull & heavy roll!), **3 Whitewater Rapids zones** (+45% surging flow + choppy wave bounce + high turbulence), plus floating Power-Up Buoys, Spiked River Mines, and Jump Ramps.
+- **5th Vessel Attribute — Jump Height + Stamina-Cost Jumping:** Kayak (4.5), Rubber Duck (4.0), Log Flume (2.5), displayed on the Main Menu stat bars. Hopping (`Space` / `.`) scales with Jump Height and costs 12 stamina (with a scaled emergency hop if low/exhausted).
+- **Hold-Jump Underwater Dive:** hold Jump (`Space` for P1, `.` for P2) as you touch down from a hop, ramp, or waterfall drop to plunge underwater! Dive duration scales strictly with jump/waterfall height (~0.7–1.0 s off a hop, ~1.4 s off a ramp, up to **2.6 s** off a waterfall!), with rising bubble particles, blue underwater HUD tint, and an `UNDERWATER (1.4s)` badge.
+- **Timed Hook & Anchor Dive Dodge:** diving underwater dodges incoming Hook and Anchor attacks (85% deterministic chance on standard dives, 100% on deep waterfall plunges) and triggers a `DIVE DODGE!` HUD celebration banner.
+- **Upgraded Minimap:** supports both `THE THAMES` and `ZAMBEZI GORGE`, displaying live Waterfall bars and spinning Whirlpool spirals on Zambezi Gorge.
+
 ## v0.2.1 Playtest Release (The Thames)
 - **Course Overview Minimap:** live on-screen map of the whole Thames with Start, Section splits, Finish, every racer (local players ringed with heading chevron, capsized boats pulse red), the moving Tidal Bore wave bar, yellow Hook lines and orange Anchor rings.
 - **Camera Views:** Chase (default), **Pilot POV** first-person over the bow, and Wide. Press `V`/`C` (P1) or `M` (P2 split-screen, independent) to cycle; choose the default view on the Main Menu.

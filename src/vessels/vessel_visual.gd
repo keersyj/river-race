@@ -35,6 +35,7 @@ var _flash_mats: Array[StandardMaterial3D] = []
 var _spray: CPUParticles3D = null
 var _paddle_splash: CPUParticles3D = null
 var _splash: CPUParticles3D = null
+var _dive_bubbles: CPUParticles3D = null
 var _particle_scale: float = 0.7
 
 var _state: VesselState = null
@@ -42,6 +43,7 @@ var _river: RiverFlowField = null
 var _time: float = 0.0
 var _paddle_phase: float = 0.0
 var _was_capsized: bool = false
+var _was_submerged: bool = false
 var _last_mine_timer: float = 0.0
 var _capsize_side: float = 1.0
 var _recovery_total: float = 2.5
@@ -158,13 +160,25 @@ func _animate(state: VesselState, hop: float) -> void:
 		_animate_capsize(state)
 		_set_spray(0.0)
 		_set_paddle_splash(false)
+		if _dive_bubbles != null:
+			_dive_bubbles.emitting = false
+		_was_submerged = false
 		_set_flash(0.0)
 		return
 	_was_capsized = false
 
-	# Normal racing + mid-air trick pose
-	var bob: float = sin(_time * 3.1 + float(state.peer_id)) * 0.03 if hop <= 0.05 else 0.0
+	# v0.3.0 Underwater Dive transition splashes & depth offset
+	if state.submerged != _was_submerged and _splash != null:
+		_splash.restart()
+		_splash.emitting = true
+	_was_submerged = state.submerged
+
+	# Normal racing + underwater dive + mid-air trick pose
+	var sub_y: float = -0.92 if state.submerged else 0.0
+	var bob: float = sin(_time * 3.1 + float(state.peer_id)) * 0.03 if (hop <= 0.05 and not state.submerged) else 0.0
 	var pitch: float = clampf(state.velocity.y * 0.05, -0.32, 0.35) if hop > 0.05 else 0.0
+	if state.submerged:
+		pitch = 0.16 if state.submerge_timer < 0.35 else -0.22
 	var trick_euler: Vector3 = Vector3.ZERO
 	if hop > 0.05 and state.trick_type != VesselState.TRICK_NONE:
 		var tp: float = clampf(state.trick_progress, 0.0, 1.0)
@@ -177,7 +191,7 @@ func _animate(state: VesselState, hop: float) -> void:
 				trick_euler.x = tp * TAU
 
 	var hull_basis: Basis = Basis.from_euler(Vector3(pitch, 0.0, -state.roll)) * Basis.from_euler(trick_euler)
-	_hull.transform = Transform3D(hull_basis, Vector3(0.0, hop + bob, 0.0))
+	_hull.transform = Transform3D(hull_basis, Vector3(0.0, hop + bob + sub_y, 0.0))
 	_rider.transform = _hull.transform * _rider_seat
 	_rider.rotate_object_local(Vector3.BACK, state.roll * 0.35)
 
@@ -195,7 +209,9 @@ func _animate(state: VesselState, hop: float) -> void:
 	_set_flash(warn)
 
 	var spd: float = VesselSimulation.horizontal_speed_of(state)
-	_set_spray(0.0 if hop > 0.05 else clampf(spd / maxf(stats.top_speed, 1.0), 0.0, 1.3))
+	_set_spray(0.0 if (hop > 0.05 or state.submerged) else clampf(spd / maxf(stats.top_speed, 1.0), 0.0, 1.3))
+	if _dive_bubbles != null:
+		_dive_bubbles.emitting = state.submerged
 
 func _animate_paddling(state: VesselState, hop: float) -> void:
 	var active: bool = state.is_paddling and hop <= 0.08
@@ -621,6 +637,23 @@ func _build_particles() -> void:
 	_splash.mesh = pm
 	add_child(_splash)
 
+	_dive_bubbles = CPUParticles3D.new()
+	_dive_bubbles.name = "DiveBubbles"
+	_dive_bubbles.emitting = false
+	_dive_bubbles.amount = 36
+	_dive_bubbles.lifetime = 0.95
+	_dive_bubbles.local_coords = false
+	_dive_bubbles.direction = Vector3(0.0, 1.0, 0.25)
+	_dive_bubbles.spread = 38.0
+	_dive_bubbles.initial_velocity_min = 0.8
+	_dive_bubbles.initial_velocity_max = 2.0
+	_dive_bubbles.gravity = Vector3(0.0, 1.4, 0.0)
+	_dive_bubbles.position = Vector3(0.0, -0.35, 0.0)
+	_dive_bubbles.mesh = pm
+	_dive_bubbles.scale_amount_min = 0.75
+	_dive_bubbles.scale_amount_max = 1.65
+	add_child(_dive_bubbles)
+
 # ------------------------------------------------------------------------------
 # v0.2.1 Pilot POV: per-racer head render layer
 # ------------------------------------------------------------------------------
@@ -686,3 +719,6 @@ func _build_ram_prow() -> void:
 
 func is_ram_prow_visible() -> bool:
 	return _ram_prow != null and _ram_prow.visible
+
+func is_submerged_visual() -> bool:
+	return _was_submerged

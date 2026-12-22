@@ -1,6 +1,7 @@
 ## Starter 3-boat playtest roster for Keersy River Race (Workstream 3, src/vessels/).
-## Built on Greg's 4 key vessel attributes (22 Dec 2026):
-##   Stability (capsize resistance), Straight-line speed, Manoeuvrability, Mass (bumps / collisions).
+## Built on the 5 key vessel attributes:
+##   Stability (capsize resistance), Straight-line speed, Manoeuvrability, Mass (bumps / collisions),
+##   and Jump Height (v0.3.0: hop height + underwater dive depth).
 ## Ratings are 1..5 and are mapped onto the physical VesselStats used by VesselSimulation.
 class_name VesselRoster
 extends RefCounted
@@ -12,11 +13,11 @@ const KAYAK: String = "kayak"
 ## Starter roster order (vessel select).
 const STARTER_IDS: Array[String] = [LOG_FLUME, RUBBER_DUCK, KAYAK]
 
-## Greg's 4 key attributes as 1..5 ratings, plus display name.
+## 5 key attributes as 1..5 ratings, plus display name.
 const RATINGS: Dictionary = {
-	LOG_FLUME: {"display_name": "Log Flume", "stability": 4.5, "speed": 3.5, "manoeuvrability": 3.0, "mass": 4.5},
-	RUBBER_DUCK: {"display_name": "Rubber Duck", "stability": 3.5, "speed": 3.0, "manoeuvrability": 3.5, "mass": 2.5},
-	KAYAK: {"display_name": "Kayak", "stability": 2.0, "speed": 4.5, "manoeuvrability": 4.5, "mass": 1.5},
+	LOG_FLUME: {"display_name": "Log Flume", "stability": 4.5, "speed": 3.5, "manoeuvrability": 3.0, "mass": 4.5, "jump_height": 2.5},
+	RUBBER_DUCK: {"display_name": "Rubber Duck", "stability": 3.5, "speed": 3.0, "manoeuvrability": 3.5, "mass": 2.5, "jump_height": 4.0},
+	KAYAK: {"display_name": "Kayak", "stability": 2.0, "speed": 4.5, "manoeuvrability": 4.5, "mass": 1.5, "jump_height": 4.5},
 }
 
 ## Top speed (m/s) = TOP_SPEED_BASE + TOP_SPEED_PER_RATING * speed rating.
@@ -46,6 +47,7 @@ static func get_stats(vessel_id: String) -> VesselStats:
 	var speed: float = float(r["speed"])
 	var manoeuvre: float = float(r["manoeuvrability"])
 	var mass_rating: float = float(r["mass"])
+	var jump_rating: float = float(r.get("jump_height", 3.0))
 	var s: VesselStats = VesselStats.new()
 	s.vessel_id = vessel_id
 	s.display_name = str(r["display_name"])
@@ -55,6 +57,8 @@ static func get_stats(vessel_id: String) -> VesselStats:
 	s.turn_rate = TURN_BASE + TURN_PER_RATING * manoeuvre
 	s.mass = MASS_PER_RATING * mass_rating
 	s.capsize_roll_limit = VesselStats.roll_limit_for_stability(stability)
+	s.jump_height_rating = jump_rating
+	s.jump_impulse = VesselStats.jump_impulse_for_rating(jump_rating)
 	# Climb-back recovery ~2-3 s: big heavy vessels take longer to right (SPEC 3.5.3).
 	s.capsize_recovery_sec = clampf(1.75 + 0.25 * mass_rating, 2.0, 3.0)
 	match vessel_id:
@@ -72,7 +76,7 @@ static func get_stats(vessel_id: String) -> VesselStats:
 			s.wave_bonus = 1.0
 	return s
 
-## Greg's 4 key attribute ratings (1..5) for UI stat bars: stability, speed, manoeuvrability, mass.
+## 5 key attribute ratings (1..5) for UI stat bars: stability, speed, manoeuvrability, mass, jump_height.
 static func get_ratings(vessel_id: String) -> Dictionary:
 	if not RATINGS.has(vessel_id):
 		return {}

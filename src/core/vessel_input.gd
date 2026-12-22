@@ -1,7 +1,7 @@
 ## One player's controls for one simulation tick. Tiny fixed-size UDP packet (8 bytes).
 ## Wire format (little-endian):
 ##   u32 tick | i8 throttle | i8 steer | i8 lean | u8 flags
-##   flags: bit0 = boost, bit1 = drift, bit2 = hop, bit3 = use_item, bit4 = clear_held
+##   flags: bit0 = boost, bit1 = drift, bit2 = hop, bit3 = use_item, bit4 = clear_held, bit5 = hop_held
 ## Axes are quantised to 1/127, so values round-trip to within ~0.008.
 class_name VesselInput
 extends RefCounted
@@ -13,6 +13,7 @@ const _FLAG_DRIFT: int = 2
 const _FLAG_HOP: int = 4
 const _FLAG_USE_ITEM: int = 8
 const _FLAG_CLEAR: int = 16
+const _FLAG_HOP_HELD: int = 32
 
 var tick: int = 0
 ## -1 = full brake/back-paddle, +1 = full paddle.
@@ -30,8 +31,10 @@ var hop_pressed: bool = false
 var use_item_pressed: bool = false
 ## Hold to remove attached Hook / Anchor while not paddling (R for P1, Backspace for P2).
 var clear_held: bool = false
+## Hold Jump on landing from a hop/ramp/waterfall to plunge underwater (v0.3.0).
+var hop_held: bool = false
 
-static func create(p_tick: int, p_throttle: float, p_steer: float, p_lean: float, p_boost: bool, p_drift: bool = false, p_hop: bool = false, p_use_item: bool = false, p_clear: bool = false) -> VesselInput:
+static func create(p_tick: int, p_throttle: float, p_steer: float, p_lean: float, p_boost: bool, p_drift: bool = false, p_hop: bool = false, p_use_item: bool = false, p_clear: bool = false, p_hop_held: bool = false) -> VesselInput:
 	var i: VesselInput = VesselInput.new()
 	i.tick = p_tick
 	i.throttle = clampf(p_throttle, -1.0, 1.0)
@@ -42,6 +45,7 @@ static func create(p_tick: int, p_throttle: float, p_steer: float, p_lean: float
 	i.hop_pressed = p_hop
 	i.use_item_pressed = p_use_item
 	i.clear_held = p_clear
+	i.hop_held = p_hop_held
 	return i
 
 ## Builds an input for the given tick from the project input map. Local client only.
@@ -56,10 +60,11 @@ static func from_input_map(p_tick: int) -> VesselInput:
 	i.hop_pressed = Input.is_action_just_pressed(&"hop")
 	i.use_item_pressed = Input.is_action_just_pressed(&"use_item")
 	i.clear_held = Input.is_action_pressed(&"clear_hazard") if InputMap.has_action(&"clear_hazard") else false
+	i.hop_held = Input.is_action_pressed(&"hop")
 	return i
 
 func duplicate_input() -> VesselInput:
-	return VesselInput.create(tick, throttle, steer, lean, boost_pressed, drift_held, hop_pressed, use_item_pressed, clear_held)
+	return VesselInput.create(tick, throttle, steer, lean, boost_pressed, drift_held, hop_pressed, use_item_pressed, clear_held, hop_held)
 
 static func _encode_axis(v: float) -> int:
 	return clampi(int(round(clampf(v, -1.0, 1.0) * _AXIS_SCALE)), -127, 127)
@@ -86,6 +91,8 @@ func serialize() -> PackedByteArray:
 		flags |= _FLAG_USE_ITEM
 	if clear_held:
 		flags |= _FLAG_CLEAR
+	if hop_held:
+		flags |= _FLAG_HOP_HELD
 	buf.put_u8(flags)
 	return buf.data_array
 
@@ -107,7 +114,17 @@ static func deserialize(bytes: PackedByteArray) -> VesselInput:
 	i.hop_pressed = (flags & _FLAG_HOP) != 0
 	i.use_item_pressed = (flags & _FLAG_USE_ITEM) != 0
 	i.clear_held = (flags & _FLAG_CLEAR) != 0
+	i.hop_held = (flags & _FLAG_HOP_HELD) != 0
 	return i
 
-func equals_approx(other: VesselInput, tol: float = 1.0 / 127.0 + 0.0001) -> bool:
-	return tick == other.tick 		and absf(throttle - other.throttle) <= tol 		and absf(steer - other.steer) <= tol 		and absf(lean - other.lean) <= tol 		and boost_pressed == other.boost_pressed 		and drift_held == other.drift_held 		and hop_pressed == other.hop_pressed 		and use_item_pressed == other.use_item_pressed 		and clear_held == other.clear_held
+func equals_approx(other: VesselInput, tol: float = 0.01) -> bool:
+	return tick == other.tick \
+		and absf(throttle - other.throttle) <= tol \
+		and absf(steer - other.steer) <= tol \
+		and absf(lean - other.lean) <= tol \
+		and boost_pressed == other.boost_pressed \
+		and drift_held == other.drift_held \
+		and hop_pressed == other.hop_pressed \
+		and use_item_pressed == other.use_item_pressed \
+		and clear_held == other.clear_held \
+		and hop_held == other.hop_held

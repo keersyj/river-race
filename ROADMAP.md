@@ -144,3 +144,10 @@ Greg's review noted nobody was assigned this, and it may be the largest job. A d
 - Target platforms.
 - ~~GitHub home~~ **Done:** [keersyj/river-race](https://github.com/keersyj/river-race).
 - The 4 items for the first playtest (proposed: Outboard Motor, Paddles, Hook, Anchor).
+
+
+### v0.3.0 — Zambezi Gorge, Jump Height & Underwater Dive (Shipped)
+- Selectable **Zambezi Gorge** course (2 waterfalls, 4 spinning whirlpools, 3 whitewater rapids zones, canyon cliffs & tropical greenery, upgraded minimap).
+- **5th Vessel Attribute (Jump Height)** + stamina cost on jumping.
+- **Hold-Jump Underwater Dive** scaled by jump/waterfall height + **Timed Hook & Anchor Dive Dodge**.
+- **451/451** automated headless tests passing across all 8 suites (including 150 ms RTT + 2% packet loss netcode at 54.1 kbps/player).

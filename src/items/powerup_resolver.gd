@@ -1,7 +1,8 @@
-## Deterministic multi-vessel power-up resolver for Keersy River Race v0.2.0 (src/items/).
+## Deterministic multi-vessel power-up resolver for Keersy River Race v0.3.0 (src/items/).
 ## Handles:
 ##   - Floating Power-Up Buoy pickups (respawning deterministically after BUOY_RESPAWN_SEC).
 ##   - Item activation (Hook, Anchor, Speed Surge, Turbo Carve, Heavy Ram).
+##   - Timed underwater Dive Dodge against incoming Hook & Anchor attacks (v0.3.0).
 ##   - Ongoing Hook tow-rope pull toward hooked rival & slight drag on target.
 ##   - Syncing visual mine respawn cooldowns when a vessel triggers a floating river mine.
 class_name PowerUpResolver
@@ -18,7 +19,32 @@ const SPEED_BOOST_SEC: float = 5.0
 const MANOEUVRE_BOOST_SEC: float = 6.0
 const MASS_BOOST_SEC: float = 6.0
 
-## Steps buoy pickups, item activations, Hook pull physics, and respawn timers deterministically.
+## v0.3.0 Underwater Dive Dodge constants.
+const DIVE_DODGE_BASE_CHANCE: float = 0.85
+const DIVE_DODGE_DEEP_HEIGHT_M: float = 4.0
+const DIVE_DODGE_DEEP_TIMER_SEC: float = 1.7
+const DIVE_DODGE_REACTIVE_WINDOW_SEC: float = 0.25
+const DODGE_POPUP_DURATION_SEC: float = 2.4
+
+## Deterministic dive-dodge probability check (100% on deep waterfall dives, 85% on standard dives).
+static func dive_dodge_probability(target: VesselState) -> float:
+	if target == null or not target.submerged:
+		return 0.0
+	if target.peak_air_height >= DIVE_DODGE_DEEP_HEIGHT_M or target.submerge_timer >= DIVE_DODGE_DEEP_TIMER_SEC:
+		return 1.0
+	return DIVE_DODGE_BASE_CHANCE
+
+static func _roll_dive_dodge(attacker_tick: int, attacker_peer: int, target: VesselState, item_id: int) -> bool:
+	var prob: float = dive_dodge_probability(target)
+	if prob <= 0.0:
+		return false
+	if prob >= 0.999:
+		return true
+	var seed_val: int = abs((attacker_tick * 1103515245 + attacker_peer * 12345 + target.peer_id * 67891 + item_id * 9973) & 0x7FFFFFFF)
+	var roll: float = float(seed_val % 1000) / 1000.0
+	return roll < prob
+
+## Steps buoy pickups, item activations, reactive dive-dodges, Hook pull physics, and respawn timers deterministically.
 static func step_world(
 	states: Dictionary,
 	inputs: Dictionary,
@@ -93,6 +119,32 @@ static func step_world(
 			continue
 		activate_item(st, states)
 
+	# 3b. Reactive Dive Dodge window (~0.25 s after a Hook or Anchor latches on)
+	for id: int in ids:
+		var target: VesselState = states[id]
+		if not target.submerged or target.finished:
+			continue
+		if target.hooked_by_peer > 0 and target.hook_timer >= HOOK_DURATION_SEC - DIVE_DODGE_REACTIVE_WINDOW_SEC:
+			var atk_id: int = target.hooked_by_peer
+			if _roll_dive_dodge(target.tick, atk_id, target, VesselState.ITEM_HOOK):
+				target.hooked_by_peer = 0
+				target.hook_timer = 0.0
+				target.clear_progress = 0.0
+				target.dodge_popup_item = VesselState.ITEM_HOOK
+				target.dodge_popup_timer = DODGE_POPUP_DURATION_SEC
+				if states.has(atk_id):
+					var atk: VesselState = states[atk_id]
+					if atk.hook_target_peer == id:
+						atk.hook_target_peer = 0
+						atk.hook_timer = 0.0
+		if target.anchored and target.anchor_timer >= ANCHOR_DURATION_SEC - DIVE_DODGE_REACTIVE_WINDOW_SEC:
+			if _roll_dive_dodge(target.tick, 0, target, VesselState.ITEM_ANCHOR):
+				target.anchored = false
+				target.anchor_timer = 0.0
+				target.clear_progress = 0.0
+				target.dodge_popup_item = VesselState.ITEM_ANCHOR
+				target.dodge_popup_timer = DODGE_POPUP_DURATION_SEC
+
 	# 4. Ongoing Hook tow-rope pull physics & detachment sync
 	for id: int in ids:
 		var hooker: VesselState = states[id]
@@ -146,21 +198,29 @@ static func activate_item(st: VesselState, states: Dictionary) -> bool:
 			var target: VesselState = _find_hook_target(st, states)
 			if target == null:
 				return false
+			st.held_item = VesselState.ITEM_NONE
+			if _roll_dive_dodge(st.tick, st.peer_id, target, VesselState.ITEM_HOOK):
+				target.dodge_popup_item = VesselState.ITEM_HOOK
+				target.dodge_popup_timer = DODGE_POPUP_DURATION_SEC
+				return true
 			st.hook_target_peer = target.peer_id
 			st.hook_timer = HOOK_DURATION_SEC
 			target.hooked_by_peer = st.peer_id
 			target.hook_timer = HOOK_DURATION_SEC
 			target.clear_progress = 0.0
-			st.held_item = VesselState.ITEM_NONE
 			return true
 		VesselState.ITEM_ANCHOR:
 			var a_target: VesselState = _find_anchor_target(st, states)
 			if a_target == null:
 				return false
+			st.held_item = VesselState.ITEM_NONE
+			if _roll_dive_dodge(st.tick, st.peer_id, a_target, VesselState.ITEM_ANCHOR):
+				a_target.dodge_popup_item = VesselState.ITEM_ANCHOR
+				a_target.dodge_popup_timer = DODGE_POPUP_DURATION_SEC
+				return true
 			a_target.anchored = true
 			a_target.anchor_timer = ANCHOR_DURATION_SEC
 			a_target.clear_progress = 0.0
-			st.held_item = VesselState.ITEM_NONE
 			return true
 	return false
 
