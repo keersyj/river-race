@@ -25,6 +25,8 @@ var curvature: float = 0.0
 var nearest_center: Vector3 = Vector3.ZERO
 ## Unit downstream direction of the centreline at nearest_center.
 var tangent: Vector3 = Vector3.FORWARD
+## 0 = deep channel, 1 = shallow side shoal/sandbar (slow current + hull bottom drag).
+var shallow_factor: float = 0.0
 
 ## Returns a field-by-field copy.
 func duplicate_sample() -> RiverSample:
@@ -39,6 +41,7 @@ func duplicate_sample() -> RiverSample:
 	s.curvature = curvature
 	s.nearest_center = nearest_center
 	s.tangent = tangent
+	s.shallow_factor = shallow_factor
 	return s
 
 ## Signed lateral offset of a world position relative to the centreline, in metres

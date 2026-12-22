@@ -106,96 +106,108 @@ def add_bubble(buf: list[float], start_s: float, dur_s: float, f0: float, f1: fl
 
 
 def gen_loops() -> None:
-    rng = random.Random(3101)
+    rng = random.Random(3201)
 
-    # 1. river_ambience.wav — natural rushing river water + gentle babble
-    dur = 4.0
-    n_raw = int((dur + 0.4) * SR)
+    # 1. river_ambience.wav — soft, airy, gentle babbling stream (ZERO low-end diesel growl!)
+    dur = 4.2
+    n_raw = int((dur + 0.45) * SR)
     pn = pink_noise(n_raw, rng)
-    low = one_pole_lp(pn, 380.0)
-    mid = bandpass(pn, 320.0, 1800.0)
-    high = bandpass(pn, 1600.0, 4600.0)
+    wn = [rng.uniform(-1.0, 1.0) for _ in range(n_raw)]
+    # Double high-pass above ~520 Hz so zero 50-250 Hz chug or rumble remains
+    silky = one_pole_hp(bandpass(pn, 650.0, 3400.0), 520.0)
+    air = one_pole_hp(bandpass(wn, 1400.0, 5200.0), 900.0)
+    # Very slow, non-periodic-feeling organic drift from filtered noise (no rhythmic LFO throb)
+    drift = one_pole_lp(pink_noise(n_raw, rng), 0.7)
     raw = [0.0] * n_raw
     for i in range(n_raw):
-        t = i / SR
-        mod_m = 0.78 + 0.22 * math.sin(2.0 * math.pi * 0.65 * t + 0.4 * math.sin(2.0 * math.pi * 1.3 * t))
-        mod_h = 0.65 + 0.35 * math.sin(2.0 * math.pi * 1.75 * t + 1.1)
-        raw[i] = low[i] * 0.95 + mid[i] * 0.70 * mod_m + high[i] * 0.26 * mod_h
-    for _ in range(28):
-        add_bubble(raw, rng.uniform(0.05, dur), rng.uniform(0.04, 0.09), rng.uniform(360, 720), rng.uniform(760, 1250), rng.uniform(0.015, 0.035))
-    write_wav("river_ambience.wav", make_seamless_loop(raw, 0.4), peak=0.72)
+        d = 0.88 + 0.16 * max(-1.0, min(1.0, drift[i] * 2.5))
+        raw[i] = (silky[i] * 0.88 + air[i] * 0.34) * d
+    # Delicate sparkling water-lap micro-ripples & tiny babble droplets
+    for _ in range(42):
+        add_bubble(raw, rng.uniform(0.05, dur), rng.uniform(0.03, 0.065), rng.uniform(620, 1250), rng.uniform(1150, 2200), rng.uniform(0.010, 0.026))
+    raw = one_pole_hp(raw, 480.0)
+    write_wav("river_ambience.wav", make_seamless_loop(raw, 0.45), peak=0.58)
 
-    # 2. rapids_roar.wav — frothy turbulent whitewater surge
-    dur = 3.5
+    # 2. rapids_roar.wav — bright, frothy, bubbly whitewater surge (no low-end chug)
+    dur = 3.6
     n_raw = int((dur + 0.4) * SR)
     pn = pink_noise(n_raw, rng)
     wn = [rng.uniform(-1.0, 1.0) for _ in range(n_raw)]
-    low = one_pole_lp(pn, 520.0)
-    mid = bandpass(pn, 450.0, 2600.0)
-    froth = bandpass(wn, 2000.0, 6500.0)
+    body = one_pole_hp(bandpass(pn, 420.0, 2600.0), 340.0)
+    froth = bandpass(wn, 1800.0, 6800.0)
+    drift = one_pole_lp(pink_noise(n_raw, rng), 1.2)
     raw = [0.0] * n_raw
     for i in range(n_raw):
-        t = i / SR
-        surge = 0.76 + 0.24 * math.sin(2.0 * math.pi * 1.1 * t) * math.cos(2.0 * math.pi * 0.45 * t)
-        raw[i] = (low[i] * 1.05 + mid[i] * 0.92 + froth[i] * 0.30) * surge
-    write_wav("rapids_roar.wav", make_seamless_loop(raw, 0.4), peak=0.80)
+        d = 0.86 + 0.18 * max(-1.0, min(1.0, drift[i] * 2.4))
+        raw[i] = (body[i] * 0.92 + froth[i] * 0.56) * d
+    for _ in range(28):
+        add_bubble(raw, rng.uniform(0.05, dur), rng.uniform(0.035, 0.07), rng.uniform(520, 1050), rng.uniform(1000, 1950), rng.uniform(0.016, 0.036))
+    write_wav("rapids_roar.wav", make_seamless_loop(raw, 0.4), peak=0.76)
 
-    # 3. waterfall_roar.wav — deep thunderous cascading waterfall roar
+    # 3. waterfall_roar.wav — clear, unmistakable foaming cascading waterfall (bright 1-7 kHz spray + smooth rushing body)
     dur = 4.0
     n_raw = int((dur + 0.45) * SR)
     pn = pink_noise(n_raw, rng)
     wn = [rng.uniform(-1.0, 1.0) for _ in range(n_raw)]
-    sub = one_pole_lp(one_pole_lp(pn, 140.0), 160.0)
-    body = bandpass(pn, 120.0, 950.0)
-    spray = bandpass(wn, 1400.0, 5200.0)
+    rush = one_pole_hp(bandpass(pn, 320.0, 1800.0), 260.0)
+    cascade = bandpass(wn, 1100.0, 5200.0)
+    mist_spray = bandpass(wn, 2800.0, 7400.0)
     raw = [0.0] * n_raw
     for i in range(n_raw):
-        t = i / SR
-        swell = 0.88 + 0.12 * math.sin(2.0 * math.pi * 0.5 * t)
-        raw[i] = (sub[i] * 1.9 + body[i] * 1.05 + spray[i] * 0.28) * swell
-    write_wav("waterfall_roar.wav", make_seamless_loop(raw, 0.45), peak=0.86)
-
-    # 4. whirlpool_swirl.wav — swirling vortex rush with periodic rotational whoosh
-    dur = 3.5
-    n_raw = int((dur + 0.4) * SR)
-    pn = pink_noise(n_raw, rng)
-    low = one_pole_lp(pn, 300.0)
-    swirl = bandpass(pn, 260.0, 1650.0)
-    hiss = bandpass(pn, 1400.0, 4200.0)
-    raw = [0.0] * n_raw
-    for i in range(n_raw):
-        t = i / SR
-        rot = 0.58 + 0.42 * math.sin(2.0 * math.pi * 1.45 * t)
-        rot2 = 0.65 + 0.35 * math.sin(2.0 * math.pi * 2.9 * t + 0.8)
-        raw[i] = low[i] * 1.15 + swirl[i] * 0.95 * rot + hiss[i] * 0.32 * rot2
-    write_wav("whirlpool_swirl.wav", make_seamless_loop(raw, 0.4), peak=0.78)
-
-    # 5. underwater_loop.wav — deep muffled watery rumble + rising bubble stream
-    dur = 3.5
-    n_raw = int((dur + 0.4) * SR)
-    pn = pink_noise(n_raw, rng)
-    muff = one_pole_lp(one_pole_lp(pn, 220.0), 260.0)
-    raw = [muff[i] * 1.5 for i in range(n_raw)]
+        raw[i] = rush[i] * 0.88 + cascade[i] * 0.82 + mist_spray[i] * 0.46
     for _ in range(36):
-        add_bubble(raw, rng.uniform(0.05, dur), rng.uniform(0.05, 0.13), rng.uniform(180, 420), rng.uniform(480, 920), rng.uniform(0.03, 0.08))
-    write_wav("underwater_loop.wav", make_seamless_loop(raw, 0.4), peak=0.78)
+        add_bubble(raw, rng.uniform(0.04, dur), rng.uniform(0.025, 0.055), rng.uniform(700, 1400), rng.uniform(1350, 2600), rng.uniform(0.014, 0.032))
+    write_wav("waterfall_roar.wav", make_seamless_loop(raw, 0.45), peak=0.90)
+
+    # 4. whirlpool_swirl.wav — bright, watery vortex rush (smooth, zero diesel throb)
+    dur = 3.5
+    n_raw = int((dur + 0.4) * SR)
+    pn = pink_noise(n_raw, rng)
+    wn = [rng.uniform(-1.0, 1.0) for _ in range(n_raw)]
+    swirl = one_pole_hp(bandpass(pn, 380.0, 2100.0), 320.0)
+    hiss = bandpass(wn, 1600.0, 5600.0)
+    raw = [0.0] * n_raw
+    for i in range(n_raw):
+        t = i / SR
+        rot = 0.78 + 0.22 * math.sin(2.0 * math.pi * 0.95 * t)
+        raw[i] = swirl[i] * 0.95 * rot + hiss[i] * 0.48 * (1.12 - 0.18 * rot)
+    for _ in range(24):
+        add_bubble(raw, rng.uniform(0.05, dur), rng.uniform(0.04, 0.08), rng.uniform(420, 860), rng.uniform(900, 1650), rng.uniform(0.020, 0.042))
+    write_wav("whirlpool_swirl.wav", make_seamless_loop(raw, 0.4), peak=0.76)
+
+    # 5. underwater_loop.wav — soft muffled watery stillness + rising bubble stream
+    dur = 3.5
+    n_raw = int((dur + 0.4) * SR)
+    pn = pink_noise(n_raw, rng)
+    muff = bandpass(pn, 110.0, 320.0)
+    raw = [muff[i] * 1.15 for i in range(n_raw)]
+    for _ in range(38):
+        add_bubble(raw, rng.uniform(0.05, dur), rng.uniform(0.05, 0.13), rng.uniform(220, 460), rng.uniform(520, 980), rng.uniform(0.035, 0.085))
+    write_wav("underwater_loop.wav", make_seamless_loop(raw, 0.4), peak=0.74)
 
 
 def gen_one_shots() -> None:
     rng = random.Random(3102)
 
-    # 6. paddle_stroke.wav — crisp water dip & sweep
-    n = int(0.32 * SR)
+    # 6. paddle_stroke.wav — gentle, crisp, light watery "splish / splash"
+    n = int(0.28 * SR)
     pn = pink_noise(n, rng)
-    mid = bandpass(pn, 260.0, 2200.0)
-    hi = bandpass(pn, 1800.0, 5200.0)
+    wn = [rng.uniform(-1.0, 1.0) for _ in range(n)]
+    mid = one_pole_hp(bandpass(pn, 520.0, 2600.0), 420.0)
+    sparkle = bandpass(wn, 1900.0, 6200.0)
     out = [0.0] * n
     for i in range(n):
+        t = i / SR
         u = i / float(n)
-        env = math.sin(min(u / 0.28, 1.0) * math.pi * 0.5) * math.exp(-u * 4.5)
-        dip = math.sin(2.0 * math.pi * (145.0 - 55.0 * u) * (i / SR)) * math.exp(-u * 12.0) * 0.28
-        out[i] = (mid[i] * 1.05 + hi[i] * 0.48) * env + dip
-    write_wav("paddle_stroke.wav", out, peak=0.78)
+        # Soft blade-entry splish followed by airy sweep
+        env = math.sin(min(u / 0.22, 1.0) * math.pi * 0.5) * math.exp(-u * 5.2)
+        out[i] = (mid[i] * 0.95 + sparkle[i] * 0.58) * env
+    # 4 delicate watery droplet chirps for unmistakable "splish" character
+    add_bubble(out, 0.015, 0.040, 540.0, 1180.0, 0.065)
+    add_bubble(out, 0.055, 0.038, 720.0, 1480.0, 0.052)
+    add_bubble(out, 0.095, 0.035, 860.0, 1650.0, 0.036)
+    add_bubble(out, 0.135, 0.030, 980.0, 1850.0, 0.025)
+    write_wav("paddle_stroke.wav", out, peak=0.72)
 
     # 7. jump_hop.wav — quick water-lift whoosh & light spray
     n = int(0.38 * SR)
@@ -211,31 +223,33 @@ def gen_one_shots() -> None:
         out[i] = sw[i] * env * 1.1 + math.sin(phase) * math.exp(-u * 7.5) * 0.22
     write_wav("jump_hop.wav", out, peak=0.80)
 
-    # 8-10. splash_small, splash_medium, splash_big
-    for fname, dur, thump_f, thump_amp, body_cut, n_drops in [
-        ("splash_small.wav", 0.55, 130.0, 0.32, 2600.0, 10),
-        ("splash_medium.wav", 0.85, 105.0, 0.52, 2200.0, 18),
-        ("splash_big.wav", 1.40, 78.0, 0.78, 1800.0, 28),
+    # 8-10. splash_small, splash_medium, splash_big — crisp wet water-slap + bright spray hiss + sparkling droplet plops
+    for fname, dur, slap_amp, body_cut, n_drops in [
+        ("splash_small.wav", 0.52, 0.34, 3400.0, 16),
+        ("splash_medium.wav", 0.82, 0.48, 3000.0, 26),
+        ("splash_big.wav", 1.35, 0.62, 2600.0, 42),
     ]:
         n = int(dur * SR)
         pn = pink_noise(n, rng)
         wn = [rng.uniform(-1.0, 1.0) for _ in range(n)]
-        body = bandpass(pn, 140.0, body_cut)
-        spray = bandpass(wn, 1600.0, 6200.0)
+        slap = bandpass(wn, 600.0, 4800.0)
+        body = one_pole_hp(bandpass(pn, 320.0, body_cut), 260.0)
+        spray = bandpass(wn, 1500.0, 7800.0)
         out = [0.0] * n
         phase = 0.0
         for i in range(n):
             t = i / SR
             u = i / float(n)
-            freq = thump_f * math.exp(-t * 9.0) + 32.0
+            freq = 210.0 * math.exp(-t * 14.0) + 65.0
             phase += 2.0 * math.pi * freq / SR
-            thump = math.sin(phase) * math.exp(-t * 14.0) * thump_amp
-            env_b = (1.0 - math.exp(-t * 55.0)) * math.exp(-u * 3.6)
-            env_s = (1.0 - math.exp(-t * 28.0)) * math.exp(-u * 2.8)
-            out[i] = thump + body[i] * env_b * 1.2 + spray[i] * env_s * 0.45
+            plunge = math.sin(phase) * math.exp(-t * 18.0) * slap_amp * 0.55
+            env_slap = math.exp(-t * 28.0)
+            env_b = (1.0 - math.exp(-t * 65.0)) * math.exp(-u * 3.5)
+            env_s = (1.0 - math.exp(-t * 40.0)) * math.exp(-u * 2.5)
+            out[i] = plunge + slap[i] * env_slap * slap_amp * 1.45 + body[i] * env_b * 1.15 + spray[i] * env_s * 0.88
         for _ in range(n_drops):
-            add_bubble(out, rng.uniform(0.06, dur * 0.75), rng.uniform(0.03, 0.07), rng.uniform(450, 950), rng.uniform(950, 1800), rng.uniform(0.02, 0.05))
-        write_wav(fname, out, peak=0.88)
+            add_bubble(out, rng.uniform(0.03, dur * 0.78), rng.uniform(0.025, 0.06), rng.uniform(520, 1150), rng.uniform(1150, 2350), rng.uniform(0.035, 0.075))
+        write_wav(fname, out, peak=0.92)
 
     # 11. dive_plunge.wav — deep resonant plunge + bubble burst
     n = int(0.75 * SR)
@@ -269,27 +283,26 @@ def gen_one_shots() -> None:
         add_bubble(out, rng.uniform(0.02, 0.35), 0.045, rng.uniform(500, 900), rng.uniform(1100, 1900), 0.04)
     write_wav("dive_surface.wav", out, peak=0.84)
 
-    # 13. capsize.wav — rolling hull dunk + heavy overturning splash + wet slosh
-    n = int(1.35 * SR)
+    # 13. capsize.wav — big wet overturning splash + sparkling slosh & bubbles
+    n = int(1.30 * SR)
     pn = pink_noise(n, rng)
     wn = [rng.uniform(-1.0, 1.0) for _ in range(n)]
-    low = one_pole_lp(pn, 340.0)
-    mid = bandpass(pn, 250.0, 2400.0)
-    hi = bandpass(wn, 1600.0, 5600.0)
+    slap = bandpass(wn, 500.0, 4400.0)
+    mid = one_pole_hp(bandpass(pn, 320.0, 2800.0), 260.0)
+    hi = bandpass(wn, 1600.0, 7400.0)
     out = [0.0] * n
     phase = 0.0
     for i in range(n):
         t = i / SR
         u = i / float(n)
-        # Double-wave slosh as hull flips and rider splashes in
-        f = 95.0 * math.exp(-t * 3.5) + 42.0
+        f = 150.0 * math.exp(-t * 6.0) + 58.0
         phase += 2.0 * math.pi * f / SR
-        hull_dunk = math.sin(phase) * math.exp(-t * 6.5) * 0.55
-        slosh = (1.0 - math.exp(-t * 25.0)) * math.exp(-u * 2.4) * (0.75 + 0.25 * math.sin(2.0 * math.pi * 2.8 * t))
-        out[i] = hull_dunk + (low[i] * 1.2 + mid[i] * 0.95 + hi[i] * 0.38) * slosh
-    for _ in range(22):
-        add_bubble(out, rng.uniform(0.15, 1.15), rng.uniform(0.05, 0.11), rng.uniform(240, 580), rng.uniform(620, 1300), rng.uniform(0.03, 0.07))
-    write_wav("capsize.wav", out, peak=0.88)
+        hull_dunk = math.sin(phase) * math.exp(-t * 9.0) * 0.38
+        slosh = (1.0 - math.exp(-t * 38.0)) * math.exp(-u * 2.5) * (0.78 + 0.22 * math.sin(2.0 * math.pi * 3.0 * t))
+        out[i] = hull_dunk + slap[i] * math.exp(-t * 16.0) * 0.85 + (mid[i] * 1.15 + hi[i] * 0.78) * slosh
+    for _ in range(34):
+        add_bubble(out, rng.uniform(0.06, 1.12), rng.uniform(0.035, 0.085), rng.uniform(360, 820), rng.uniform(860, 1950), rng.uniform(0.035, 0.08))
+    write_wav("capsize.wav", out, peak=0.92)
 
     # 14. climb_back.wav — wet scramble & hull thump when climbing back aboard
     n = int(0.70 * SR)
@@ -326,29 +339,71 @@ def gen_one_shots() -> None:
         out[i] = sub_blast + crack + boom_n[i] * math.exp(-t * 3.8) * 1.3 + water_plume
     write_wav("mine_explode.wav", out, peak=0.92)
 
-    # 16. boat_bump.wav — wooden/hollow hull thud + water slap
-    n = int(0.32 * SR)
-    pn = pink_noise(n, rng)
-    slap = bandpass(pn, 400.0, 2800.0)
+    # 16. boat_bump.wav — funny rubbery cartoon "BOING!" + crisp wet splash tail!
+    n = int(0.58 * SR)
+    wn = [rng.uniform(-1.0, 1.0) for _ in range(n)]
+    spray = bandpass(wn, 1400.0, 6800.0)
+    slap = bandpass(wn, 500.0, 3200.0)
     out = [0.0] * n
+    phase = 0.0
     for i in range(n):
         t = i / SR
-        thud = (math.sin(2.0 * math.pi * 135.0 * t) + 0.5 * math.sin(2.0 * math.pi * 245.0 * t)) * math.exp(-t * 22.0)
-        out[i] = thud * 0.70 + slap[i] * math.exp(-t * 16.0) * 0.65
-    write_wav("boat_bump.wav", out, peak=0.84)
+        # Classic springy upward pitch-bent cartoon BOING with bouncy vibrato
+        f_base = 155.0 + 235.0 * (1.0 - math.exp(-t * 9.5))
+        vib = 1.0 + 0.16 * math.sin(2.0 * math.pi * 19.5 * t) * math.exp(-t * 3.8)
+        phase += 2.0 * math.pi * (f_base * vib) / SR
+        env_b = (1.0 - math.exp(-t * 120.0)) * math.exp(-t * 5.0)
+        boing = (
+            math.sin(phase) * 0.85
+            + math.sin(2.0 * phase) * 0.42 * math.exp(-t * 3.0)
+            + math.sin(3.0 * phase) * 0.24 * math.exp(-t * 5.0)
+            + math.sin(4.0 * phase) * 0.12 * math.exp(-t * 7.0)
+        ) * env_b
+        wet = slap[i] * math.exp(-t * 22.0) * 0.45 + spray[i] * (1.0 - math.exp(-t * 45.0)) * math.exp(-t * 7.5) * 0.48
+        out[i] = math.tanh(boing * 1.15) * 0.86 + wet
+    for _ in range(10):
+        add_bubble(out, rng.uniform(0.05, 0.36), rng.uniform(0.025, 0.05), rng.uniform(550, 1100), rng.uniform(1200, 2200), rng.uniform(0.03, 0.06))
+    write_wav("boat_bump.wav", out, peak=0.94)
 
-    # 17. boat_ram.wav — heavy crunch & resonant hull impact (Heavy Ram / big collision)
-    n = int(0.55 * SR)
+    # 17. boat_ram.wav — big, deep, hilarious heavy cartoon "B-B-BOING!!" + big wet splash!
+    n = int(0.76 * SR)
+    wn = [rng.uniform(-1.0, 1.0) for _ in range(n)]
+    spray = bandpass(wn, 1200.0, 7200.0)
+    slap = bandpass(wn, 420.0, 3400.0)
+    out = [0.0] * n
+    phase = 0.0
+    for i in range(n):
+        t = i / SR
+        f_base = 108.0 + 185.0 * (1.0 - math.exp(-t * 7.8))
+        vib = 1.0 + 0.22 * math.sin(2.0 * math.pi * 14.5 * t) * math.exp(-t * 3.0)
+        phase += 2.0 * math.pi * (f_base * vib) / SR
+        env_b = (1.0 - math.exp(-t * 110.0)) * math.exp(-t * 3.8)
+        boing = (
+            math.sin(phase) * 0.90
+            + math.sin(2.0 * phase) * 0.48 * math.exp(-t * 2.5)
+            + math.sin(3.0 * phase) * 0.28 * math.exp(-t * 4.2)
+            + math.sin(4.0 * phase) * 0.16 * math.exp(-t * 6.0)
+        ) * env_b
+        wet = slap[i] * math.exp(-t * 16.0) * 0.62 + spray[i] * (1.0 - math.exp(-t * 35.0)) * math.exp(-t * 5.2) * 0.65
+        out[i] = math.tanh(boing * 1.25) * 0.88 + wet
+    for _ in range(16):
+        add_bubble(out, rng.uniform(0.06, 0.52), rng.uniform(0.03, 0.06), rng.uniform(480, 980), rng.uniform(1050, 2100), rng.uniform(0.04, 0.075))
+    write_wav("boat_ram.wav", out, peak=0.95)
+
+    # 17b. shallow_scrape.wav — gentle sandy/pebbly hull bottom drag + soft water lap
+    n = int(0.45 * SR)
     pn = pink_noise(n, rng)
     wn = [rng.uniform(-1.0, 1.0) for _ in range(n)]
-    crunch = bandpass(wn, 220.0, 3200.0)
-    slap = bandpass(pn, 140.0, 1600.0)
+    grit = bandpass(wn, 900.0, 4200.0)
+    sand = one_pole_hp(bandpass(pn, 450.0, 1800.0), 380.0)
     out = [0.0] * n
     for i in range(n):
-        t = i / SR
-        thud = math.tanh((math.sin(2.0 * math.pi * 92.0 * t) + 0.6 * math.sin(2.0 * math.pi * 188.0 * t)) * 1.6) * math.exp(-t * 12.0)
-        out[i] = thud * 0.75 + crunch[i] * math.exp(-t * 24.0) * 0.55 + slap[i] * math.exp(-t * 8.0) * 0.85
-    write_wav("boat_ram.wav", out, peak=0.90)
+        u = i / float(n)
+        env = math.sin(u * math.pi) ** 0.8
+        # Subtle pebbly grain modulation
+        grain = 0.72 + 0.28 * math.sin(2.0 * math.pi * 24.0 * (i / SR) + 1.5 * math.sin(2.0 * math.pi * 7.0 * (i / SR)))
+        out[i] = (sand[i] * 0.75 + grit[i] * 0.55 * grain) * env
+    write_wav("shallow_scrape.wav", out, peak=0.66)
 
     # 18. boost_whoosh.wav — energetic hydro-surge whoosh
     n = int(0.85 * SR)

@@ -52,7 +52,9 @@ func build(field: ThamesRiverFlowField) -> void:
 	_st_count_wall = 0
 	_build_water()
 	_build_banks_and_walls()
+	_build_shallow_beds()
 	_build_bridges()
+	_build_thames_scenery()
 	_build_section_arches()
 	_build_finish()
 	_build_jump_ramps()
@@ -127,7 +129,7 @@ func _build_water() -> void:
 			var smp: RiverSample = flow_field.sample_at(c + right * (lat * hw))
 			p.y = smp.water_height - 0.02
 			st.set_uv(Vector2(lat * (1.0 + ext), s))
-			st.set_color(Color(smp.flow_velocity.length() / base / SPEED_COLOR_SCALE, smp.turbulence, absf(lat), 1.0))
+			st.set_color(Color(smp.flow_velocity.length() / base / SPEED_COLOR_SCALE, smp.turbulence, smp.shallow_factor, 1.0))
 			st.set_normal(Vector3.UP)
 			st.add_vertex(p)
 	var stride: int = cols + 1
@@ -244,53 +246,537 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshIns
 	parent.add_child(mi)
 	return mi
 
+func _cyl(parent: Node3D, r_top: float, r_bot: float, h: float, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var cm: CylinderMesh = CylinderMesh.new()
+	cm.top_radius = r_top
+	cm.bottom_radius = r_bot
+	cm.height = h
+	cm.radial_segments = 10
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+func _beam(parent: Node3D, p0: Vector3, p1: Vector3, radius: float, mat: Material) -> MeshInstance3D:
+	var d: Vector3 = p1 - p0
+	var len_m: float = d.length()
+	if len_m < 0.02:
+		return null
+	var cm: CylinderMesh = CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = len_m
+	cm.radial_segments = 8
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = cm
+	mi.material_override = mat
+	var y_ax: Vector3 = d / len_m
+	var x_ax: Vector3 = Vector3.UP.cross(y_ax)
+	if x_ax.length() < 0.01:
+		x_ax = Vector3.RIGHT
+	x_ax = x_ax.normalized()
+	var z_ax: Vector3 = x_ax.cross(y_ax).normalized()
+	mi.transform = Transform3D(Basis(x_ax, y_ax, z_ax), (p0 + p1) * 0.5)
+	parent.add_child(mi)
+	return mi
+
+func _build_shallow_beds() -> void:
+	var zones: Array[Dictionary] = flow_field.get_shallow_zones()
+	if zones.is_empty():
+		return
+	var bed_st: SurfaceTool = SurfaceTool.new()
+	bed_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var v_base: int = 0
+	var pebble_xforms: Array[Transform3D] = []
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 32011
+
+	for z: Dictionary in zones:
+		var s0: float = float(z["s_start"])
+		var s1: float = float(z["s_end"])
+		var side: float = float(z["side"])
+		var lat_in: float = float(z["lat_inner"])
+		var steps_s: int = maxi(int(round((s1 - s0) / 4.0)), 6)
+		var cols: int = 6
+		for r: int in range(steps_s + 1):
+			var u: float = float(r) / float(steps_s)
+			var s: float = lerpf(s0, s1, u)
+			var f: Array = _frame(s)
+			var c: Vector3 = f[0]
+			var right: Vector3 = f[2]
+			var hw: float = f[3]
+			var end_dip: float = 1.0 - minf(clampf(u / 0.14, 0.0, 1.0), clampf((1.0 - u) / 0.14, 0.0, 1.0))
+			for j: int in range(cols + 1):
+				var v: float = float(j) / float(cols)
+				var lat: float = lerpf(lat_in - 0.05, 1.01, v) * side
+				var p: Vector3 = c + right * (lat * hw)
+				# Shallowest (~0.20 m below water) near bank, sloping smoothly down into deep channel (-0.75 m)
+				var depth_y: float = lerpf(-0.68, -0.20, smoothstep(0.0, 1.0, v)) - end_dip * 0.45
+				p.y = depth_y
+				bed_st.set_uv(Vector2(v * 3.0, (s - s0) * 0.15))
+				bed_st.add_vertex(p)
+		var stride: int = cols + 1
+		for r: int in range(steps_s):
+			for j: int in range(cols):
+				var a: int = v_base + r * stride + j
+				var b: int = a + 1
+				var cc: int = a + stride
+				var d: int = cc + 1
+				if side > 0.0:
+					bed_st.add_index(a); bed_st.add_index(cc); bed_st.add_index(b)
+					bed_st.add_index(b); bed_st.add_index(cc); bed_st.add_index(d)
+				else:
+					bed_st.add_index(a); bed_st.add_index(b); bed_st.add_index(cc)
+					bed_st.add_index(b); bed_st.add_index(d); bed_st.add_index(cc)
+		v_base += (steps_s + 1) * stride
+
+		# Scatter smooth river pebbles & gravel stones across the visible sandbar
+		for _p: int in range(42):
+			var ps: float = rng.randf_range(s0 + 5.0, s1 - 5.0)
+			var pv: float = rng.randf_range(0.22, 0.94)
+			var plat: float = lerpf(lat_in, 0.96, pv) * side
+			var pf: Array = _frame(ps)
+			var ppos: Vector3 = pf[0] + pf[2] * (plat * float(pf[3]))
+			ppos.y = lerpf(-0.52, -0.18, pv)
+			var sc: Vector3 = Vector3(rng.randf_range(0.28, 0.85), rng.randf_range(0.10, 0.22), rng.randf_range(0.25, 0.72))
+			var b_x: Basis = Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(sc)
+			pebble_xforms.append(Transform3D(b_x, ppos))
+
+	bed_st.generate_normals()
+	var sand_mat: StandardMaterial3D = _mat(Color(0.76, 0.67, 0.48), 0.95)
+	_add_mesh("ShallowSandbars", bed_st.commit(), sand_mat)
+
+	if not pebble_xforms.is_empty():
+		var mm: MultiMesh = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var sm: SphereMesh = SphereMesh.new()
+		sm.radius = 0.5
+		sm.height = 0.6
+		sm.radial_segments = 8
+		sm.rings = 4
+		mm.mesh = sm
+		mm.instance_count = pebble_xforms.size()
+		for i: int in range(pebble_xforms.size()):
+			mm.set_instance_transform(i, pebble_xforms[i])
+		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi.name = "ShallowPebbles"
+		mmi.multimesh = mm
+		mmi.material_override = _mat(Color(0.54, 0.49, 0.40), 0.92)
+		add_child(mmi)
+
 func _build_bridges() -> void:
-	var stone: StandardMaterial3D = _mat(Color(0.72, 0.68, 0.60), 0.9)
-	var stone_dark: StandardMaterial3D = _mat(Color(0.55, 0.52, 0.47), 0.9)
-	var idx: int = 0
-	for bs: float in flow_field.get_bridge_positions_s():
-		idx += 1
-		var bridge: Node3D = Node3D.new()
-		bridge.name = "Bridge%d" % idx
-		add_child(bridge)
-		_place(bridge, bs, 0.0, 0.0)
-		var hw: float = flow_field.half_width_at_s(bs)
-		var span: float = (hw + BANK_SLOPE_WIDTH + 4.0) * 2.0
-		var deck_y: float = 7.0
-		var depth: float = 9.0
-		# Deck.
-		_box(bridge, Vector3(span, 1.0, depth), Vector3(0.0, deck_y, 0.0), stone)
-		# Parapets.
-		for z: float in [-depth * 0.5 + 0.3, depth * 0.5 - 0.3]:
-			_box(bridge, Vector3(span, 1.1, 0.5), Vector3(0.0, deck_y + 1.05, z), stone_dark)
-		# Piers in the river and abutments on the banks.
-		var pier_x: Array[float] = [-hw - 1.5, -hw * 0.36, hw * 0.36, hw + 1.5]
-		for px: float in pier_x:
-			_box(bridge, Vector3(3.0, deck_y, depth + 1.0), Vector3(px, deck_y * 0.5 - 0.5, 0.0), stone_dark)
-			# Cutwater noses.
-			_box(bridge, Vector3(1.6, deck_y - 1.0, depth + 3.0), Vector3(px, (deck_y - 1.0) * 0.5 - 0.5, 0.0), stone_dark)
-		# Clean high stone girders & spandrel brackets under the deck (wide open river clearance, no hanging loops!)
-		for a: int in pier_x.size() - 1:
-			var x0: float = pier_x[a] + 1.5
-			var x1: float = pier_x[a + 1] - 1.5
-			var cx: float = (x0 + x1) * 0.5
-			var span_w: float = maxf(x1 - x0, 1.0)
-			_box(bridge, Vector3(span_w, 0.55, depth - 0.8), Vector3(cx, deck_y - 0.72, 0.0), stone)
-		# Lamp posts on the parapets.
-		var lamp: StandardMaterial3D = _mat(Color(0.12, 0.14, 0.16), 0.5)
-		for lx: float in [-hw * 0.7, 0.0, hw * 0.7]:
-			_box(bridge, Vector3(0.25, 3.2, 0.25), Vector3(lx, deck_y + 3.1, 0.0), lamp)
+	var positions: PackedFloat32Array = flow_field.get_bridge_positions_s()
+	if positions.size() >= 1:
+		_build_barnes_railway_bridge("Bridge1", positions[0])
+	if positions.size() >= 2:
+		_build_hammersmith_bridge("Bridge2", positions[1])
+
+## Bridge1 (Section 2, ~0.535): Barnes Railway Bridge — Victorian three-span cast-iron arch bridge
+## with warm London brick & Portland stone piers, strictly UPPER cast-iron arch ribs (ZERO lower loops!),
+## double-track railway deck with iron lattice girders, and cantilevered pedestrian footbridge.
+func _build_barnes_railway_bridge(node_name: String, bs: float) -> void:
+	var bridge: Node3D = Node3D.new()
+	bridge.name = node_name
+	add_child(bridge)
+	_place(bridge, bs, 0.0, 0.0)
+	var hw: float = flow_field.half_width_at_s(bs)
+	var total_span: float = (hw + BANK_SLOPE_WIDTH + 8.0) * 2.0
+	var deck_y: float = 8.2
+	var deck_depth: float = 10.5
+
+	var brick: StandardMaterial3D = _mat(Color(0.58, 0.30, 0.22), 0.90)
+	var stone: StandardMaterial3D = _mat(Color(0.76, 0.72, 0.64), 0.88)
+	var cast_iron: StandardMaterial3D = _mat(Color(0.16, 0.24, 0.20), 0.55)
+	cast_iron.metallic = 0.45
+	var iron_dark: StandardMaterial3D = _mat(Color(0.12, 0.16, 0.15), 0.50)
+	iron_dark.metallic = 0.55
+	var track_bed: StandardMaterial3D = _mat(Color(0.32, 0.30, 0.28), 0.92)
+	var rail_steel: StandardMaterial3D = _mat(Color(0.68, 0.72, 0.76), 0.30)
+	rail_steel.metallic = 0.82
+	var walkway_mat: StandardMaterial3D = _mat(Color(0.46, 0.47, 0.45), 0.85)
+
+	# Upper double-track railway deck (high clear overhead!)
+	_box(bridge, Vector3(total_span, 0.9, deck_depth), Vector3(0.0, deck_y, 0.0), track_bed)
+	# Twin steel railway tracks along the upper deck
+	for rz: float in [-2.6, -1.2, 1.2, 2.6]:
+		_box(bridge, Vector3(total_span, 0.16, 0.16), Vector3(0.0, deck_y + 0.52, rz), rail_steel)
+	# Side Victorian cast-iron lattice girders
+	for gz: float in [-deck_depth * 0.5 + 0.25, deck_depth * 0.5 - 0.25]:
+		_box(bridge, Vector3(total_span, 0.35, 0.45), Vector3(0.0, deck_y + 1.85, gz), cast_iron)
+		_box(bridge, Vector3(total_span, 0.35, 0.45), Vector3(0.0, deck_y + 0.35, gz), cast_iron)
+		var post_n: int = 16
+		for pi: int in range(post_n + 1):
+			var px: float = lerpf(-total_span * 0.48, total_span * 0.48, float(pi) / float(post_n))
+			_box(bridge, Vector3(0.24, 1.6, 0.32), Vector3(px, deck_y + 1.1, gz), iron_dark)
+	# Cantilevered side pedestrian footbridge walkway (downstream face)
+	var foot_z: float = -deck_depth * 0.5 - 1.45
+	_box(bridge, Vector3(total_span, 0.32, 2.4), Vector3(0.0, deck_y - 0.15, foot_z), walkway_mat)
+	_box(bridge, Vector3(total_span, 0.18, 0.16), Vector3(0.0, deck_y + 1.15, foot_z - 1.1), cast_iron)
+	for fi: int in range(15):
+		var fx: float = lerpf(-total_span * 0.46, total_span * 0.46, float(fi) / 14.0)
+		_box(bridge, Vector3(0.14, 1.25, 0.14), Vector3(fx, deck_y + 0.52, foot_z - 1.1), iron_dark)
+
+	# Brick & stone shore abutments on both banks
+	for side: float in [-1.0, 1.0]:
+		var ax: float = side * (hw + BANK_SLOPE_WIDTH + 2.5)
+		_box(bridge, Vector3(7.5, deck_y + 1.8, deck_depth + 4.0), Vector3(ax, (deck_y + 1.8) * 0.5 - 0.6, 0.0), brick)
+		_box(bridge, Vector3(8.2, 0.7, deck_depth + 4.6), Vector3(ax, deck_y + 0.2, 0.0), stone)
+
+	# Two sturdy brick & stone river piers with pointed stone cutwaters (3-span layout)
+	var pier_xs: Array[float] = [-hw * 0.44, hw * 0.44]
+	for px: float in pier_xs:
+		_box(bridge, Vector3(3.0, deck_y + 1.4, deck_depth + 2.6), Vector3(px, (deck_y + 1.4) * 0.5 - 1.0, 0.0), brick)
+		_box(bridge, Vector3(3.4, 2.4, deck_depth + 3.4), Vector3(px, 0.5, 0.0), stone)
+		_box(bridge, Vector3(3.5, 0.65, deck_depth + 3.2), Vector3(px, deck_y - 0.35, 0.0), stone)
+		# Pointed triangular cutwaters upstream & downstream
+		for cz: float in [-1.0, 1.0]:
+			var cw: MeshInstance3D = _box(bridge, Vector3(2.2, 2.5, 2.2), Vector3(px, 0.55, cz * (deck_depth * 0.5 + 1.6)), stone)
+			cw.rotation.y = PI * 0.25
+
+	# Three strictly UPPER cast-iron arch spans (springing from y=3.6 up to crown y=7.6 — completely clear above water!)
+	var span_edges: Array[float] = [-(hw + 1.0), pier_xs[0] - 1.4, pier_xs[0] + 1.4, pier_xs[1] - 1.4, pier_xs[1] + 1.4, hw + 1.0]
+	for sp_idx: int in range(3):
+		var x0: float = span_edges[sp_idx * 2]
+		var x1: float = span_edges[sp_idx * 2 + 1]
+		var segs: int = 10
+		for rib_z: float in [-deck_depth * 0.42, 0.0, deck_depth * 0.42]:
+			for k: int in range(segs):
+				var u0: float = float(k) / float(segs)
+				var u1: float = float(k + 1) / float(segs)
+				var ax0: float = lerpf(x0, x1, u0)
+				var ax1: float = lerpf(x0, x1, u1)
+				var ay0: float = 3.8 + 3.85 * sin(u0 * PI)
+				var ay1: float = 3.8 + 3.85 * sin(u1 * PI)
+				_beam(bridge, Vector3(ax0, ay0, rib_z), Vector3(ax1, ay1, rib_z), 0.34, cast_iron)
+				# Vertical spandrel struts from upper arch rib up to deck
+				if k > 0 and k < segs and (k % 2 == 0):
+					_beam(bridge, Vector3(ax0, ay0, rib_z), Vector3(ax0, deck_y - 0.35, rib_z), 0.14, iron_dark)
+
+## Bridge2 (Section 3, ~0.835): Hammersmith Bridge — Iconic Victorian British racing green & gold
+## suspension bridge with twin castellated towers, gleaming gold crests/finials, sweeping catenary
+## suspension chains, vertical iron suspender rods, and a high clear roadway deck.
+func _build_hammersmith_bridge(node_name: String, bs: float) -> void:
+	var bridge: Node3D = Node3D.new()
+	bridge.name = node_name
+	add_child(bridge)
+	_place(bridge, bs, 0.0, 0.0)
+	var hw: float = flow_field.half_width_at_s(bs)
+	var total_span: float = (hw + BANK_SLOPE_WIDTH + 14.0) * 2.0
+	var deck_y: float = 8.8
+	var deck_depth: float = 10.0
+	var tower_x: float = hw * 0.66
+	var tower_top_y: float = 20.5
+
+	var green: StandardMaterial3D = _mat(Color(0.118, 0.337, 0.220), 0.45)  # Classic #1e5638 British racing green
+	green.metallic = 0.28
+	var green_dark: StandardMaterial3D = _mat(Color(0.075, 0.22, 0.145), 0.45)
+	green_dark.metallic = 0.35
+	var cream: StandardMaterial3D = _mat(Color(0.89, 0.85, 0.75), 0.80)
+	var stone: StandardMaterial3D = _mat(Color(0.70, 0.67, 0.60), 0.88)
+	var gold: StandardMaterial3D = _mat(Color(0.95, 0.78, 0.22), 0.24)
+	gold.metallic = 0.85
+	var road: StandardMaterial3D = _mat(Color(0.26, 0.27, 0.29), 0.90)
+	var glow: StandardMaterial3D = _mat(Color(1.0, 0.93, 0.68), 0.2)
+	glow.emission_enabled = true
+	glow.emission = Color(1.0, 0.88, 0.52)
+
+	# High clear roadway deck + ornate green-and-gold parapets
+	_box(bridge, Vector3(total_span, 0.85, deck_depth), Vector3(0.0, deck_y, 0.0), road)
+	_box(bridge, Vector3(total_span, 0.55, deck_depth + 0.5), Vector3(0.0, deck_y - 0.55, 0.0), green)
+	for pz: float in [-deck_depth * 0.5 - 0.15, deck_depth * 0.5 + 0.15]:
+		_box(bridge, Vector3(total_span, 1.35, 0.32), Vector3(0.0, deck_y + 1.0, pz), green)
+		_box(bridge, Vector3(total_span, 0.22, 0.42), Vector3(0.0, deck_y + 1.72, pz), gold)
+
+	# Twin monumental green-and-gold castellated suspension towers on stone river piers
+	for side: float in [-1.0, 1.0]:
+		var tx: float = side * tower_x
+		# Stone river pier below deck
+		_box(bridge, Vector3(4.4, deck_y + 1.6, deck_depth + 4.2), Vector3(tx, (deck_y + 1.6) * 0.5 - 1.2, 0.0), stone)
+		for cz: float in [-1.0, 1.0]:
+			var cw: MeshInstance3D = _box(bridge, Vector3(3.0, 3.0, 3.0), Vector3(tx, 0.6, cz * (deck_depth * 0.5 + 2.2)), stone)
+			cw.rotation.y = PI * 0.25
+		# Twin tower legs straddling the roadway (so cars pass through the portal)
+		for lz: float in [-deck_depth * 0.5 - 0.9, deck_depth * 0.5 + 0.9]:
+			_box(bridge, Vector3(3.4, tower_top_y - deck_y, 2.2), Vector3(tx, (tower_top_y + deck_y) * 0.5, lz), green)
+			# Cream recessed architectural panels
+			_box(bridge, Vector3(3.55, tower_top_y - deck_y - 3.0, 1.3), Vector3(tx, (tower_top_y + deck_y) * 0.5, lz), cream)
+			# Gold cornice bands & crown cap
+			_box(bridge, Vector3(3.9, 0.42, 2.7), Vector3(tx, deck_y + 5.2, lz), gold)
+			_box(bridge, Vector3(4.1, 0.55, 2.9), Vector3(tx, tower_top_y + 0.2, lz), gold)
+			# Ornate green domed cupola & gleaming gold finial spire
+			_box(bridge, Vector3(2.5, 1.8, 1.9), Vector3(tx, tower_top_y + 1.3, lz), green_dark)
+			_cyl(bridge, 0.12, 0.45, 2.0, Vector3(tx, tower_top_y + 3.1, lz), gold)
+		# Ornate upper cross-arch entablature linking the twin tower legs + gilded royal crest
+		_box(bridge, Vector3(3.6, 3.2, deck_depth + 3.6), Vector3(tx, tower_top_y - 1.4, 0.0), green)
+		_box(bridge, Vector3(3.8, 0.48, deck_depth + 4.0), Vector3(tx, tower_top_y + 0.25, 0.0), gold)
+		_box(bridge, Vector3(3.95, 1.45, 2.1), Vector3(tx, tower_top_y - 1.3, 0.0), gold)
+		# Shore masonry anchorages
+		var anc_x: float = side * (hw + BANK_SLOPE_WIDTH + 9.0)
+		_box(bridge, Vector3(5.5, deck_y + 2.2, deck_depth + 3.6), Vector3(anc_x, (deck_y + 2.2) * 0.5 - 0.5, 0.0), stone)
+		_box(bridge, Vector3(5.9, 0.5, deck_depth + 4.0), Vector3(anc_x, deck_y + 1.8, 0.0), gold)
+
+	# Sweeping dark-green catenary suspension chains & vertical iron suspender rods!
+	var anchor_x: float = hw + BANK_SLOPE_WIDTH + 8.5
+	var saddle_y: float = tower_top_y + 0.4
+	var mid_sag_y: float = deck_y + 1.85
+	for cz: float in [-deck_depth * 0.5 - 0.55, deck_depth * 0.5 + 0.55]:
+		# Central main-span catenary (-tower_x .. +tower_x)
+		var main_segs: int = 16
+		for k: int in range(main_segs):
+			var u0: float = float(k) / float(main_segs)
+			var u1: float = float(k + 1) / float(main_segs)
+			var x0: float = lerpf(-tower_x, tower_x, u0)
+			var x1: float = lerpf(-tower_x, tower_x, u1)
+			var t0: float = (u0 - 0.5) * 2.0
+			var t1: float = (u1 - 0.5) * 2.0
+			var y0: float = mid_sag_y + (saddle_y - mid_sag_y) * (t0 * t0)
+			var y1: float = mid_sag_y + (saddle_y - mid_sag_y) * (t1 * t1)
+			_beam(bridge, Vector3(x0, y0, cz), Vector3(x1, y1, cz), 0.24, green_dark)
+			_beam(bridge, Vector3(x0, y0 + 0.55, cz), Vector3(x1, y1 + 0.55, cz), 0.16, green)
+			if k > 0 and k < main_segs:
+				_beam(bridge, Vector3(x0, y0, cz), Vector3(x0, deck_y + 0.6, cz), 0.085, green_dark)
+		# Left & right back-span catenary chains from tower saddles down to shore anchorages
+		for side: float in [-1.0, 1.0]:
+			var side_segs: int = 8
+			for k: int in range(side_segs):
+				var u0: float = float(k) / float(side_segs)
+				var u1: float = float(k + 1) / float(side_segs)
+				var x0: float = side * lerpf(tower_x, anchor_x, u0)
+				var x1: float = side * lerpf(tower_x, anchor_x, u1)
+				var y0: float = lerpf(saddle_y, deck_y + 1.5, pow(u0, 0.72))
+				var y1: float = lerpf(saddle_y, deck_y + 1.5, pow(u1, 0.72))
+				_beam(bridge, Vector3(x0, y0, cz), Vector3(x1, y1, cz), 0.22, green_dark)
+				if k > 0 and k < side_segs and (k % 2 == 0):
+					_beam(bridge, Vector3(x0, y0, cz), Vector3(x0, deck_y + 0.6, cz), 0.08, green_dark)
+
+	# Victorian globe lamps along the bridge parapets
+	for lx: float in [-hw * 0.35, 0.0, hw * 0.35]:
+		for lz: float in [-deck_depth * 0.5 - 0.15, deck_depth * 0.5 + 0.15]:
+			_cyl(bridge, 0.08, 0.12, 2.8, Vector3(lx, deck_y + 3.1, lz), green_dark)
 			var bulb: MeshInstance3D = MeshInstance3D.new()
 			var sm: SphereMesh = SphereMesh.new()
-			sm.radius = 0.4
-			sm.height = 0.8
+			sm.radius = 0.34
+			sm.height = 0.68
 			bulb.mesh = sm
-			var glow: StandardMaterial3D = _mat(Color(1.0, 0.92, 0.6), 0.3)
-			glow.emission_enabled = true
-			glow.emission = Color(1.0, 0.88, 0.5)
 			bulb.material_override = glow
-			bulb.position = Vector3(lx, deck_y + 4.9, 0.0)
+			bulb.position = Vector3(lx, deck_y + 4.7, lz)
 			bridge.add_child(bulb)
+
+## Authentic Chiswick -> Barnes -> Hammersmith -> Putney riverside scenery:
+##   - Leafy Thames Path towpath with weeping willows, London plane trees, and oaks (MultiMesh batched!)
+##   - Chiswick Mall & Barnes Terrace Georgian/Victorian brick & cream stucco townhouses + cozy pubs
+##   - Putney Embankment timber & brick Thames rowing club boathouses with slipways & moored skiffs!
+func _build_thames_scenery() -> void:
+	var length: float = flow_field.get_length()
+	var bridges: PackedFloat32Array = flow_field.get_bridge_positions_s()
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 32026
+
+	var scenery_root: Node3D = Node3D.new()
+	scenery_root.name = "ThamesRiversideScenery"
+	add_child(scenery_root)
+
+	# Shared materials for lean draw calls & WebGL2 performance
+	var brick_red: StandardMaterial3D = _mat(Color(0.64, 0.32, 0.24), 0.88)
+	var brick_buff: StandardMaterial3D = _mat(Color(0.76, 0.66, 0.48), 0.88)
+	var stucco_cream: StandardMaterial3D = _mat(Color(0.92, 0.89, 0.80), 0.82)
+	var slate_roof: StandardMaterial3D = _mat(Color(0.24, 0.27, 0.31), 0.85)
+	var timber_dark: StandardMaterial3D = _mat(Color(0.32, 0.22, 0.14), 0.86)
+	var boathouse_green: StandardMaterial3D = _mat(Color(0.14, 0.32, 0.22), 0.72)
+	var boathouse_navy: StandardMaterial3D = _mat(Color(0.14, 0.22, 0.36), 0.72)
+	var window_warm: StandardMaterial3D = _mat(Color(0.96, 0.88, 0.64), 0.25)
+	window_warm.emission_enabled = true
+	window_warm.emission = Color(0.95, 0.82, 0.48) * 0.32
+	var awning_red: StandardMaterial3D = _mat(Color(0.76, 0.18, 0.16), 0.75)
+	var slipway_conc: StandardMaterial3D = _mat(Color(0.66, 0.65, 0.60), 0.92)
+	var skiff_hull: StandardMaterial3D = _mat(Color(0.88, 0.82, 0.66), 0.45)
+
+	var wall_mats: Array[StandardMaterial3D] = [brick_red, brick_buff, stucco_cream]
+
+	# Collect tree transforms for fast MultiMesh batching (trunks, plane/oak crowns, willow drapes)
+	var trunk_xforms: Array[Transform3D] = []
+	var crown_xforms: Array[Transform3D] = []
+	var willow_xforms: Array[Transform3D] = []
+
+	var near_bridge := func(s_val: float) -> bool:
+		for bs: float in bridges:
+			if absf(s_val - bs) < 28.0:
+				return true
+		return false
+
+	# 1. Leafy Thames Path trees along BOTH banks (Chiswick Eyot, Barnes Towpath, Hammersmith & Putney)
+	var s_tree: float = 18.0
+	while s_tree < length - 25.0:
+		for side: float in [-1.0, 1.0]:
+			if near_bridge.call(s_tree):
+				continue
+			var f: Array = _frame(s_tree)
+			var c: Vector3 = f[0]
+			var right: Vector3 = f[2]
+			var hw: float = f[3]
+			# Weeping willow near the embankment wall (about 45% of slots, clear of water channel)
+			if rng.randf() < 0.48:
+				var w_off: float = hw + rng.randf_range(2.6, 5.2)
+				var wp: Vector3 = c + right * (side * w_off)
+				wp.y = BANK_TOP_HEIGHT + 0.15
+				var wh: float = rng.randf_range(4.2, 6.2)
+				trunk_xforms.append(Transform3D(Basis().scaled(Vector3(0.45, wh, 0.45)), wp + Vector3(0.0, wh * 0.5, 0.0)))
+				# Draping weeping-willow canopy leaning slightly toward the river
+				var lean: Vector3 = -right * (side * 1.1)
+				var wr: float = rng.randf_range(3.2, 4.6)
+				willow_xforms.append(Transform3D(Basis().scaled(Vector3(wr, wh * 0.85, wr)), wp + lean + Vector3(0.0, wh * 0.78, 0.0)))
+			# Taller London plane / oak tree along the towpath & behind terraces
+			if rng.randf() < 0.72:
+				var t_off: float = hw + rng.randf_range(5.8, 17.5)
+				var tp: Vector3 = c + right * (side * t_off)
+				tp.y = BANK_TOP_HEIGHT + 0.45
+				var th: float = rng.randf_range(5.5, 9.0)
+				trunk_xforms.append(Transform3D(Basis().scaled(Vector3(0.55, th, 0.55)), tp + Vector3(0.0, th * 0.5, 0.0)))
+				var cr: float = rng.randf_range(3.4, 5.4)
+				crown_xforms.append(Transform3D(Basis().scaled(Vector3(cr, cr * 0.92, cr)), tp + Vector3(0.0, th + cr * 0.35, 0.0)))
+		s_tree += rng.randf_range(16.0, 24.0)
+
+	# Commit batched trees as 3 MultiMeshInstance3D draw calls
+	if not trunk_xforms.is_empty():
+		var mm_tr: MultiMesh = MultiMesh.new()
+		mm_tr.transform_format = MultiMesh.TRANSFORM_3D
+		var cm_tr: CylinderMesh = CylinderMesh.new()
+		cm_tr.top_radius = 0.35; cm_tr.bottom_radius = 0.55; cm_tr.height = 1.0; cm_tr.radial_segments = 7
+		mm_tr.mesh = cm_tr
+		mm_tr.instance_count = trunk_xforms.size()
+		for i: int in range(trunk_xforms.size()):
+			mm_tr.set_instance_transform(i, trunk_xforms[i])
+		var mmi_tr: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi_tr.name = "ThamesTreeTrunks"
+		mmi_tr.multimesh = mm_tr
+		mmi_tr.material_override = _mat(Color(0.34, 0.24, 0.16), 0.95)
+		scenery_root.add_child(mmi_tr)
+
+	if not crown_xforms.is_empty():
+		var mm_cr: MultiMesh = MultiMesh.new()
+		mm_cr.transform_format = MultiMesh.TRANSFORM_3D
+		var sm_cr: SphereMesh = SphereMesh.new()
+		sm_cr.radius = 0.65; sm_cr.height = 1.15; sm_cr.radial_segments = 9; sm_cr.rings = 5
+		mm_cr.mesh = sm_cr
+		mm_cr.instance_count = crown_xforms.size()
+		for i: int in range(crown_xforms.size()):
+			mm_cr.set_instance_transform(i, crown_xforms[i])
+		var mmi_cr: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi_cr.name = "LondonPlaneTrees"
+		mmi_cr.multimesh = mm_cr
+		mmi_cr.material_override = _mat(Color(0.22, 0.46, 0.20), 0.88)
+		scenery_root.add_child(mmi_cr)
+
+	if not willow_xforms.is_empty():
+		var mm_wi: MultiMesh = MultiMesh.new()
+		mm_wi.transform_format = MultiMesh.TRANSFORM_3D
+		var cm_wi: CylinderMesh = CylinderMesh.new()
+		cm_wi.top_radius = 0.45; cm_wi.bottom_radius = 0.88; cm_wi.height = 1.15; cm_wi.radial_segments = 9
+		mm_wi.mesh = cm_wi
+		mm_wi.instance_count = willow_xforms.size()
+		for i: int in range(willow_xforms.size()):
+			mm_wi.set_instance_transform(i, willow_xforms[i])
+		var mmi_wi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi_wi.name = "WeepingWillows"
+		mmi_wi.multimesh = mm_wi
+		mmi_wi.material_override = _mat(Color(0.32, 0.56, 0.24), 0.85)
+		scenery_root.add_child(mmi_wi)
+
+	# 2. Chiswick Mall & Barnes Terrace Georgian/Victorian Riverside Townhouses + Cozy Riverside Pubs
+	# Placed in authentic clusters along Sections 1 & 2 (s = 50 .. 1040)
+	var terrace_clusters: Array = [
+		[65.0, 195.0, -1.0, "ChiswickMall"],
+		[280.0, 420.0, 1.0, "BarnesTerrace"],
+		[490.0, 620.0, -1.0, "BarnesHigh"],
+		[845.0, 995.0, -1.0, "HammersmithMall"],
+	]
+	for cl: Array in terrace_clusters:
+		var s_cur: float = float(cl[0])
+		var s_end: float = float(cl[1])
+		var side: float = float(cl[2])
+		var cl_name: String = String(cl[3])
+		var house_idx: int = 0
+		while s_cur < s_end:
+			if not near_bridge.call(s_cur):
+				var hw: float = flow_field.half_width_at_s(s_cur)
+				var is_pub: bool = (house_idx == 2)
+				var house: Node3D = Node3D.new()
+				house.name = "%s_%d" % [cl_name, house_idx]
+				scenery_root.add_child(house)
+				var lat_off: float = side * (hw + 12.2)
+				_place(house, s_cur, lat_off, BANK_TOP_HEIGHT + 0.55)
+				# Face the river (front facade toward river centreline)
+				var face_dir: float = -side
+				var w_along: float = 12.5 if is_pub else rng.randf_range(7.8, 10.2)
+				var depth_h: float = 8.4 if is_pub else rng.randf_range(6.8, 8.2)
+				var storeys: int = 2 if is_pub else (2 if (house_idx % 2 == 0) else 3)
+				var h_wall: float = float(storeys) * 3.1 + 0.8
+				var wmat: StandardMaterial3D = stucco_cream if is_pub else wall_mats[house_idx % wall_mats.size()]
+
+				# Main building block (grounded cleanly into embankment with 1.0 m foundation skirt)
+				_box(house, Vector3(depth_h, h_wall + 1.0, w_along), Vector3(0.0, (h_wall - 1.0) * 0.5, 0.0), wmat)
+				# Pitched slate roof + chimney pots
+				var roof: MeshInstance3D = _box(house, Vector3(depth_h * 0.78, 2.2, w_along + 0.4), Vector3(0.0, h_wall + 0.9, 0.0), slate_roof)
+				roof.scale = Vector3(1.0, 0.9, 1.0)
+				_box(house, Vector3(1.1, 2.2, 1.3), Vector3(0.0, h_wall + 2.4, w_along * 0.25), brick_red)
+				# Warm multi-pane river-facing windows
+				var front_x: float = face_dir * (depth_h * 0.5 + 0.08)
+				for fl: int in range(storeys):
+					var wy: float = 2.0 + float(fl) * 3.0
+					for wi: int in range(3):
+						var wz: float = lerpf(-w_along * 0.30, w_along * 0.30, float(wi) / 2.0)
+						_box(house, Vector3(0.18, 1.35, 1.15), Vector3(front_x, wy, wz), window_warm)
+				# Front brick garden wall along the towpath
+				_box(house, Vector3(0.45, 1.25, w_along + 0.5), Vector3(face_dir * (depth_h * 0.5 + 3.2), 0.55, 0.0), brick_red)
+				# Cozy Riverside Pub extras: timber terrace deck + red striped pub awning!
+				if is_pub:
+					_box(house, Vector3(3.6, 0.45, w_along + 1.2), Vector3(face_dir * (depth_h * 0.5 + 1.7), 0.15, 0.0), timber_dark)
+					var awn: MeshInstance3D = _box(house, Vector3(2.8, 0.24, w_along * 0.85), Vector3(face_dir * (depth_h * 0.5 + 1.3), 3.3, 0.0), awning_red)
+					awn.rotation.z = -face_dir * 0.28
+				s_cur += w_along + rng.randf_range(3.0, 6.0)
+				house_idx += 1
+			else:
+				s_cur += 22.0
+
+	# 3. Putney Embankment Thames Rowing Club Boathouses (Section 3 approaching the Finish!)
+	var bh_s: float = 1130.0
+	var bh_idx: int = 0
+	while bh_s < length - 55.0:
+		if not near_bridge.call(bh_s):
+			var side: float = 1.0 if (bh_idx % 2 == 0) else -1.0
+			var hw: float = flow_field.half_width_at_s(bh_s)
+			var bh: Node3D = Node3D.new()
+			bh.name = "PutneyBoathouse_%d" % bh_idx
+			scenery_root.add_child(bh)
+			_place(bh, bh_s, side * (hw + 10.8), BANK_TOP_HEIGHT + 0.35)
+			var face_dir: float = -side
+			var club_mat: StandardMaterial3D = boathouse_green if (bh_idx % 2 == 0) else boathouse_navy
+			var bh_len: float = 14.5
+			var bh_dep: float = 9.5
+			# Lower brick boat-bay hall + upper timber clubhouse storey
+			_box(bh, Vector3(bh_dep, 4.2, bh_len), Vector3(0.0, 1.6, 0.0), brick_red)
+			_box(bh, Vector3(bh_dep + 0.4, 3.6, bh_len + 0.4), Vector3(0.0, 5.4, 0.0), stucco_cream)
+			# Gabled pitched slate roof
+			_box(bh, Vector3(bh_dep * 0.85, 2.4, bh_len + 1.0), Vector3(0.0, 8.2, 0.0), slate_roof)
+			# Wide dark-green/navy boat-bay doors facing the river
+			var fx: float = face_dir * (bh_dep * 0.5 + 0.12)
+			for di: int in [-3.4, 0.0, 3.4]:
+				_box(bh, Vector3(0.22, 2.8, 2.6), Vector3(fx, 1.5, di), club_mat)
+			# Timber upper balcony & clubhouse windows overlooking the river
+			_box(bh, Vector3(2.4, 0.30, bh_len + 0.4), Vector3(face_dir * (bh_dep * 0.5 + 1.2), 3.7, 0.0), timber_dark)
+			_box(bh, Vector3(0.18, 0.95, bh_len + 0.4), Vector3(face_dir * (bh_dep * 0.5 + 2.3), 4.25, 0.0), club_mat)
+			for wi: int in [-4.0, -1.3, 1.3, 4.0]:
+				_box(bh, Vector3(0.20, 1.5, 1.6), Vector3(fx, 5.4, wi), window_warm)
+			# Sloped concrete slipway running down from the boat-bays to the water's edge
+			var slip: MeshInstance3D = _box(bh, Vector3(9.5, 0.35, 7.5), Vector3(face_dir * (bh_dep * 0.5 + 4.8), -1.1, 0.0), slipway_conc)
+			slip.rotation.z = -face_dir * 0.24
+			# Moored rowing skiff / pontoon right at the bank edge (clear of main racing lane!)
+			_box(bh, Vector3(0.85, 0.28, 7.8), Vector3(face_dir * (bh_dep * 0.5 + 6.4), -BANK_TOP_HEIGHT - 0.18, 0.0), skiff_hull)
+			bh_idx += 1
+		bh_s += 42.0
 
 func _arch_gate(gate_name: String, s: float, color: Color, label_color: Color) -> Node3D:
 	var gate: Node3D = Node3D.new()

@@ -99,6 +99,9 @@ var _prev_sfx_state: VesselState = null
 var _paddle_sfx_cd: float = 0.0
 var _boost_sfx_cd: float = 0.0
 var _whirlpool_sling_cd: float = 0.0
+var _shallow_sfx_cd: float = 0.0
+var _shallow_toast_cd: float = 0.0
+var _bridge_announced: Dictionary = {}
 var _start_cue_played: bool = false
 
 func _ready() -> void:
@@ -339,7 +342,7 @@ func _on_bump_occurred(_tick: int, evs: Array[BumpEvent]) -> void:
 			_upset_popup_text = "UPSET BUMP!"
 		if sfx_manager != null and not played_bump and (ev.peer_id == local_id or ev.other_peer_id == local_id):
 			var heavy: bool = ev.is_upset or ev.impulse.length() > 4.5
-			sfx_manager.play("boat_ram" if heavy else "boat_bump", 0.92 if heavy else 0.78)
+			sfx_manager.play("boat_ram" if heavy else "boat_bump", 1.22 if heavy else 1.06)
 			played_bump = true
 
 func _on_net_peer_joined(peer_id: int) -> void:
@@ -1077,7 +1080,7 @@ func _step_local_tick() -> void:
 						_upset_popup_text = "UPSET BUMP!"
 					if sfx_manager != null and not local_bump_played and (ev.peer_id == 1 or ev.other_peer_id == 1):
 						var heavy: bool = ev.is_upset or ev.impulse.length() > 4.5
-						sfx_manager.play("boat_ram" if heavy else "boat_bump", 0.92 if heavy else 0.78)
+						sfx_manager.play("boat_ram" if heavy else "boat_bump", 1.22 if heavy else 1.06)
 						local_bump_played = true
 
 	sim_tick += 1
@@ -1166,16 +1169,14 @@ func _sync_hook_ropes(active: Dictionary) -> void:
 				rope = MeshInstance3D.new()
 				rope.name = "HookRope_%d" % pid
 				var cyl: CylinderMesh = CylinderMesh.new()
-				cyl.top_radius = 0.11
-				cyl.bottom_radius = 0.11
+				cyl.top_radius = 0.032
+				cyl.bottom_radius = 0.032
 				cyl.height = 1.0
 				rope.mesh = cyl
 				var mat: StandardMaterial3D = StandardMaterial3D.new()
-				mat.albedo_color = Color(0.86, 0.72, 0.34)
-				mat.metallic = 0.45
-				mat.roughness = 0.42
-				mat.emission_enabled = true
-				mat.emission = Color(0.95, 0.78, 0.28) * 0.65
+				mat.albedo_color = Color(0.32, 0.36, 0.40)
+				mat.metallic = 0.72
+				mat.roughness = 0.34
 				rope.material_override = mat
 				add_child(rope)
 				_hook_ropes[pid] = rope
@@ -1217,38 +1218,51 @@ func _sync_hook_ropes(active: Dictionary) -> void:
 var _hook_heads: Dictionary = {}   # hooker_peer_id -> Node3D grappling hook mesh
 
 func _make_grappling_hook() -> Node3D:
+	# v0.3.2: Realistic brushed steel / dark silver-iron metallic grappling hook (ZERO bright yellow!)
 	var root_h: Node3D = Node3D.new()
-	var metal: StandardMaterial3D = StandardMaterial3D.new()
-	metal.albedo_color = Color(0.55, 0.58, 0.64)
-	metal.metallic = 0.6
-	metal.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	metal.roughness = 0.25
-	var gold: StandardMaterial3D = StandardMaterial3D.new()
-	gold.albedo_color = Color(1.0, 0.82, 0.25)
-	gold.metallic = 0.8
-	gold.roughness = 0.3
-	# Shank
+	var steel: StandardMaterial3D = StandardMaterial3D.new()
+	steel.albedo_color = Color(0.56, 0.60, 0.65)
+	steel.metallic = 0.85
+	steel.roughness = 0.25
+	var steel_bright: StandardMaterial3D = StandardMaterial3D.new()
+	steel_bright.albedo_color = Color(0.74, 0.78, 0.83)
+	steel_bright.metallic = 0.90
+	steel_bright.roughness = 0.20
+	var iron_collar: StandardMaterial3D = StandardMaterial3D.new()
+	iron_collar.albedo_color = Color(0.34, 0.38, 0.42)
+	iron_collar.metallic = 0.82
+	iron_collar.roughness = 0.32
+	# Slim forged steel shank
 	var shank: MeshInstance3D = MeshInstance3D.new()
 	var sc: CylinderMesh = CylinderMesh.new()
-	sc.top_radius = 0.07
-	sc.bottom_radius = 0.09
-	sc.height = 0.9
+	sc.top_radius = 0.045
+	sc.bottom_radius = 0.062
+	sc.height = 0.78
 	shank.mesh = sc
-	shank.material_override = metal
+	shank.material_override = steel
 	shank.rotation = Vector3(PI / 2.0, 0.0, 0.0)
-	shank.position = Vector3(0.0, 0.0, 0.35)
+	shank.position = Vector3(0.0, 0.0, 0.30)
 	root_h.add_child(shank)
-	# Rope eye ring
+	# Forged iron crown collar
+	var collar: MeshInstance3D = MeshInstance3D.new()
+	var cc: CylinderMesh = CylinderMesh.new()
+	cc.top_radius = 0.085; cc.bottom_radius = 0.085; cc.height = 0.14
+	collar.mesh = cc
+	collar.material_override = iron_collar
+	collar.rotation = Vector3(PI / 2.0, 0.0, 0.0)
+	collar.position = Vector3(0.0, 0.0, -0.05)
+	root_h.add_child(collar)
+	# Steel cable eye-ring
 	var eye: MeshInstance3D = MeshInstance3D.new()
 	var et: TorusMesh = TorusMesh.new()
-	et.inner_radius = 0.08
-	et.outer_radius = 0.16
+	et.inner_radius = 0.055
+	et.outer_radius = 0.105
 	eye.mesh = et
-	eye.material_override = gold
-	eye.position = Vector3(0.0, 0.0, 0.85)
+	eye.material_override = steel_bright
+	eye.position = Vector3(0.0, 0.0, 0.72)
 	eye.rotation = Vector3(PI / 2.0, 0.0, 0.0)
 	root_h.add_child(eye)
-	# Three curved prongs fanning out from the crown (built from short segments along an arc)
+	# Three sleek, sharp curved steel hook prongs fanning out from the crown
 	for k: int in 3:
 		var ang_k: float = float(k) * TAU / 3.0 + PI / 2.0
 		var radial: Vector3 = Vector3(cos(ang_k), sin(ang_k), 0.0)
@@ -1256,17 +1270,17 @@ func _make_grappling_hook() -> Node3D:
 		for i: int in range(segs):
 			var a: float = float(i) / float(segs) * PI * 0.95
 			var a_n: float = float(i + 1) / float(segs) * PI * 0.95
-			var rad: float = 0.42
-			var p0: Vector3 = radial * rad * sin(a) + Vector3(0.0, 0.0, -0.1 + rad * (1.0 - cos(a)) * 0.9)
-			var p1: Vector3 = radial * rad * sin(a_n) + Vector3(0.0, 0.0, -0.1 + rad * (1.0 - cos(a_n)) * 0.9)
+			var rad: float = 0.34
+			var p0: Vector3 = radial * rad * sin(a) + Vector3(0.0, 0.0, -0.08 + rad * (1.0 - cos(a)) * 0.88)
+			var p1: Vector3 = radial * rad * sin(a_n) + Vector3(0.0, 0.0, -0.08 + rad * (1.0 - cos(a_n)) * 0.88)
 			var seg: MeshInstance3D = MeshInstance3D.new()
 			var cm: CylinderMesh = CylinderMesh.new()
 			var tip: float = float(i) / float(segs)
-			cm.top_radius = lerpf(0.07, 0.015, tip)
-			cm.bottom_radius = lerpf(0.075, 0.02, tip)
+			cm.top_radius = lerpf(0.048, 0.010, tip)
+			cm.bottom_radius = lerpf(0.052, 0.016, tip)
 			cm.height = maxf(p0.distance_to(p1), 0.02)
 			seg.mesh = cm
-			seg.material_override = metal if i < segs - 2 else gold
+			seg.material_override = steel if i < segs - 2 else steel_bright
 			root_h.add_child(seg)
 			var d: Vector3 = (p1 - p0).normalized()
 			var y_ax: Vector3 = d
@@ -1276,7 +1290,7 @@ func _make_grappling_hook() -> Node3D:
 			x_ax = x_ax.normalized()
 			var z_ax: Vector3 = x_ax.cross(y_ax).normalized()
 			seg.transform = Transform3D(Basis(x_ax, y_ax, z_ax), (p0 + p1) * 0.5)
-	root_h.scale = Vector3.ONE * 1.8
+	root_h.scale = Vector3.ONE * 1.15
 	return root_h
 
 ## Pure camera pose for a view mode: returns [position, look_target, up_vector].
@@ -1325,6 +1339,18 @@ func _update_view_camera(cam: Camera3D, st: VesselState, t: float, mode: int, pi
 		cam.cull_mask = base_mask & ~VesselVisual.head_layer_mask_for_peer(pid)
 	else:
 		cam.cull_mask = base_mask
+
+func _show_view_toast(player: int, msg: String, duration: float = 2.1) -> void:
+	if player == 2:
+		if _view_toast_p2 != null:
+			_view_toast_p2.text = msg
+			_view_toast_p2.visible = true
+		_view_toast_p2_timer = duration
+	else:
+		if _view_toast_p1 != null:
+			_view_toast_p1.text = msg
+			_view_toast_p1.visible = true
+		_view_toast_p1_timer = duration
 
 func cycle_camera(player: int) -> int:
 	if player == 2:
@@ -1738,6 +1764,28 @@ func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
 
 	_paddle_sfx_cd = maxf(_paddle_sfx_cd - dt, 0.0)
 	_boost_sfx_cd = maxf(_boost_sfx_cd - dt, 0.0)
+	_shallow_sfx_cd = maxf(_shallow_sfx_cd - dt, 0.0)
+	_shallow_toast_cd = maxf(_shallow_toast_cd - dt, 0.0)
+
+	# Shallow shoal bottom-drag cue & gentle gravel hull-scrape SFX
+	if river != null and not cur.capsized and not cur.finished and cur.air_height < 0.15 and not cur.submerged:
+		var rs_sh: RiverSample = river.sample_at(cur.position)
+		if rs_sh.in_river and rs_sh.shallow_factor > 0.18:
+			if _shallow_sfx_cd <= 0.0 and cur.speed > 1.2:
+				sfx_manager.play("shallow_scrape", 0.56, true)
+				_shallow_sfx_cd = 0.52
+			if _shallow_toast_cd <= 0.0:
+				_show_view_toast(1, "SHALLOWS! Hull dragging")
+				_shallow_toast_cd = 3.0
+
+	# Thames Bridge landmark HUD cue (Barnes Railway Bridge & Hammersmith Bridge)
+	if river != null and river.has_method(&"get_bridge_positions_s") and not cur.finished:
+		var b_pos: PackedFloat32Array = river.call(&"get_bridge_positions_s")
+		var b_labels: Array[String] = ["BARNES RAILWAY BRIDGE", "HAMMERSMITH BRIDGE"]
+		for bi: int in range(mini(b_pos.size(), b_labels.size())):
+			if not _bridge_announced.has(bi) and absf(cur.progress_s - b_pos[bi]) < 34.0:
+				_bridge_announced[bi] = true
+				_show_view_toast(1, b_labels[bi])
 	_whirlpool_sling_cd = maxf(_whirlpool_sling_cd - dt, 0.0)
 
 	# Whirlpool outer-rim slingshot HUD callout + whoosh SFX
@@ -1752,7 +1800,7 @@ func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
 	# Continuous paddling stroke cadence synced to boat paddling state
 	if cur.is_paddling and not cur.capsized and not cur.submerged and cur.air_height <= 0.12:
 		if _paddle_sfx_cd <= 0.0:
-			sfx_manager.play("paddle_stroke", 0.42, true)
+			sfx_manager.play_paddle_stroke(0.56)
 			var fast_pad: bool = cur.landing_boost_timer > 0.0 or cur.active_boost_type == VesselState.ITEM_BOOST_SPEED
 			_paddle_sfx_cd = 0.30 if fast_pad else 0.44
 

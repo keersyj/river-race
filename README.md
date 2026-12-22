@@ -10,6 +10,23 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 
 **Engine:** **Godot 4.7.2, locked for Sprint 0** (decided by Greg, 22 Dec 2026).
 
+## What's New in v0.3.2
+- **The Thames — Chiswick to Putney Boat Race Scenery & Iconic Bridges:**
+  - **Barnes Railway Bridge** (`Bridge1`): Victorian three-span cast-iron arch bridge on warm London brick & Portland stone piers with pointed cutwaters, strictly upper cast-iron arch ribs (clean open water underneath), double-track railway deck with iron lattice girders, and cantilevered pedestrian footbridge.
+  - **Hammersmith Bridge** (`Bridge2`): Iconic Victorian British racing green (`#1e5638`) & cream castellated suspension towers with gleaming gold cornices, finials & crests, sweeping catenary suspension chains, vertical iron suspender rods, Victorian globe lamps, and high clear roadway deck.
+  - **Chiswick → Barnes → Hammersmith → Putney Riverbanks:** Georgian & Victorian red/buff brick and cream stucco riverside townhouses with pitched slate roofs, chimneys, warm windows & garden walls; cozy riverside pubs with timber terrace decks & red awnings; Putney Embankment timber & brick Thames rowing club boathouses with slipways & moored rowing skiffs; and MultiMesh-batched weeping willows & London plane trees lining the leafy Thames Path.
+  - **Minimap & HUD Landmark Cues:** `BARNES` and `HAMMERSMITH` markers on the Thames minimap + approach banner toasts.
+- **Transparent Shallow River-Side Shoals / Sandbars (The Thames & Zambezi Gorge):**
+  - Inner-bend sandy/pebbly gravel shoals with crystal-clear transparent water (`river_water.gdshader` alpha drop) revealing the warm sandy riverbed and river pebbles underneath.
+  - Slow current + hull bottom-drag slows vessels crossing the shallows, with a `SHALLOWS! Hull dragging` HUD cue and subtle sandy gravel-scrape SFX.
+- **Audio Overhaul (28 Procedural WAVs):**
+  - Eliminated low-end "diesel engine" growl from `river_ambience.wav`, `rapids_roar.wav`, and `whirlpool_swirl.wav` — now a soft, airy, gentle flowing stream mixed ~8 dB quieter.
+  - Clear, bright foaming cascading `waterfall_roar.wav`, crisp wet water-slap & whitewater spray splash/capsize SFX, and alternating left/right **"splish, splash"** gentle paddle strokes.
+  - Funny, punchy rubbery cartoon **"BOING!"** + wet splash tail on boat-to-boat collisions (`boat_bump.wav` & `boat_ram.wav`).
+- **Brushed-Steel Metallic Hook & Mobile Polish:**
+  - Replaced the oversized yellow hook/rope with a sleek forged brushed-steel grappling hook and slim dark steel cable.
+  - Visible `v0.3.2` badge on the Main Menu and cache-busting network-first PWA service worker for Android Chrome.
+
 ## What's New in v0.3.1
 - **Graphics & Visuals Overhaul (OpenGL3 + WebGL2):**
   - **Parabolic Curved Animated Waterfalls** on Zambezi Gorge with custom GLSL rushing water streaks, rocky basalt chute framing, churning plunge-pool boil, and rising billowing mist plumes.

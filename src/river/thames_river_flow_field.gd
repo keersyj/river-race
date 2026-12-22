@@ -412,6 +412,10 @@ func _sample(pos: Vector3, tick: int) -> RiverSample:
 		var bank_amt: float = clampf((absf(lat) - 0.45) / 0.55, 0.0, 1.0)
 		eddy = EDDY_MAX_UPSTREAM * inner_amt * bank_amt
 		flow -= tangent * eddy * BASE_FLOW
+	var sh: float = shallow_factor_at_slat(s, lat) if (r.in_river and outer_coord <= 0.08) else 0.0
+	r.shallow_factor = sh
+	if sh > 0.001:
+		flow *= lerpf(1.0, 0.28, sh)
 	r.flow_velocity = flow
 
 	# --- Turbulence ---
@@ -538,6 +542,49 @@ func make_course_config() -> CourseConfig:
 # ---------------------------------------------------------------------------------------------
 
 ## Mid-river fast-current chutes on straightaways: [center_s, half_len_s, center_lat, half_w_lat, bonus]
+
+## v0.3.2: 4 shallow sandy/gravel side shoals hugging inner bends along Chiswick -> Putney.
+## [s_start, s_end, side (+1 right bank / -1 left bank), lat_inner (0..1), name]
+const SHALLOW_ZONES: Array = [
+	[225.0, 325.0, 1.0, 0.36, "Chiswick Eyot Shoal"],
+	[545.0, 645.0, -1.0, 0.38, "Barnes Bend Sandbar"],
+	[925.0, 1030.0, 1.0, 0.36, "Hammersmith Flats"],
+	[1250.0, 1350.0, -1.0, 0.40, "Putney Gravel Bank"],
+]
+
+func get_shallow_zones() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for sp: Array in SHALLOW_ZONES:
+		out.append({
+			"s_start": float(sp[0]),
+			"s_end": float(sp[1]),
+			"side": float(sp[2]),
+			"lat_inner": float(sp[3]),
+			"name": String(sp[4]),
+		})
+	return out
+
+func shallow_factor_at_slat(s: float, signed_lat: float) -> float:
+	var best: float = 0.0
+	for sp: Array in SHALLOW_ZONES:
+		var s0: float = float(sp[0])
+		var s1: float = float(sp[1])
+		if s < s0 or s > s1:
+			continue
+		var side: float = float(sp[2])
+		var lat_in: float = float(sp[3])
+		var side_lat: float = signed_lat * side
+		if side_lat <= lat_in:
+			continue
+		var along_fade: float = minf(clampf((s - s0) / 14.0, 0.0, 1.0), clampf((s1 - s) / 14.0, 0.0, 1.0))
+		var lat_fade: float = clampf((side_lat - lat_in) / maxf(0.88 - lat_in, 0.12), 0.0, 1.0)
+		best = maxf(best, along_fade * smoothstep(0.0, 1.0, lat_fade))
+	return best
+
+func shallow_factor_at(pos: Vector3) -> float:
+	var rs: RiverSample = sample_at(pos)
+	return rs.shallow_factor if rs.in_river else 0.0
+
 const FAST_CHUTES: Array = [
 	[90.0, 48.0, 0.0, 0.34, 0.48],
 	[685.0, 52.0, -0.15, 0.34, 0.52],

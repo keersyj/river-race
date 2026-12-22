@@ -40,6 +40,7 @@ func build(field: ZambeziRiverFlowField) -> void:
 	_mist_nodes.clear()
 
 	_build_water()
+	_build_shallow_beds()
 	_build_canyon_cliffs()
 	_build_greenery()
 	_build_waterfalls()
@@ -185,7 +186,7 @@ func _build_water() -> void:
 				if d2 < wrad * 0.96:
 					var frac: float = clampf(1.0 - d2 / (wrad * 0.96), 0.0, 1.0)
 					wy -= (WHIRLPOOL_DEPTH_M + 0.25) * pow(frac, 1.55)
-			st.set_color(Color(clampf(speed_ratio / 2.5, 0.0, 1.0), turb_vis, 0.0, 1.0))
+			st.set_color(Color(clampf(speed_ratio / 2.5, 0.0, 1.0), turb_vis, sample.shallow_factor, 1.0))
 			st.set_uv(Vector2(lat, s))
 			st.set_normal(Vector3.UP)
 			st.add_vertex(Vector3(pos.x, wy, pos.z))
@@ -895,3 +896,79 @@ func update_props(time_sec: float, buoy_cooldowns: Dictionary = {}, mine_cooldow
 		if not mhidden:
 			mholder.position.y = float(minfo["base_y"]) + sin(time_sec * 2.4 + float(midx) * 1.3) * 0.14
 			mholder.rotation.y = time_sec * 0.75 + float(midx)
+
+func _build_shallow_beds() -> void:
+	var zones: Array[Dictionary] = flow_field.get_shallow_zones()
+	if zones.is_empty():
+		return
+	var bed_st: SurfaceTool = SurfaceTool.new()
+	bed_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var v_base: int = 0
+	var pebble_xforms: Array[Transform3D] = []
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 32099
+
+	for z: Dictionary in zones:
+		var s0: float = float(z["s_start"])
+		var s1: float = float(z["s_end"])
+		var side: float = float(z["side"])
+		var lat_in: float = float(z["lat_inner"])
+		var steps_s: int = maxi(int(round((s1 - s0) / 4.0)), 6)
+		var cols: int = 5
+		for r: int in range(steps_s + 1):
+			var u: float = float(r) / float(steps_s)
+			var s: float = lerpf(s0, s1, u)
+			var f: Array = _frame(s)
+			var c: Vector3 = f[0]
+			var right: Vector3 = f[2]
+			var hw: float = f[3]
+			var end_dip: float = 1.0 - minf(clampf(u / 0.14, 0.0, 1.0), clampf((1.0 - u) / 0.14, 0.0, 1.0))
+			for j: int in range(cols + 1):
+				var v: float = float(j) / float(cols)
+				var lat: float = lerpf(lat_in - 0.05, 1.01, v) * side
+				var p: Vector3 = c + right * (lat * hw)
+				p.y = c.y + lerpf(-0.72, -0.22, smoothstep(0.0, 1.0, v)) - end_dip * 0.45
+				bed_st.set_uv(Vector2(v * 3.0, (s - s0) * 0.15))
+				bed_st.add_vertex(p)
+		var stride: int = cols + 1
+		for r: int in range(steps_s):
+			for j: int in range(cols):
+				var a: int = v_base + r * stride + j
+				var b: int = a + 1
+				var cc: int = a + stride
+				var d: int = cc + 1
+				if side > 0.0:
+					bed_st.add_index(a); bed_st.add_index(cc); bed_st.add_index(b)
+					bed_st.add_index(b); bed_st.add_index(cc); bed_st.add_index(d)
+				else:
+					bed_st.add_index(a); bed_st.add_index(b); bed_st.add_index(cc)
+					bed_st.add_index(b); bed_st.add_index(d); bed_st.add_index(cc)
+		v_base += (steps_s + 1) * stride
+		for _p: int in range(32):
+			var ps: float = rng.randf_range(s0 + 5.0, s1 - 5.0)
+			var pv: float = rng.randf_range(0.22, 0.94)
+			var plat: float = lerpf(lat_in, 0.95, pv) * side
+			var pf: Array = _frame(ps)
+			var ppos: Vector3 = pf[0] + pf[2] * (plat * float(pf[3]))
+			ppos.y = (pf[0] as Vector3).y + lerpf(-0.52, -0.20, pv)
+			var sc: Vector3 = Vector3(rng.randf_range(0.32, 0.95), rng.randf_range(0.12, 0.25), rng.randf_range(0.28, 0.80))
+			pebble_xforms.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(sc), ppos))
+
+	bed_st.generate_normals()
+	var sand_mat: StandardMaterial3D = _mat(Color(0.74, 0.56, 0.36), 0.94)
+	_add_mesh("ZambeziShallowBeds", bed_st.commit(), sand_mat)
+
+	if not pebble_xforms.is_empty():
+		var mm: MultiMesh = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var sm: SphereMesh = SphereMesh.new()
+		sm.radius = 0.5; sm.height = 0.6; sm.radial_segments = 8; sm.rings = 4
+		mm.mesh = sm
+		mm.instance_count = pebble_xforms.size()
+		for i: int in range(pebble_xforms.size()):
+			mm.set_instance_transform(i, pebble_xforms[i])
+		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi.name = "ZambeziShallowPebbles"
+		mmi.multimesh = mm
+		mmi.material_override = _mat(Color(0.46, 0.38, 0.30), 0.92)
+		add_child(mmi)

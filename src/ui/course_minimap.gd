@@ -185,6 +185,17 @@ func _draw() -> void:
 		var i: int = _index_for_s(b)
 		draw_line(lp[i], rp[i], Color(1.0, 0.82, 0.22, 1.0), 2.5)
 
+	# Thames bridge landmarks (Barnes Railway Bridge & Hammersmith Bridge)
+	if river != null and river.has_method(&"get_bridge_positions_s"):
+		var b_pos: PackedFloat32Array = river.call(&"get_bridge_positions_s")
+		var b_names: Array[String] = ["BARNES", "HAMMERSMITH"]
+		for bi: int in range(mini(b_pos.size(), b_names.size())):
+			var b_idx: int = _index_for_s(b_pos[bi])
+			draw_line(lp[b_idx], rp[b_idx], Color(0.95, 0.80, 0.25, 0.95), 3.0)
+			var mid_b: Vector2 = (lp[b_idx] + rp[b_idx]) * 0.5
+			var lbl_x: float = clampf(mid_b.x - 36.0, 6.0, sz.x - 78.0)
+			draw_string(font, Vector2(lbl_x, mid_b.y - 5.0), b_names[bi], HORIZONTAL_ALIGNMENT_LEFT, 76.0, 9, Color(0.96, 0.93, 0.72, 0.95))
+
 	# Start dot (green)
 	draw_circle(_offset + (_centre[0] - _origin) * _scale, 4.5, Color(0.25, 0.95, 0.40))
 	draw_arc(_offset + (_centre[0] - _origin) * _scale, 4.5, 0.0, TAU, 16, Color(0.02, 0.10, 0.05), 1.2)

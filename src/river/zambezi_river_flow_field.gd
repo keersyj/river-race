@@ -72,6 +72,48 @@ const WHIRLPOOL_SPECS: Array = [
 	[1520.0, 0.15, 10.5, -1.0],
 ]
 
+
+## v0.3.2: 3 rocky/sandy side shoals in calmer side eddies (clear of waterfalls & whirlpools).
+## [s_start, s_end, side (+1 right bank / -1 left bank), lat_inner (0..1), name]
+const SHALLOW_ZONES: Array = [
+	[380.0, 455.0, 1.0, 0.40, "Batoka Gravel Bar"],
+	[870.0, 955.0, -1.0, 0.40, "Gorge Sandbank"],
+	[1355.0, 1435.0, 1.0, 0.40, "Lower Shoal"],
+]
+
+func get_shallow_zones() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for sp: Array in SHALLOW_ZONES:
+		out.append({
+			"s_start": float(sp[0]),
+			"s_end": float(sp[1]),
+			"side": float(sp[2]),
+			"lat_inner": float(sp[3]),
+			"name": String(sp[4]),
+		})
+	return out
+
+func shallow_factor_at_slat(s: float, signed_lat: float) -> float:
+	var best: float = 0.0
+	for sp: Array in SHALLOW_ZONES:
+		var s0: float = float(sp[0])
+		var s1: float = float(sp[1])
+		if s < s0 or s > s1:
+			continue
+		var side: float = float(sp[2])
+		var lat_in: float = float(sp[3])
+		var side_lat: float = signed_lat * side
+		if side_lat <= lat_in:
+			continue
+		var along_fade: float = minf(clampf((s - s0) / 14.0, 0.0, 1.0), clampf((s1 - s) / 14.0, 0.0, 1.0))
+		var lat_fade: float = clampf((side_lat - lat_in) / maxf(0.88 - lat_in, 0.12), 0.0, 1.0)
+		best = maxf(best, along_fade * smoothstep(0.0, 1.0, lat_fade))
+	return best
+
+func shallow_factor_at(pos: Vector3) -> float:
+	var rs: RiverSample = sample_at(pos)
+	return rs.shallow_factor if rs.in_river else 0.0
+
 ## 3 Whitewater Rapids Zones: [s_start, s_end, name]
 const RAPIDS_SPECS: Array = [
 	[140.0, 360.0, "Batoka Rapid"],
@@ -415,6 +457,9 @@ func _sample(pos: Vector3, tick: int) -> RiverSample:
 	var wall_drag: float = clampf(1.0 - 0.15 * pow(absf(clamped_lat), 4.0), 0.85, 1.0)
 	speed_mult *= wall_drag
 
+	var sh: float = shallow_factor_at_slat(s, signed_lat) if in_river else 0.0
+	if sh > 0.001:
+		speed_mult *= lerpf(1.0, 0.30, sh)
 	var flow_vel: Vector3 = tangent * (BASE_FLOW * speed_mult)
 	var turb: float = TURB_BASE + TURB_BEND * bend_strength * absf(clamped_lat) + 0.55 * rap
 	if outer_side < 0.0 and (-outer_side) > EDDY_THRESHOLD:
@@ -467,6 +512,7 @@ func _sample(pos: Vector3, tick: int) -> RiverSample:
 	r.curvature = curv
 	r.nearest_center = center
 	r.tangent = tangent
+	r.shallow_factor = sh
 	return r
 
 func _compute_hash() -> int:

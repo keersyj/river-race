@@ -29,6 +29,7 @@ uniform float opacity : hint_range(0.0, 1.0) = 0.95;
 varying vec3 v_world_pos;
 varying float v_speed;
 varying float v_turb;
+varying float v_shallow;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -54,6 +55,7 @@ float fbm2(vec2 p) {
 void vertex() {
 	v_speed = COLOR.r * 2.5;
 	v_turb = COLOR.g;
+	v_shallow = COLOR.b;
 	float amp = 0.045 * (0.65 + 0.55 * v_speed) * (1.0 + 0.75 * v_turb);
 	float w = sin(UV.y * 0.55 - TIME * 2.1 * flow_speed_scale * max(v_speed, 0.2) + UV.x * 2.2)
 		+ 0.5 * sin(UV.y * 1.35 - TIME * 2.9 + UV.x * 5.2);
@@ -151,6 +153,10 @@ void fragment() {
 	float sparkle = smoothstep(0.76, 0.96, n_fine) * (0.35 + 0.65 * layer3);
 	col += vec3(1.0, 0.97, 0.88) * (spec * 0.55 + sparkle * 0.22) * (1.0 - foam * 0.5);
 
+	// Shallow transparent river-side shoal tint (reveals sandy/pebbly riverbed underneath!)
+	vec3 shallow_tint = vec3(0.36, 0.68, 0.60);
+	col = mix(col, shallow_tint, v_shallow * 0.48 * (1.0 - foam * 0.6));
+	float base_alpha = mix(opacity, 0.36, smoothstep(0.02, 0.75, v_shallow));
 	ALBEDO = col;
-	ALPHA = mix(opacity, 1.0, clamp(max(foam, rapid_foam * 0.7), 0.0, 1.0));
+	ALPHA = mix(base_alpha, 0.94, clamp(max(foam * 0.72, rapid_foam * 0.65), 0.0, 1.0));
 }

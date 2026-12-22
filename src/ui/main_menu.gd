@@ -38,6 +38,21 @@ var _stat_values: Dictionary = {}
 func _ready() -> void:
 	QualitySettings.apply_preset(get_viewport(), _quality_preset)
 	_build_ui()
+	var ver_badge: Label = Label.new()
+	ver_badge.name = "VersionCornerBadge"
+	ver_badge.text = "v0.3.2"
+	ver_badge.anchor_left = 1.0
+	ver_badge.anchor_right = 1.0
+	ver_badge.anchor_top = 0.0
+	ver_badge.anchor_bottom = 0.0
+	ver_badge.offset_left = -92.0
+	ver_badge.offset_right = -12.0
+	ver_badge.offset_top = 10.0
+	ver_badge.offset_bottom = 34.0
+	ver_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ver_badge.add_theme_font_size_override(&"font_size", 15)
+	ver_badge.add_theme_color_override(&"font_color", Color(0.95, 0.96, 0.72, 0.92))
+	add_child(ver_badge)
 	_select_course(_course_id)
 	_select_vessel(_p1_vessel_id)
 
@@ -125,7 +140,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.3.0 Playtest  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.3.2  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))

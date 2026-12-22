@@ -48,6 +48,8 @@ const WATERFALL_LIP_LAUNCH_VY: float = 3.2
 const SPEED_BOOST_MULT: float = 1.35
 const MANOEUVRE_TURN_MULT: float = 1.45
 const MANOEUVRE_STABILITY_BONUS: float = 1.5
+const SHALLOW_DRAG_SPEED_MULT: float = 0.50
+const SHALLOW_EXTRA_DRAG: float = 4.6
 const ANCHOR_SPEED_MULT: float = 0.55
 const CLEAR_HOLD_DURATION_SEC: float = 2.5
 const MINE_COOLDOWN_SEC: float = 1.6
@@ -394,6 +396,10 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		if s.anchored:
 			top_spd *= ANCHOR_SPEED_MULT
 		var bonus: float = (BOOST_BUTTON_BONUS if can_boost else 0.0) + (DIVE_GLIDE_BONUS if s.submerged else 0.0) 			+ (LANDING_BOOST_BONUS if s.landing_boost_timer > 0.0 else 0.0) 			+ surf_boost
+		var shallow_f: float = rs.shallow_factor if (not airborne and not s.submerged) else 0.0
+		if shallow_f > 0.01:
+			top_spd *= lerpf(1.0, SHALLOW_DRAG_SPEED_MULT, shallow_f)
+			bonus *= lerpf(1.0, 0.40, shallow_f)
 		if s.anchored:
 			bonus *= 0.45
 		var accel: float = stats.acceleration * (SPEED_BOOST_MULT if has_speed_boost else 1.0) 			+ (SURF_ACCEL_BONUS if surf_boost > 0.0 else 0.0)
@@ -418,6 +424,10 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 				v_fwd = move_toward(v_fwd, bonus, drag_rate * dt)
 			else:
 				v_fwd = move_toward(v_fwd, bonus, accel * 0.5 * dt)
+
+		# --- Shallow riverbed bottom-drag (hull scraping sandbar/pebbles!) ---
+		if shallow_f > 0.01 and v_fwd > top_spd * 0.55:
+			v_fwd = move_toward(v_fwd, top_spd * 0.55, SHALLOW_EXTRA_DRAG * shallow_f * dt)
 
 		# --- Lateral grip ---
 		var grip: float = GRIP * (DRIFT_GRIP_MULT if drifting else 1.0)
