@@ -164,3 +164,14 @@ self.addEventListener('message', (event) => {
 	});
 });
 
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  event.respondWith(
+    fetch(event.request).then((resp) => {
+      const clone = resp.clone();
+      caches.open("keersy-river-race-v037").then((c) => c.put(event.request, clone)).catch(() => {});
+      return resp;
+    }).catch(() => caches.match(event.request))
+  );
+});
