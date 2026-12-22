@@ -178,7 +178,7 @@ func _test_water_cannon_powerup() -> void:
 	_check(diver.water_blind_timer <= 0.0 and diver.dodge_popup_item == VesselState.ITEM_WATER_CANNON, "Submerged rival dodges Water Cannon blast cleanly")
 
 func _test_audio_mix_levels() -> void:
-	print("[Whisper-Quiet River Ambience Audio Mix]")
+	print("[v0.3.5 Gentle Splish-Splash Background: No Continuous River Noise Loop]")
 	var sfx: SfxManager = SfxManager.new()
 	root.add_child(sfx)
 	var st: VesselState = VesselState.new()
@@ -186,7 +186,9 @@ func _test_audio_mix_levels() -> void:
 	sfx.update_ambience(1.0, st, null)
 	var levels: Dictionary = sfx.get_ambience_levels()
 	var riv_lv: float = float(levels.get("river_ambience", 1.0))
-	_check(riv_lv > 0.01 and riv_lv < 0.075, "river_ambience stays whisper-quiet (linear=%.3f, ~%.1f dB)" % [riv_lv, linear_to_db(maxf(riv_lv, 0.0001))])
+	# v0.3.5: the continuous river_ambience loop is retired entirely (level 0); background is discrete gentle laps.
+	_check(riv_lv == 0.0, "v0.3.5: continuous river_ambience loop is retired (linear=%.3f)" % riv_lv)
+	_check(sfx.is_gentle_lap_scheduler_active(), "v0.3.5: gentle splish-splash background scheduler is active")
 	sfx.queue_free()
 
 func tur_z(tur: Node3D) -> float:
@@ -253,12 +255,12 @@ func _test_bridge_pier_standstill_collision() -> void:
 	_check(hit_stopped, "Charging into a Thames bridge pier bounces the vessel to a standstill (spd=%.2f m/s)" % VesselSimulation.horizontal_speed_of(st))
 
 func _test_main_menu_v033() -> void:
-	print("[Main Menu v0.3.4 Badge]")
+	print("[Main Menu v0.3.5 Badge]")
 	var ps: PackedScene = load("res://scenes/main_menu.tscn") as PackedScene
 	var menu: Node = ps.instantiate()
 	root.add_child(menu)
 	if menu.get_node_or_null("VersionCornerBadge") == null and menu.has_method(&"_ready"):
 		menu.call(&"_ready")
 	var badge: Label = menu.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.contains("v0.3.4"), "MainMenu corner version badge shows v0.3.4")
+	_check(badge != null and badge.text.contains("v0.3.5"), "MainMenu corner version badge shows v0.3.5")
 	menu.free()

@@ -82,3 +82,8 @@ common/physics_ticks_per_second=60
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="gl_compatibility"
 rendering_device/fallback_to_opengl3=true
+
+[audio]
+
+driver/output_latency.web=100
+driver/mix_rate.web=44100

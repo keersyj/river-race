@@ -10,6 +10,14 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 
 **Engine:** **Godot 4.7.2, locked for Sprint 0** (decided by Greg, 22 Dec 2026).
 
+## What's New in v0.3.5
+
+- **Gentle "splish... splash..." background instead of the continuous noise drone:** The continuous `river_ambience` filtered-noise loop (about 65% of its energy was harsh hiss above 2.5 kHz, and it crackled like a failing speaker on Android Chrome's single-threaded WebGL2 audio) is **retired completely**. `river_ambience.wav` is kept on disk as silence for compatibility and is never played.
+- **Discrete gentle water-lap scheduler:** `SfxManager` now plays soft, varied one-shot laps (`gentle_splish_1/2`, `gentle_splash_1/2`) every ~0.55-1.15 s, a little quicker and livelier as the boat speeds up, quieter when slow or underwater, and silent when muted or in menus, with clean silence between laps. Each lap is built from upward-chirping bubble/droplet plops plus a brief silky band-limited water whoosh, 0.26-0.44 s long, faded to exactly 0 at both ends, with no >2.5 kHz hiss and no <180 Hz rumble.
+- **Hazard loops only run while audible:** rapids, waterfall, whirlpool and underwater loops no longer start at scene load; they start only when their level rises and stop when it fades out. On The Thames, no continuous loop plays during normal cruising.
+- **Web audio headroom:** `audio/driver/output_latency.web=100` and `audio/driver/mix_rate.web=44100` give mobile Chrome a larger audio buffer to avoid underruns/crackles.
+- Main Menu version badge & subtitle now show **v0.3.5**.
+
 ## What's New in v0.3.4
 
 - **Harrods Furniture Depository — twin domed turrets:** Rebuilt to match the real Barnes riverside landmark as seen from the Thames: a long warm terracotta-brick main wing on the left (vertical piers, rows of dark-framed windows, pedimented left-end pavilion, dark ground-level archway) and the pale cream-stone right-hand wing with tall arched windows, arched entrance and a subtle HARRODS fascia, topped by **two domed cupola turrets** (one at the inner corner where the wings meet, one at the far-right corner), each with a cream-stone tower, open lantern drum, rounded dome and tall white flagpole. A stone quay wall with dark iron railings and autumn riverside trees frame the building.
