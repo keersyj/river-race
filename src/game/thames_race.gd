@@ -1,4 +1,4 @@
-## Keersy River Race v0.2.0 — Playable Thames Race (Solo, 2P Split-Screen, LAN Host/Join).
+## Keersy River Race v0.2.1 — Playable Thames Race (Solo, 2P Split-Screen, LAN Host/Join).
 ## Includes paddling animations, exhaustion/stamina boost bar, jump ramps + mid-air tricks,
 ## stronger visible currents, floating power-up buoys (Hook, Anchor, Speed/Manoeuvre/Mass boosts),
 ## floating spiked river mines, and stochastic attribute+angle boat-to-boat collisions!
@@ -7,6 +7,7 @@ extends Node3D
 
 const MAIN_MENU_PATH: String = "res://scenes/main_menu.tscn"
 const START_S: float = 12.0
+const SPLIT_MINIMAP_SHIFT: float = 206.0
 const GRID_LATERALS: Array[float] = [0.0, -4.2, 4.2, -2.1, 2.1, -6.0, 6.0, 0.0]
 
 # --- Core simulation / course ---
@@ -67,6 +68,25 @@ var _p2_hop_prev: bool = false
 var _p1_item_prev: bool = false
 var _p2_item_prev: bool = false
 
+# --- v0.2.1 Minimap, camera views, gamepad edge tracking ---
+var minimap: CourseMinimap = null
+var cam_mode_p1: int = RaceLaunchConfig.CameraMode.CHASE
+var cam_mode_p2: int = RaceLaunchConfig.CameraMode.CHASE
+var _p1_view_prev: bool = false
+var _p2_view_prev: bool = false
+var _p1_joy_hop_prev: bool = false
+var _p2_joy_hop_prev: bool = false
+var _p1_joy_item_prev: bool = false
+var _p2_joy_item_prev: bool = false
+var _cam_roll_p1: float = 0.0
+var _cam_roll_p2: float = 0.0
+var _view_toast_p1: Label = null
+var _view_toast_p2: Label = null
+var _view_toast_p1_timer: float = 0.0
+var _view_toast_p2_timer: float = 0.0
+var _bore_warn_p1: Label = null
+var _bore_warn_p2: Label = null
+
 func _ready() -> void:
 	play_mode = RaceLaunchConfig.play_mode
 	QualitySettings.apply_preset(get_viewport(), RaceLaunchConfig.quality_preset)
@@ -102,13 +122,28 @@ func _exit_tree() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var kev: InputEventKey = event as InputEventKey
-		if kev.keycode == KEY_SHIFT:
+		# Use the physical key so Shift/Ctrl state never depends on layout or modifiers.
+		var pk: Key = kev.physical_keycode if kev.physical_keycode != KEY_NONE else kev.keycode
+		if pk == KEY_SHIFT:
 			if kev.location == KEY_LOCATION_RIGHT:
 				_rshift_held = kev.pressed
+			elif kev.location == KEY_LOCATION_LEFT:
+				_lshift_held = kev.pressed
 			else:
 				_lshift_held = kev.pressed
-		elif kev.keycode == KEY_CTRL and kev.location == KEY_LOCATION_RIGHT:
+				_rshift_held = kev.pressed
+		elif pk == KEY_CTRL and kev.location != KEY_LOCATION_LEFT:
 			_rctrl_held = kev.pressed
+		# Tab is P1's power-up key: swallow it so it never cycles UI focus.
+		if pk == KEY_TAB and not _finish_shown:
+			get_viewport().set_input_as_handled()
+
+func _notification(what: int) -> void:
+	# Never leave Shift/Ctrl "stuck" held if the window loses focus mid-press.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_lshift_held = false
+		_rshift_held = false
+		_rctrl_held = false
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"pause"):
@@ -312,6 +347,7 @@ func _ensure_visual(peer_id: int, vid: String) -> void:
 	vis.name = "Vessel_%d" % peer_id
 	add_child(vis)
 	vis.setup(vid)
+	vis.set_head_owner_peer(peer_id)
 	vis.set_particle_scale(QualitySettings.particle_scale_for(RaceLaunchConfig.quality_preset))
 	visuals[peer_id] = vis
 
@@ -333,6 +369,8 @@ func _setup_cameras_and_hud() -> void:
 		var shared_world: World3D = get_viewport().world_3d
 
 		var c1: SubViewportContainer = SubViewportContainer.new()
+		c1.focus_mode = Control.FOCUS_NONE
+		c1.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		c1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		c1.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		c1.stretch = true
@@ -351,6 +389,8 @@ func _setup_cameras_and_hud() -> void:
 		_cam_p1.current = true
 
 		var c2: SubViewportContainer = SubViewportContainer.new()
+		c2.focus_mode = Control.FOCUS_NONE
+		c2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		c2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		c2.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		c2.stretch = true
@@ -392,6 +432,11 @@ func _setup_cameras_and_hud() -> void:
 		_hud_layer.add_child(_lan_banner)
 
 	_build_finish_overlay()
+
+	cam_mode_p1 = int(RaceLaunchConfig.camera_mode)
+	cam_mode_p2 = int(RaceLaunchConfig.camera_mode)
+	_build_minimap_and_overlays()
+	_disable_hud_focus(_hud_layer)
 
 func _hud_box_style(bg: Color = Color(0.05, 0.13, 0.20, 0.80)) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
@@ -472,6 +517,10 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 	tr_panel.offset_top = 14
 	tr_panel.add_theme_stylebox_override(&"panel", _hud_box_style())
 	root.add_child(tr_panel)
+	if play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN and tag == "P2":
+		# Make room for the shared minimap straddling the divider on the right.
+		tr_panel.offset_left -= SPLIT_MINIMAP_SHIFT
+		tr_panel.offset_right -= SPLIT_MINIMAP_SHIFT
 
 	var perf_lbl: Label = Label.new()
 	perf_lbl.text = "60 FPS  •  Esc: Menu"
@@ -526,6 +575,9 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 	br_panel.offset_bottom = -14
 	br_panel.add_theme_stylebox_override(&"panel", _hud_box_style())
 	root.add_child(br_panel)
+	if play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN and tag == "P1":
+		br_panel.offset_left -= SPLIT_MINIMAP_SHIFT
+		br_panel.offset_right -= SPLIT_MINIMAP_SHIFT
 
 	var br_v: VBoxContainer = VBoxContainer.new()
 	br_v.add_theme_constant_override(&"separation", 4)
@@ -691,6 +743,44 @@ func _build_finish_overlay() -> void:
 # Input Sampling (Solo, Split-Screen P1/P2, AI)
 # ==============================================================================
 
+func _pk(key: Key) -> bool:
+	return Input.is_physical_key_pressed(key)
+
+## Gamepad assignment. Solo/LAN: first pad drives the local player.
+## Split-screen: 2+ pads -> pad 0 = P1, pad 1 = P2; exactly 1 pad -> P2 uses it, P1 uses keyboard.
+func _joy_for_player(player: int) -> int:
+	var pads: Array[int] = Input.get_connected_joypads()
+	if pads.is_empty():
+		return -1
+	if play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN:
+		if pads.size() == 1:
+			return pads[0] if player == 2 else -1
+		return pads[0] if player == 1 else pads[1]
+	return pads[0] if player == 1 else -1
+
+static func _deadzone(v: float, dz: float = 0.22) -> float:
+	if absf(v) < dz:
+		return 0.0
+	return signf(v) * clampf((absf(v) - dz) / (1.0 - dz), 0.0, 1.0)
+
+## Reads a gamepad into [throttle, steer, lean, boost, drift, hop, item, clear].
+func _read_joy(dev: int) -> Array:
+	if dev < 0:
+		return [0.0, 0.0, 0.0, false, false, false, false, false]
+	# Push stick UP (axis -1) = forward; Down (axis +1) = brake / reverse.
+	var thr: float = -_deadzone(Input.get_joy_axis(dev, JOY_AXIS_LEFT_Y))
+	var steer: float = _deadzone(Input.get_joy_axis(dev, JOY_AXIS_LEFT_X))
+	var lean: float = (1.0 if Input.is_joy_button_pressed(dev, JOY_BUTTON_RIGHT_SHOULDER) else 0.0) 			- (1.0 if Input.is_joy_button_pressed(dev, JOY_BUTTON_LEFT_SHOULDER) else 0.0)
+	var boost: bool = Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT) > 0.4 or Input.is_joy_button_pressed(dev, JOY_BUTTON_X)
+	var drift: bool = Input.is_joy_button_pressed(dev, JOY_BUTTON_B)
+	var hop: bool = Input.is_joy_button_pressed(dev, JOY_BUTTON_A)
+	var item: bool = Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_LEFT) > 0.4 or Input.is_joy_button_pressed(dev, JOY_BUTTON_Y)
+	var clear: bool = Input.is_joy_button_pressed(dev, JOY_BUTTON_LEFT_STICK)
+	return [thr, steer, lean, boost, drift, hop, item, clear]
+
+static func _merge_axis(kb: float, joy: float) -> float:
+	return kb if absf(kb) >= absf(joy) else joy
+
 func _sample_p1_input(tick: int) -> VesselInput:
 	if autopilot_p1:
 		var st: VesselState = _get_active_states().get(1, null)
@@ -698,36 +788,90 @@ func _sample_p1_input(tick: int) -> VesselInput:
 			return _compute_ai_input(st, tick, 0.0, 0.92)
 		return VesselInput.create(tick, 1.0, 0.0, 0.0, false)
 
-	if play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN:
-		var thr: float = (1.0 if Input.is_key_pressed(KEY_W) else 0.0) - (1.0 if Input.is_key_pressed(KEY_S) else 0.0)
-		var str_v: float = (1.0 if Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) else 0.0)
-		var ln: float = (1.0 if Input.is_key_pressed(KEY_E) else 0.0) - (1.0 if Input.is_key_pressed(KEY_Q) else 0.0)
-		var bst: bool = Input.is_key_pressed(KEY_F) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-		var drf: bool = _lshift_held
-		var hop_now: bool = Input.is_key_pressed(KEY_SPACE)
-		var hop_edge: bool = hop_now and not _p1_hop_prev
-		_p1_hop_prev = hop_now
-		var item_now: bool = Input.is_key_pressed(KEY_TAB) or Input.is_key_pressed(KEY_X)
-		var item_edge: bool = item_now and not _p1_item_prev
-		_p1_item_prev = item_now
-		var clr: bool = Input.is_key_pressed(KEY_R)
-		return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr)
+	var split: bool = play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN
+	var thr: float
+	var str_v: float
+	var ln: float
+	var bst: bool
+	var drf: bool
+	var hop_now: bool
+	var item_now: bool
+	var clr: bool
+	if split:
+		thr = (1.0 if _pk(KEY_W) else 0.0) - (1.0 if _pk(KEY_S) else 0.0)
+		str_v = (1.0 if _pk(KEY_D) else 0.0) - (1.0 if _pk(KEY_A) else 0.0)
+		ln = (1.0 if _pk(KEY_E) else 0.0) - (1.0 if _pk(KEY_Q) else 0.0)
+		bst = _pk(KEY_F) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		drf = _lshift_held
+		hop_now = _pk(KEY_SPACE)
+		item_now = _pk(KEY_TAB) or _pk(KEY_X)
+		clr = _pk(KEY_R)
+	else:
+		var m: VesselInput = VesselInput.from_input_map(tick)
+		thr = m.throttle
+		str_v = m.steer
+		ln = m.lean
+		bst = m.boost_pressed
+		drf = m.drift_held
+		hop_now = false
+		item_now = false
+		clr = m.clear_held
 
-	return VesselInput.from_input_map(tick)
+	var j: Array = _read_joy(_joy_for_player(1))
+	thr = _merge_axis(thr, float(j[0]))
+	str_v = _merge_axis(str_v, float(j[1]))
+	ln = _merge_axis(ln, float(j[2]))
+	bst = bst or bool(j[3])
+	drf = drf or bool(j[4])
+	clr = clr or bool(j[7])
+
+	var hop_edge: bool
+	var item_edge: bool
+	if split:
+		hop_edge = hop_now and not _p1_hop_prev
+		_p1_hop_prev = hop_now
+		item_edge = item_now and not _p1_item_prev
+		_p1_item_prev = item_now
+	else:
+		hop_edge = Input.is_action_just_pressed(&"hop")
+		item_edge = Input.is_action_just_pressed(&"use_item")
+	var jh: bool = bool(j[5])
+	hop_edge = hop_edge or (jh and not _p1_joy_hop_prev)
+	_p1_joy_hop_prev = jh
+	var ji: bool = bool(j[6])
+	item_edge = item_edge or (ji and not _p1_joy_item_prev)
+	_p1_joy_item_prev = ji
+	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr)
 
 func _sample_p2_input(tick: int) -> VesselInput:
-	var thr: float = (1.0 if Input.is_key_pressed(KEY_UP) else 0.0) - (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0)
-	var str_v: float = (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0)
-	var ln: float = (1.0 if Input.is_key_pressed(KEY_APOSTROPHE) else 0.0) - (1.0 if Input.is_key_pressed(KEY_COMMA) else 0.0)
-	var bst: bool = Input.is_key_pressed(KEY_ENTER) or Input.is_key_pressed(KEY_KP_ENTER) or _rctrl_held
+	# Arrow keys OR I/J/K/L (alternate layout, less laptop keyboard ghosting with WASD).
+	var thr: float = (1.0 if (_pk(KEY_UP) or _pk(KEY_I)) else 0.0) - (1.0 if (_pk(KEY_DOWN) or _pk(KEY_K)) else 0.0)
+	var str_v: float = (1.0 if (_pk(KEY_RIGHT) or _pk(KEY_L)) else 0.0) - (1.0 if (_pk(KEY_LEFT) or _pk(KEY_J)) else 0.0)
+	var ln: float = (1.0 if _pk(KEY_APOSTROPHE) else 0.0) - (1.0 if _pk(KEY_COMMA) else 0.0)
+	var bst: bool = _pk(KEY_ENTER) or _pk(KEY_KP_ENTER) or _rctrl_held
 	var drf: bool = _rshift_held
-	var hop_now: bool = Input.is_key_pressed(KEY_PERIOD)
+	var hop_now: bool = _pk(KEY_PERIOD)
+	var item_now: bool = _pk(KEY_SLASH)
+	var clr: bool = _pk(KEY_BACKSPACE)
+
+	var j: Array = _read_joy(_joy_for_player(2))
+	thr = _merge_axis(thr, float(j[0]))
+	str_v = _merge_axis(str_v, float(j[1]))
+	ln = _merge_axis(ln, float(j[2]))
+	bst = bst or bool(j[3])
+	drf = drf or bool(j[4])
+	clr = clr or bool(j[7])
+
 	var hop_edge: bool = hop_now and not _p2_hop_prev
 	_p2_hop_prev = hop_now
-	var item_now: bool = Input.is_key_pressed(KEY_SLASH)
 	var item_edge: bool = item_now and not _p2_item_prev
 	_p2_item_prev = item_now
-	var clr: bool = Input.is_key_pressed(KEY_BACKSPACE)
+	var jh: bool = bool(j[5])
+	hop_edge = hop_edge or (jh and not _p2_joy_hop_prev)
+	_p2_joy_hop_prev = jh
+	var ji: bool = bool(j[6])
+	item_edge = item_edge or (ji and not _p2_joy_item_prev)
+	_p2_joy_item_prev = ji
 	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr)
 
 func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float) -> VesselInput:
@@ -855,6 +999,7 @@ func _check_finish(active: Dictionary) -> void:
 func _process(delta: float) -> void:
 	_sync_visuals_and_cameras(clampf(delta * 9.0, 0.0, 1.0))
 	_update_hud()
+	_update_view_and_bore_overlays()
 
 func _get_active_states() -> Dictionary:
 	if net_session != null:
@@ -875,10 +1020,16 @@ func _sync_visuals_and_cameras(cam_lerp: float) -> void:
 	_sync_hook_ropes(active)
 
 	var p1_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
+	_poll_camera_toggles(cam_lerp)
 	if _cam_p1 != null and active.has(p1_id):
-		_update_chase_camera(_cam_p1, active[p1_id], cam_lerp)
+		_cam_roll_p1 = lerpf(_cam_roll_p1, (active[p1_id] as VesselState).roll, clampf(cam_lerp * 0.45, 0.0, 1.0))
+		_update_view_camera(_cam_p1, active[p1_id], cam_lerp, cam_mode_p1, p1_id, _cam_roll_p1)
 	if _cam_p2 != null and active.has(2):
-		_update_chase_camera(_cam_p2, active[2], cam_lerp)
+		_cam_roll_p2 = lerpf(_cam_roll_p2, (active[2] as VesselState).roll, clampf(cam_lerp * 0.45, 0.0, 1.0))
+		_update_view_camera(_cam_p2, active[2], cam_lerp, cam_mode_p2, 2, _cam_roll_p2)
+	if river_mesh != null:
+		river_mesh.update_tidal_bore(sim_tick, race_elapsed)
+	_update_minimap(active, p1_id)
 
 func _sync_hook_ropes(active: Dictionary) -> void:
 	var live_hookers: Dictionary = {}
@@ -915,10 +1066,162 @@ func _sync_hook_ropes(active: Dictionary) -> void:
 				var axis: Vector3 = up_v.cross(dir).normalized()
 				var ang: float = acos(clampf(up_v.dot(dir), -1.0, 1.0))
 				rope.basis = Basis(axis, ang).scaled(Vector3(1.0, dist, 1.0))
+			# v0.2.1: curved metallic grappling hook at the target end of the taut rope.
+			var hook: Node3D = _hook_heads.get(pid, null)
+			if hook == null:
+				hook = _make_grappling_hook()
+				hook.name = "GrappleHook_%d" % pid
+				add_child(hook)
+				_hook_heads[pid] = hook
+			hook.visible = true
+			var flat_dir: Vector3 = Vector3(dir.x, 0.0, dir.z)
+			if flat_dir.length() < 0.01:
+				flat_dir = Vector3.FORWARD
+			flat_dir = flat_dir.normalized()
+			hook.global_position = p_to - flat_dir * 0.55 + Vector3(0.0, 0.25, 0.0)
+			# Hook local -Z points along the rope toward the target.
+			hook.rotation = Vector3(0.0, atan2(-flat_dir.x, -flat_dir.z), 0.0)
 	for old_pid: Variant in _hook_ropes.keys():
 		if not live_hookers.has(old_pid):
 			var r: MeshInstance3D = _hook_ropes[old_pid]
 			r.visible = false
+	for old_h: Variant in _hook_heads.keys():
+		if not live_hookers.has(old_h):
+			(_hook_heads[old_h] as Node3D).visible = false
+
+var _hook_heads: Dictionary = {}   # hooker_peer_id -> Node3D grappling hook mesh
+
+func _make_grappling_hook() -> Node3D:
+	var root_h: Node3D = Node3D.new()
+	var metal: StandardMaterial3D = StandardMaterial3D.new()
+	metal.albedo_color = Color(0.55, 0.58, 0.64)
+	metal.metallic = 0.6
+	metal.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	metal.roughness = 0.25
+	var gold: StandardMaterial3D = StandardMaterial3D.new()
+	gold.albedo_color = Color(1.0, 0.82, 0.25)
+	gold.metallic = 0.8
+	gold.roughness = 0.3
+	# Shank
+	var shank: MeshInstance3D = MeshInstance3D.new()
+	var sc: CylinderMesh = CylinderMesh.new()
+	sc.top_radius = 0.07
+	sc.bottom_radius = 0.09
+	sc.height = 0.9
+	shank.mesh = sc
+	shank.material_override = metal
+	shank.rotation = Vector3(PI / 2.0, 0.0, 0.0)
+	shank.position = Vector3(0.0, 0.0, 0.35)
+	root_h.add_child(shank)
+	# Rope eye ring
+	var eye: MeshInstance3D = MeshInstance3D.new()
+	var et: TorusMesh = TorusMesh.new()
+	et.inner_radius = 0.08
+	et.outer_radius = 0.16
+	eye.mesh = et
+	eye.material_override = gold
+	eye.position = Vector3(0.0, 0.0, 0.85)
+	eye.rotation = Vector3(PI / 2.0, 0.0, 0.0)
+	root_h.add_child(eye)
+	# Three curved prongs fanning out from the crown (built from short segments along an arc)
+	for k: int in 3:
+		var ang_k: float = float(k) * TAU / 3.0 + PI / 2.0
+		var radial: Vector3 = Vector3(cos(ang_k), sin(ang_k), 0.0)
+		var segs: int = 6
+		for i: int in range(segs):
+			var a: float = float(i) / float(segs) * PI * 0.95
+			var a_n: float = float(i + 1) / float(segs) * PI * 0.95
+			var rad: float = 0.42
+			var p0: Vector3 = radial * rad * sin(a) + Vector3(0.0, 0.0, -0.1 + rad * (1.0 - cos(a)) * 0.9)
+			var p1: Vector3 = radial * rad * sin(a_n) + Vector3(0.0, 0.0, -0.1 + rad * (1.0 - cos(a_n)) * 0.9)
+			var seg: MeshInstance3D = MeshInstance3D.new()
+			var cm: CylinderMesh = CylinderMesh.new()
+			var tip: float = float(i) / float(segs)
+			cm.top_radius = lerpf(0.07, 0.015, tip)
+			cm.bottom_radius = lerpf(0.075, 0.02, tip)
+			cm.height = maxf(p0.distance_to(p1), 0.02)
+			seg.mesh = cm
+			seg.material_override = metal if i < segs - 2 else gold
+			root_h.add_child(seg)
+			var d: Vector3 = (p1 - p0).normalized()
+			var y_ax: Vector3 = d
+			var x_ax: Vector3 = Vector3.UP.cross(y_ax)
+			if x_ax.length() < 0.01:
+				x_ax = Vector3.RIGHT
+			x_ax = x_ax.normalized()
+			var z_ax: Vector3 = x_ax.cross(y_ax).normalized()
+			seg.transform = Transform3D(Basis(x_ax, y_ax, z_ax), (p0 + p1) * 0.5)
+	root_h.scale = Vector3.ONE * 1.8
+	return root_h
+
+## Pure camera pose for a view mode: returns [position, look_target, up_vector].
+static func compute_camera_pose(mode: int, st: VesselState, seat_y: float, damped_roll: float) -> Array:
+	var fwd: Vector3 = VesselSimulation.forward_of(st.yaw)
+	var right: Vector3 = VesselSimulation.right_of(st.yaw)
+	match mode:
+		RaceLaunchConfig.CameraMode.PILOT_POV:
+			var eye_h: float = seat_y + 0.92
+			var pitch: float = clampf(st.velocity.y * 0.045, -0.30, 0.30)
+			var pos: Vector3 = st.position + Vector3(0.0, eye_h, 0.0) + fwd * 0.10
+			var look: Vector3 = pos + fwd * 20.0 + Vector3(0.0, -1.6 + pitch * 20.0, 0.0)
+			var roll: float = damped_roll * 0.35
+			var up: Vector3 = (Vector3.UP * cos(roll) - right * sin(roll)).normalized()
+			return [pos, look, up]
+		RaceLaunchConfig.CameraMode.WIDE:
+			return [st.position - fwd * 19.0 + Vector3(0.0, 12.5, 0.0), st.position + fwd * 16.0 + Vector3(0.0, 0.5, 0.0), Vector3.UP]
+		_:
+			return [st.position - fwd * 9.5 + Vector3(0.0, 4.4, 0.0), st.position + fwd * 12.0 + Vector3(0.0, 1.0, 0.0), Vector3.UP]
+
+func _seat_height_for(pid: int) -> float:
+	if visuals.has(pid):
+		return (visuals[pid] as VesselVisual).get_rider_seat_height()
+	return 1.0
+
+func _update_view_camera(cam: Camera3D, st: VesselState, t: float, mode: int, pid: int, damped_roll: float) -> void:
+	var pose: Array = compute_camera_pose(mode, st, _seat_height_for(pid), damped_roll)
+	var desired_pos: Vector3 = pose[0]
+	var look_target: Vector3 = pose[1]
+	var up: Vector3 = pose[2]
+	# Pilot POV is rigidly mounted to the boat; chase/wide smooth-follow.
+	var k: float = 1.0 if mode == RaceLaunchConfig.CameraMode.PILOT_POV else t
+	if k >= 0.99 or cam.global_position.length_squared() < 0.001:
+		cam.global_position = desired_pos
+	else:
+		cam.global_position = cam.global_position.lerp(desired_pos, k)
+	if cam.global_position.distance_squared_to(look_target) > 0.01:
+		cam.look_at(look_target, up)
+	cam.fov = 78.0 if mode == RaceLaunchConfig.CameraMode.PILOT_POV else (72.0 if mode == RaceLaunchConfig.CameraMode.WIDE else 68.0)
+	# Hide only this player's own head in Pilot POV (other cameras still see it).
+	var base_mask: int = 0xFFFFF
+	if mode == RaceLaunchConfig.CameraMode.PILOT_POV:
+		cam.cull_mask = base_mask & ~VesselVisual.head_layer_mask_for_peer(pid)
+	else:
+		cam.cull_mask = base_mask
+
+func cycle_camera(player: int) -> int:
+	if player == 2:
+		cam_mode_p2 = (cam_mode_p2 + 1) % 3
+		_view_toast_p2_timer = 1.6
+		_cam_roll_p2 = 0.0
+		return cam_mode_p2
+	cam_mode_p1 = (cam_mode_p1 + 1) % 3
+	_view_toast_p1_timer = 1.6
+	_cam_roll_p1 = 0.0
+	return cam_mode_p1
+
+func _poll_camera_toggles(delta_lerp: float) -> void:
+	var dt: float = delta_lerp / 9.0
+	var v1: bool = _pk(KEY_V) or _pk(KEY_C)
+	if v1 and not _p1_view_prev:
+		cycle_camera(1)
+	_p1_view_prev = v1
+	if play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN:
+		var v2: bool = _pk(KEY_M) or _pk(KEY_KP_0)
+		if v2 and not _p2_view_prev:
+			cycle_camera(2)
+		_p2_view_prev = v2
+	_view_toast_p1_timer = maxf(_view_toast_p1_timer - dt, 0.0)
+	_view_toast_p2_timer = maxf(_view_toast_p2_timer - dt, 0.0)
 
 func _update_chase_camera(cam: Camera3D, st: VesselState, t: float) -> void:
 	var fwd: Vector3 = VesselSimulation.forward_of(st.yaw)
@@ -1090,3 +1393,129 @@ func _return_to_menu() -> void:
 	if net_session != null:
 		net_session.disconnect_session()
 	get_tree().change_scene_to_file(MAIN_MENU_PATH)
+
+# ==============================================================================
+# v0.2.1 Course Overview Minimap, Camera View Toasts, Tidal Bore Warning
+# ==============================================================================
+
+func _disable_hud_focus(node: Node) -> void:
+	# No race HUD control may take keyboard focus (Tab / arrows must always steer!).
+	if node is Control:
+		var c: Control = node as Control
+		if not _is_inside_finish_overlay(c):
+			c.focus_mode = Control.FOCUS_NONE
+	for ch: Node in node.get_children():
+		_disable_hud_focus(ch)
+
+func _is_inside_finish_overlay(c: Control) -> bool:
+	var n: Node = c
+	while n != null:
+		if n == _finish_overlay:
+			return true
+		n = n.get_parent()
+	return false
+
+func _make_toast_label(top_anchor: float, bottom_anchor: float, y_frac: float, font_size: int, col: Color) -> Label:
+	var lbl: Label = Label.new()
+	lbl.anchor_left = 0.25
+	lbl.anchor_right = 0.75
+	lbl.anchor_top = lerpf(top_anchor, bottom_anchor, y_frac)
+	lbl.anchor_bottom = lbl.anchor_top
+	lbl.offset_top = 0
+	lbl.offset_bottom = 32
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override(&"font_size", font_size)
+	lbl.add_theme_color_override(&"font_color", col)
+	lbl.add_theme_color_override(&"font_outline_color", Color(0.02, 0.06, 0.10, 0.95))
+	lbl.add_theme_constant_override(&"outline_size", 6)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.focus_mode = Control.FOCUS_NONE
+	lbl.visible = false
+	_hud_layer.add_child(lbl)
+	return lbl
+
+func _build_minimap_and_overlays() -> void:
+	var split: bool = play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN
+	minimap = CourseMinimap.new()
+	minimap.name = "CourseMinimap"
+	minimap.custom_minimum_size = CourseMinimap.PANEL_SIZE
+	minimap.size = CourseMinimap.PANEL_SIZE
+	minimap.anchor_left = 1.0
+	minimap.anchor_right = 1.0
+	if split:
+		# Shared minimap straddling the split divider on the right; right-side HUD panels
+		# are shifted left in split-screen so nothing overlaps.
+		minimap.anchor_top = 0.5
+		minimap.anchor_bottom = 0.5
+		minimap.offset_top = -CourseMinimap.PANEL_SIZE.y * 0.5
+		minimap.offset_bottom = CourseMinimap.PANEL_SIZE.y * 0.5
+		minimap.set_split_badges(true)
+	else:
+		# Solo / LAN: top-right, just below the FPS / Esc panel.
+		minimap.anchor_top = 0.0
+		minimap.anchor_bottom = 0.0
+		minimap.offset_top = 62.0
+		minimap.offset_bottom = 62.0 + CourseMinimap.PANEL_SIZE.y
+	minimap.offset_left = -CourseMinimap.PANEL_SIZE.x - 16.0
+	minimap.offset_right = -16.0
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layer.add_child(minimap)
+	minimap.setup(river, course)
+
+	if split:
+		_view_toast_p1 = _make_toast_label(0.0, 0.5, 0.24, 20, Color(1.0, 0.95, 0.55))
+		_view_toast_p2 = _make_toast_label(0.5, 1.0, 0.24, 20, Color(1.0, 0.95, 0.55))
+		_bore_warn_p1 = _make_toast_label(0.0, 0.5, 0.86, 17, Color(0.55, 0.98, 1.0))
+		_bore_warn_p2 = _make_toast_label(0.5, 1.0, 0.86, 17, Color(0.55, 0.98, 1.0))
+	else:
+		_view_toast_p1 = _make_toast_label(0.0, 1.0, 0.24, 22, Color(1.0, 0.95, 0.55))
+		_bore_warn_p1 = _make_toast_label(0.0, 1.0, 0.86, 19, Color(0.55, 0.98, 1.0))
+
+
+func _update_minimap(active: Dictionary, p1_id: int) -> void:
+	if minimap == null:
+		return
+	var split: bool = play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN
+	var racers: Array = []
+	for pid: int in active.keys():
+		var st: VesselState = active[pid]
+		var local: bool = pid == p1_id or (split and pid == 2)
+		var label: String = ""
+		if split and pid == 1:
+			label = "P1"
+		elif split and pid == 2:
+			label = "P2"
+		racers.append({"peer_id": pid, "position": st.position, "yaw": st.yaw, "capsized": st.capsized, "local": local, "label": label, "hook_target": st.hook_target_peer, "anchored": st.anchored})
+	minimap.update_racers(racers)
+	minimap.set_bore_s(river.bore_s_at_tick(sim_tick))
+
+func _bore_warning_for(st: VesselState) -> String:
+	var gap: float = river.bore_gap_ahead(st.progress_s, sim_tick)
+	if gap > 0.0 and gap <= 120.0 and not st.finished:
+		return "TIDAL BORE AHEAD! (%d m)  Meet bow-first or hop!" % int(round(gap))
+	if absf(gap) <= ThamesRiverFlowField.BORE_BAND_M * 0.5 + 2.0:
+		return "TIDAL BORE!"
+	return ""
+
+func _update_view_and_bore_overlays() -> void:
+	var active: Dictionary = _get_active_states()
+	var p1_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
+	if _view_toast_p1 != null:
+		_view_toast_p1.visible = _view_toast_p1_timer > 0.0
+		_view_toast_p1.text = "VIEW: %s" % RaceLaunchConfig.camera_mode_name(cam_mode_p1)
+	if _view_toast_p2 != null:
+		_view_toast_p2.visible = _view_toast_p2_timer > 0.0
+		_view_toast_p2.text = "P2 VIEW: %s" % RaceLaunchConfig.camera_mode_name(cam_mode_p2)
+	if _bore_warn_p1 != null and active.has(p1_id):
+		var w1: String = _bore_warning_for(active[p1_id])
+		_bore_warn_p1.text = w1
+		_bore_warn_p1.visible = not w1.is_empty()
+	if _bore_warn_p2 != null and active.has(2):
+		var w2: String = _bore_warning_for(active[2])
+		_bore_warn_p2.text = w2
+		_bore_warn_p2.visible = not w2.is_empty()
+	# Keep keyboard focus off HUD controls during the race.
+	if not _finish_shown:
+		var fo: Control = get_viewport().gui_get_focus_owner()
+		if fo != null and not _is_inside_finish_overlay(fo):
+			fo.release_focus()

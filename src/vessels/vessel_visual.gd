@@ -17,6 +17,8 @@ var stats: VesselStats = null
 
 var _hull: Node3D = null
 var _rider: Node3D = null
+var _head: Node3D = null               # Racer head + helmet (hidden only from its own Pilot POV camera)
+var _head_peer_id: int = 0
 var _torso: Node3D = null
 var _arm_l: Node3D = null
 var _arm_r: Node3D = null
@@ -25,7 +27,8 @@ var _oar_l: Node3D = null            # Rubber Duck left mini-oar
 var _oar_r: Node3D = null            # Rubber Duck right mini-oar
 var _boost_aura: MeshInstance3D = null
 var _boost_aura_mat: StandardMaterial3D = null
-var _anchor_rig: Node3D = null       # Trailing chain + dark iron anchor
+var _anchor_rig: Node3D = null
+var _ram_prow: Node3D = null            # v0.2.1 Heavy Ram: 3D spiked battering prow on the bow       # Trailing chain + dark iron anchor
 
 var _rider_seat: Transform3D = Transform3D.IDENTITY
 var _flash_mats: Array[StandardMaterial3D] = []
@@ -79,6 +82,7 @@ func setup(p_vessel_id: String) -> void:
 	_build_paddles()
 	_build_boost_aura()
 	_build_anchor_rig()
+	_build_ram_prow()
 	_build_particles()
 	set_particle_scale(_particle_scale)
 
@@ -267,6 +271,8 @@ func _update_boost_aura(state: VesselState) -> void:
 		return
 	var active: bool = state.active_boost_type != VesselState.ITEM_NONE and state.active_boost_timer > 0.0
 	_boost_aura.visible = active
+	if _ram_prow != null:
+		_ram_prow.visible = active and state.active_boost_type == VesselState.ITEM_BOOST_MASS
 	if not active:
 		return
 	var col: Color = Color(0.1, 0.9, 1.0, 0.75)
@@ -460,8 +466,12 @@ func _build_racer() -> void:
 	_torso.name = "Torso"
 	_rider.add_child(_torso)
 	_add(_torso, _cyl(0.26, 0.32, 0.7), vest, Vector3(0.0, 0.35, 0.0))
-	_add(_torso, _sphere(0.22), skin, Vector3(0.0, 0.88, 0.0))
-	_add(_torso, _sphere(0.25), helmet, Vector3(0.0, 0.95, 0.02), Vector3.ZERO, Vector3(1.0, 0.8, 1.0))
+	_head = Node3D.new()
+	_head.name = "RacerHead"
+	_torso.add_child(_head)
+	_add(_head, _sphere(0.22), skin, Vector3(0.0, 0.88, 0.0))
+	_add(_head, _sphere(0.25), helmet, Vector3(0.0, 0.95, 0.02), Vector3.ZERO, Vector3(1.0, 0.8, 1.0))
+	_apply_head_layer()
 
 	# Articulated arms
 	_arm_l = Node3D.new()
@@ -610,3 +620,69 @@ func _build_particles() -> void:
 	_splash.position = Vector3(0.0, 0.1, 0.0)
 	_splash.mesh = pm
 	add_child(_splash)
+
+# ------------------------------------------------------------------------------
+# v0.2.1 Pilot POV: per-racer head render layer
+# ------------------------------------------------------------------------------
+## Render layer bit reserved for this racer's head (peer 1 -> layer 2, ... up to layer 20).
+static func head_layer_mask_for_peer(peer_id: int) -> int:
+	var bit: int = clampi(peer_id, 1, 19)
+	return 1 << bit
+
+## Puts this racer's head + helmet on its own render layer so only that racer's Pilot POV
+## camera can cull it, while every other camera still sees the head.
+func set_head_owner_peer(peer_id: int) -> void:
+	_head_peer_id = peer_id
+	_apply_head_layer()
+
+func _apply_head_layer() -> void:
+	if _head == null or _head_peer_id <= 0:
+		return
+	var mask: int = head_layer_mask_for_peer(_head_peer_id)
+	for c: Node in _head.get_children():
+		if c is VisualInstance3D:
+			(c as VisualInstance3D).layers = mask
+
+func get_head_node() -> Node3D:
+	return _head
+
+## Seat height (local y) used to place the Pilot POV eye point.
+func get_rider_seat_height() -> float:
+	return _rider_seat.origin.y
+
+# ------------------------------------------------------------------------------
+# v0.2.1 Heavy Ram: reinforced 3D battering ram / spiked prow on the bow
+# ------------------------------------------------------------------------------
+func _build_ram_prow() -> void:
+	_ram_prow = Node3D.new()
+	_ram_prow.name = "HeavyRamProw"
+	_ram_prow.visible = false
+	_hull.add_child(_ram_prow)
+	var iron: StandardMaterial3D = _mat(Color(0.30, 0.32, 0.36), 0.35)
+	iron.metallic = 0.85
+	var brass: StandardMaterial3D = _mat(Color(0.95, 0.70, 0.18), 0.3)
+	brass.metallic = 0.8
+	brass.emission_enabled = true
+	brass.emission = Color(0.9, 0.55, 0.1) * 0.35
+	var bow_z: float = -2.3
+	var base_y: float = 0.55
+	if vessel_id == VesselRoster.RUBBER_DUCK:
+		bow_z = -2.15
+		base_y = 0.6
+	elif vessel_id == VesselRoster.KAYAK:
+		bow_z = -2.45
+		base_y = 0.3
+	# Reinforced iron collar wrapped around the bow
+	_add(_ram_prow, _box(Vector3(1.25, 0.42, 0.55)), iron, Vector3(0.0, base_y, bow_z + 0.55))
+	_add(_ram_prow, _box(Vector3(1.32, 0.10, 0.60)), brass, Vector3(0.0, base_y + 0.24, bow_z + 0.55))
+	# Main battering spike pointing forward (-Z)
+	_add(_ram_prow, _cyl(0.0, 0.26, 1.25), iron, Vector3(0.0, base_y, bow_z - 0.35), Vector3(-PI / 2.0, 0.0, 0.0))
+	# Two side spikes angled outward
+	for sx: float in [-1.0, 1.0]:
+		_add(_ram_prow, _cyl(0.0, 0.15, 0.85), brass, Vector3(sx * 0.48, base_y + 0.02, bow_z - 0.05), Vector3(-PI / 2.0, sx * 0.45, 0.0))
+	# Rivets
+	for sx2: float in [-0.45, 0.0, 0.45]:
+		_add(_ram_prow, _sphere(0.06), brass, Vector3(sx2, base_y + 0.05, bow_z + 0.26))
+
+func is_ram_prow_visible() -> bool:
+	return _ram_prow != null and _ram_prow.visible

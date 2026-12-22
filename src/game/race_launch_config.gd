@@ -4,12 +4,23 @@ extends RefCounted
 
 enum PlayMode { SOLO, SPLIT_SCREEN, LAN_HOST, LAN_JOIN }
 
+## v0.2.1 camera views.
+enum CameraMode { CHASE = 0, PILOT_POV = 1, WIDE = 2 }
+
+static func camera_mode_name(mode: int) -> String:
+	match mode:
+		CameraMode.PILOT_POV: return "PILOT POV"
+		CameraMode.WIDE: return "WIDE"
+		_: return "CHASE"
+
 static var play_mode: PlayMode = PlayMode.SOLO
 static var p1_vessel_id: String = VesselRoster.LOG_FLUME
 static var p2_vessel_id: String = VesselRoster.RUBBER_DUCK
 static var lan_ip: String = "127.0.0.1"
 static var lan_port: int = GameConfig.DEFAULT_PORT
 static var quality_preset: QualitySettings.Preset = QualitySettings.Preset.MEDIUM
+## Default camera view chosen on the Main Menu (applied to P1 and P2 at race start).
+static var camera_mode: CameraMode = CameraMode.CHASE
 
 static func get_local_lan_ips() -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()

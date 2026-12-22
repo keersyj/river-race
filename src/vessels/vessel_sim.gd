@@ -73,6 +73,12 @@ const CAPSIZE_DRIFT_FRACTION: float = 0.7
 const CAPSIZE_DRAG: float = 1.2
 
 
+## v0.2.1 Tidal Bore: bow alignment (fwd · downstream tangent) needed for a clean launch.
+const BORE_BOW_ALIGN: float = 0.55
+const BORE_LAUNCH_VY: float = 8.2
+const BORE_BROADSIDE_ROLL_RATE: float = 7.0
+const BORE_BROADSIDE_SLOW: float = 3.0
+
 static func forward_of(yaw: float) -> Vector3:
 	return Vector3(-sin(yaw), 0.0, -cos(yaw))
 
@@ -161,6 +167,8 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 	var right: Vector3 = right_of(s.yaw)
 	var vel: Vector3 = Vector3(prev.velocity.x, 0.0, prev.velocity.z)
 	var flow: Vector3 = Vector3(rs.flow_velocity.x, 0.0, rs.flow_velocity.z)
+	if river != null and river.has_method(&"bore_surge_at"):
+		flow += river.call(&"bore_surge_at", rs, prev.tick)
 
 	var has_speed_boost: bool = s.active_boost_type == VesselState.ITEM_BOOST_SPEED and s.active_boost_timer > 0.0
 	var has_manoeuvre_boost: bool = s.active_boost_type == VesselState.ITEM_BOOST_MANOEUVRE and s.active_boost_timer > 0.0
@@ -269,6 +277,35 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 				s.trick_type = VesselState.TRICK_NONE
 				s.trick_progress = 0.0
 				s.trick_count = 0
+
+		# --- v0.2.1 Tidal Bore Wave: bow-first / hop = clean launch; broadside = heavy roll slam ---
+		if river != null and river.has_method(&"bore_strength_at") and not s.finished:
+			var bore_tick: int = prev.tick
+			var bore_b: float = float(river.call(&"bore_strength_at", rs.progress_s, bore_tick))
+			var bore_crest_s: float = float(river.call(&"bore_s_at_tick", bore_tick))
+			# Rising (upstream-facing) front face of the crest, where the wave hits an oncoming boat.
+			var on_front: bool = bore_b >= 0.22 and bore_b <= 0.85 and rs.progress_s <= bore_crest_s
+			if on_front:
+				var bow_align: float = fwd.dot(rs.tangent)
+				if input.hop_pressed or bow_align >= BORE_BOW_ALIGN:
+					# Clean launch over the crest: big air, ready for a mid-air trick.
+					if not airborne or vy < BORE_LAUNCH_VY:
+						if not airborne:
+							s.air_time = 0.0
+							s.trick_type = VesselState.TRICK_NONE
+							s.trick_progress = 0.0
+							s.trick_count = 0
+						airborne = true
+						vy = maxf(vy, BORE_LAUNCH_VY * (1.12 if input.hop_pressed else 1.0))
+					s.roll_rate *= 0.6
+				elif not airborne:
+					# Broadside / skew: the wall of water slams the hull sideways.
+					var river_right: Vector3 = Vector3.UP.cross(rs.tangent).normalized()
+					var side_amt: float = fwd.dot(river_right)
+					var slam_sign: float = signf(side_amt) if absf(side_amt) > 0.05 else 1.0
+					var skew: float = clampf(1.0 - maxf(bow_align, 0.0) / BORE_BOW_ALIGN, 0.35, 1.0)
+					s.roll_rate += slam_sign * BORE_BROADSIDE_ROLL_RATE * skew * stab_scale * bore_b * dt * 12.0
+					vel += -rs.tangent * BORE_BROADSIDE_SLOW * bore_b * dt * 6.0
 
 		# --- Mid-Air Tricks ---
 		var cur_height: float = maxf(prev.position.y - rs.water_height, 0.0)

@@ -565,3 +565,113 @@ func update_props(time_sec: float, buoy_cooldowns: Dictionary = {}, mine_cooldow
 			mn.visible = true
 			mn.position.y = sin(time_sec * 2.1 + float(j) * 1.7) * 0.14
 			mn.rotation.z = sin(time_sec * 1.5 + float(j)) * 0.10
+
+# ------------------------------------------------------------------------------
+# v0.2.1 Tidal Bore Wave visual: sweeping foamy white/turquoise wall of water
+# ------------------------------------------------------------------------------
+var _bore_root: Node3D = null
+var _bore_mesh: MeshInstance3D = null
+var _bore_foam: MeshInstance3D = null
+var _bore_built_s: float = -9999.0
+
+func _build_tidal_bore() -> void:
+	_bore_root = Node3D.new()
+	_bore_root.name = "TidalBoreWave"
+	add_child(_bore_root)
+	var wall_mat: StandardMaterial3D = StandardMaterial3D.new()
+	wall_mat.albedo_color = Color(0.62, 0.95, 0.97, 0.97)
+	wall_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wall_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wall_mat.vertex_color_use_as_albedo = true
+	wall_mat.roughness = 0.25
+	wall_mat.emission_enabled = true
+	wall_mat.emission = Color(0.25, 0.75, 0.85)
+	wall_mat.emission_energy_multiplier = 0.55
+	wall_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_bore_mesh = MeshInstance3D.new()
+	_bore_mesh.name = "BoreWall"
+	_bore_mesh.material_override = wall_mat
+	_bore_root.add_child(_bore_mesh)
+
+	var foam_mat: StandardMaterial3D = StandardMaterial3D.new()
+	foam_mat.albedo_color = Color(0.98, 1.0, 1.0, 0.96)
+	foam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	foam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	foam_mat.roughness = 0.6
+	foam_mat.emission_enabled = true
+	foam_mat.emission = Color(0.9, 1.0, 1.0)
+	foam_mat.emission_energy_multiplier = 0.8
+	foam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_bore_foam = MeshInstance3D.new()
+	_bore_foam.name = "BoreFoamCrest"
+	_bore_foam.material_override = foam_mat
+	_bore_root.add_child(_bore_foam)
+
+## Rebuilds the bore wall so it spans the full local river width and follows the spline curvature.
+func _rebuild_bore_geometry(bore_s: float) -> void:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var foam: SurfaceTool = SurfaceTool.new()
+	foam.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cols: int = 28
+	var rows: int = 6
+	var half_band: float = ThamesRiverFlowField.BORE_BAND_M * 0.5
+	var crest_h: float = ThamesRiverFlowField.BORE_CREST_HEIGHT
+	var grid: Array = []
+	for j: int in range(rows + 1):
+		var v: float = float(j) / float(rows)   # 0 = upstream foot, 1 = downstream tail
+		var ds: float = lerpf(-half_band, half_band, v)
+		var prof: float = 0.5 * (1.0 + cos(PI * ds / half_band))
+		# Steeper upstream face, trailing foam behind the crest.
+		# Visual wall exaggerated (x1.45) with a steep upstream face so it reads as a wall of water.
+		var hgt: float = crest_h * 1.45 * pow(prof, 0.45 if ds < 0.0 else 1.1)
+		var row: Array = []
+		for i: int in range(cols + 1):
+			var lat: float = lerpf(-1.02, 1.02, float(i) / float(cols))
+			# Sweeping curve: the middle of the wave leads slightly upstream.
+			var curve: float = -2.2 * (1.0 - lat * lat)
+			var p: Vector3 = flow_field.point_at(bore_s + ds + curve, lat)
+			var ripple: float = 0.12 * sin(float(i) * 1.7 + v * 5.0)
+			row.append(Vector3(p.x, hgt + ripple * prof - 0.15, p.z))
+		grid.append(row)
+	for j: int in range(rows):
+		for i: int in range(cols):
+			var a: Vector3 = grid[j][i]
+			var b: Vector3 = grid[j][i + 1]
+			var c: Vector3 = grid[j + 1][i]
+			var d: Vector3 = grid[j + 1][i + 1]
+			for tri: Array in [[a, c, b], [b, c, d]]:
+				for vtx: Vector3 in tri:
+					var shade: float = clampf(vtx.y / crest_h, 0.0, 1.0)
+					st.set_color(Color(0.35 + 0.65 * shade, 0.8 + 0.2 * shade, 0.9 + 0.1 * shade, 0.55 + 0.4 * shade))
+					st.add_vertex(vtx)
+	# Foam cap along the crest line + churning foam skirt on the upstream face
+	var crest_row: Array = grid[rows / 2]
+	for i: int in range(cols):
+		var a2: Vector3 = crest_row[i]
+		var b2: Vector3 = crest_row[i + 1]
+		var up_a: Vector3 = a2 + Vector3(0.0, 0.35, 0.0)
+		var up_b: Vector3 = b2 + Vector3(0.0, 0.35, 0.0)
+		for vtx2: Vector3 in [a2, up_a, b2, b2, up_a, up_b]:
+			foam.set_color(Color.WHITE)
+			foam.add_vertex(vtx2 + Vector3(0.0, -0.25, 0.0))
+	st.generate_normals()
+	foam.generate_normals()
+	_bore_mesh.mesh = st.commit()
+	_bore_foam.mesh = foam.commit()
+	_bore_built_s = bore_s
+
+## Positions / animates the Tidal Bore Wave for the current simulation tick.
+func update_tidal_bore(tick: int, time_sec: float) -> void:
+	if flow_field == null:
+		return
+	if _bore_root == null:
+		_build_tidal_bore()
+	var bs: float = flow_field.bore_s_at_tick(tick)
+	if absf(bs - _bore_built_s) > 1.5 or _bore_mesh.mesh == null:
+		_rebuild_bore_geometry(bs)
+	# Slide the built geometry along the spline between rebuilds.
+	var shift: float = bs - _bore_built_s
+	var t: Vector3 = flow_field.tangent_at_s(bs)
+	_bore_root.position = t * shift + Vector3(0.0, 0.08 * sin(time_sec * 5.0), 0.0)
+	_bore_root.visible = bs > -30.0 and bs < flow_field.get_length() + 60.0

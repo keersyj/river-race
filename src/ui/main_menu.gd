@@ -22,6 +22,7 @@ var _quality_preset: QualitySettings.Preset = RaceLaunchConfig.quality_preset
 var _vessel_buttons: Dictionary = {}
 var _p2_option: OptionButton = null
 var _quality_option: OptionButton = null
+var _camera_option: OptionButton = null
 var _ip_input: LineEdit = null
 var _lan_ip_label: Label = null
 var _status_label: Label = null
@@ -113,7 +114,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "Sprint 0 Playtest (The Thames)  •  1.8 km Point-to-Point  •  3 Timed Sections  •  60 Hz Physics"
+	subtitle.text = "v0.2.1 Playtest (The Thames)  •  1.8 km Point-to-Point  •  3 Timed Sections  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
@@ -337,6 +338,27 @@ func _build_ui() -> void:
 	_quality_option.item_selected.connect(_on_quality_selected)
 	q_row.add_child(_quality_option)
 
+	# v0.2.1 default camera view selector
+	var cam_row: HBoxContainer = HBoxContainer.new()
+	cam_row.add_theme_constant_override(&"separation", 10)
+	right_v.add_child(cam_row)
+
+	var cam_lbl: Label = Label.new()
+	cam_lbl.text = "Camera View:"
+	cam_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cam_lbl.add_theme_font_size_override(&"font_size", 15)
+	cam_lbl.add_theme_color_override(&"font_color", Color(0.90, 0.96, 1.0))
+	cam_row.add_child(cam_lbl)
+
+	_camera_option = OptionButton.new()
+	_camera_option.custom_minimum_size = Vector2(230, 36)
+	_camera_option.add_item("Chase  (Behind Boat)", RaceLaunchConfig.CameraMode.CHASE)
+	_camera_option.add_item("Pilot POV  (First-Person)", RaceLaunchConfig.CameraMode.PILOT_POV)
+	_camera_option.add_item("Wide  (High & Far)", RaceLaunchConfig.CameraMode.WIDE)
+	_camera_option.select(int(RaceLaunchConfig.camera_mode))
+	_camera_option.item_selected.connect(_on_camera_selected)
+	cam_row.add_child(_camera_option)
+
 	_status_label = Label.new()
 	_status_label.text = ""
 	_status_label.add_theme_font_size_override(&"font_size", 13)
@@ -353,14 +375,21 @@ func _build_ui() -> void:
 	legend_panel.add_child(legend_v)
 
 	var p1_ctrl: Label = Label.new()
-	p1_ctrl.text = "P1: WASD Move • Shift Drift/Spin • Space Hop/Flip • Q/E Lean/Roll • F/RMB Boost • Tab/X Item • Stop+Hold R Remove Hook/Anchor"
+	p1_ctrl.text = "P1: WASD Move • Shift Drift/Spin • Space Hop/Flip • Q/E Lean/Roll • F/RMB Boost • Tab/X Item • Stop+Hold R Clear Hook/Anchor • V/C Camera View"
 	p1_ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p1_ctrl.add_theme_font_size_override(&"font_size", 13)
 	p1_ctrl.add_theme_color_override(&"font_color", Color(0.90, 0.97, 1.0))
 	legend_v.add_child(p1_ctrl)
 
 	var p2_ctrl: Label = Label.new()
-	p2_ctrl.text = "P2 SPLIT: Arrows Move • RShift Drift/Spin • . Hop/Flip • ,/' Lean/Roll • Enter/RCtrl Boost • / Item • Stop+Hold Backspace Clear"
+	p2_ctrl.text = "P2 SPLIT: Arrows or I/J/K/L Move • RShift Drift/Spin • . Hop/Flip • ,/' Lean/Roll • Enter/RCtrl Boost • / Item • Stop+Hold Backspace Clear • M Camera View"
+
+	var pad_ctrl: Label = Label.new()
+	pad_ctrl.text = "GAMEPAD: Left Stick Move • A Hop/Flip • B Drift/Spin • LB/RB Lean/Roll • RT or X Boost • LT or Y Item • L3 (click stick) Clear Hook/Anchor   |   Split: 1 pad = P2 (P1 keyboard), 2 pads = P1 + P2"
+	pad_ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pad_ctrl.add_theme_font_size_override(&"font_size", 12)
+	pad_ctrl.add_theme_color_override(&"font_color", Color(0.98, 0.88, 0.60))
+	legend_v.add_child(pad_ctrl)
 	p2_ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p2_ctrl.add_theme_font_size_override(&"font_size", 13)
 	p2_ctrl.add_theme_color_override(&"font_color", Color(0.74, 0.90, 0.98))
@@ -391,6 +420,9 @@ func _on_p2_vessel_selected(idx: int) -> void:
 	if idx >= 0 and idx < VesselRoster.STARTER_IDS.size():
 		_p2_vessel_id = VesselRoster.STARTER_IDS[idx]
 		RaceLaunchConfig.p2_vessel_id = _p2_vessel_id
+
+func _on_camera_selected(idx: int) -> void:
+	RaceLaunchConfig.camera_mode = clampi(idx, 0, 2) as RaceLaunchConfig.CameraMode
 
 func _on_quality_selected(idx: int) -> void:
 	_quality_preset = idx as QualitySettings.Preset

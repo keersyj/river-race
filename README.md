@@ -40,6 +40,18 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 | **Flume Frenzy** | Playful arcade |
 | **Downriver Dash** | Simple and descriptive |
 
+## v0.2.1 Playtest Release (The Thames)
+- **Course Overview Minimap:** live on-screen map of the whole Thames with Start, Section splits, Finish, every racer (local players ringed with heading chevron, capsized boats pulse red), the moving Tidal Bore wave bar, yellow Hook lines and orange Anchor rings.
+- **Camera Views:** Chase (default), **Pilot POV** first-person over the bow, and Wide. Press `V`/`C` (P1) or `M` (P2 split-screen, independent) to cycle; choose the default view on the Main Menu.
+- **Split-Screen Input Fix:** physical key polling, no HUD focus stealing (Tab is P1's item key), alternate P2 **`I`/`J`/`K`/`L`** layout, and gamepad support (1 pad = P2, 2 pads = P1 + P2).
+- **Tidal Bore Wave:** a deterministic foamy wall of water rolling upstream along the Thames; meet it bow-first or hop (`Space`) to launch over the crest, broadside hits slam your roll. HUD warns `TIDAL BORE AHEAD!` within 120 m.
+- **Hook & Heavy Ram visuals:** curved metallic grappling hook at the end of the Hook rope; 3D spiked battering prow on the bow during Heavy Ram.
+
+### Controls added in v0.2.1
+- **Camera:** `V` / `C` cycle P1 view • `M` / `Numpad 0` cycle P2 view
+- **P2 alternate:** `I`/`K` throttle/brake • `J`/`L` steer left/right
+- **Gamepad:** Left Stick move • `A` hop/flip • `B` drift/spin • `LB`/`RB` lean/roll • `RT`/`X` boost • `LT`/`Y` item • `L3` clear Hook/Anchor
+
 ## v0.2.0 Playtest Release (The Thames)
 Built with Jasper & Greg's playtest feedback (22 December 2026):
 - **Animated paddling on every vessel:** chunky wooden canoe paddle (Log Flume), twin mini-oars (Rubber Duck), and double-bladed alternating figure-8 stroke (Kayak), with paddle water splashes.
@@ -54,4 +66,4 @@ Built with Jasper & Greg's playtest feedback (22 December 2026):
 - **Player 2 (Split-Screen):** `Arrow Keys` Move • `Right-Shift` Drift / 360 Spin • `.` Hop / Backflip • `, / '` Counter-Lean / Barrel Roll • `Enter` / `Right-Ctrl` Boost • `/` Use Power-Up • Stop paddling + Hold `Backspace` (2.5 s) to remove Hook/Anchor
 
 ## Status
-**v0.2.0 released** on Godot 4.7.2 with 354/354 automated tests passing across all 6 test suites (contracts, river/water, 60 Hz UDP netcode at 150 ms RTT + 2% packet loss, vessels, integration, and v0.2.0 features).
+**v0.2.1 released** on Godot 4.7.2 with all automated tests passing across all 7 test suites (contracts, river/water, 60 Hz UDP netcode at 150 ms RTT + 2% packet loss, vessels, integration, and v0.2.0 features).

@@ -23,7 +23,7 @@ extends RiverFlowField
 ## Course identity mixed into course_hash().
 const COURSE_ID: String = "thames"
 ## Version of the course data/algorithm; bump if the river shape or flow rules change.
-const COURSE_DATA_VERSION: int = 2
+const COURSE_DATA_VERSION: int = 3  # v0.2.1: upstream Tidal Bore Wave
 
 ## Centreline control points (x, z), world metres. +X is world right at the start,
 ## the river flows toward -Z at the start (Godot forward).
@@ -428,6 +428,11 @@ func _sample(pos: Vector3, tick: int) -> RiverSample:
 	if tick >= 0:
 		var t: float = float(tick) * GameConfig.TICK_DT
 		h += RIPPLE_TICK_AMPLITUDE * sin(s * 0.35 - t * 2.2 + lat_m * 0.25)
+		# v0.2.1 Tidal Bore Wave: dramatic rolling crest + churning turbulence inside the ~20 m band.
+		var bore: float = bore_strength_at(s, tick)
+		if bore > 0.0 and r.in_river:
+			h += BORE_CREST_HEIGHT * bore
+			r.turbulence = clampf(r.turbulence + BORE_TURBULENCE * bore, 0.0, 1.0)
 	r.water_height = h
 	r.nearest_center.y = 0.0
 	return r
@@ -669,3 +674,59 @@ func get_river_mines() -> Array[Dictionary]:
 				"pos": point_at(s_pos, lat),
 			})
 	return _mines_cache
+
+# ---------------------------------------------------------------------------------------------
+# v0.2.1 Tidal Bore Wave (Greg, 22 Dec 2026): "at least 1 tidal bore wave to negotiate on the Thames"
+# ---------------------------------------------------------------------------------------------
+## Deterministic upstream-travelling tidal bore. Starts at BORE_START_S and rolls UPSTREAM
+## (decreasing s) at BORE_SPEED m/s, wrapping from BORE_MIN_S back to BORE_MAX_S so every racer
+## meets at least one bore during a normal ~70-90 s descent.
+const BORE_START_S: float = 1350.0
+const BORE_SPEED: float = 14.0
+const BORE_MIN_S: float = -40.0
+const BORE_MAX_S_PAD: float = 90.0
+## Full width (m) of the crest band along the centreline.
+const BORE_BAND_M: float = 20.0
+## Crest height above the normal water surface (m).
+const BORE_CREST_HEIGHT: float = 2.4
+## Extra turbulence at the crest.
+const BORE_TURBULENCE: float = 0.55
+## Peak upstream surge speed (m/s) felt by boats inside the band.
+const BORE_SURGE_SPEED: float = 5.5
+
+func bore_max_s() -> float:
+	return _length + BORE_MAX_S_PAD
+
+## Centreline distance (m) of the bore crest at a simulation tick.
+func bore_s_at_tick(tick: int) -> float:
+	var span: float = bore_max_s() - BORE_MIN_S
+	var travelled: float = BORE_SPEED * float(maxi(tick, 0)) * GameConfig.TICK_DT
+	return BORE_MIN_S + fposmod(BORE_START_S - travelled - BORE_MIN_S, span)
+
+## 0..1 crest profile at centreline distance s (1 at the crest, 0 outside the band).
+func bore_strength_at(s: float, tick: int) -> float:
+	var half: float = BORE_BAND_M * 0.5
+	var d: float = s - bore_s_at_tick(tick)
+	if absf(d) >= half:
+		return 0.0
+	return 0.5 * (1.0 + cos(PI * d / half))
+
+## Signed gap (m) from a boat at progress_s to the bore crest: positive = bore is downstream
+## (ahead of a boat racing downstream). Accounts for the wrap-around.
+func bore_gap_ahead(progress_s: float, tick: int) -> float:
+	var span: float = bore_max_s() - BORE_MIN_S
+	var d: float = bore_s_at_tick(tick) - progress_s
+	if d < -span * 0.5:
+		d += span
+	elif d > span * 0.5:
+		d -= span
+	return d
+
+## Upstream surge velocity (world space) felt at a position; zero outside the band.
+func bore_surge_at(rs: RiverSample, tick: int) -> Vector3:
+	if rs == null or not rs.in_river:
+		return Vector3.ZERO
+	var b: float = bore_strength_at(rs.progress_s, tick)
+	if b <= 0.0:
+		return Vector3.ZERO
+	return -rs.tangent * BORE_SURGE_SPEED * b
