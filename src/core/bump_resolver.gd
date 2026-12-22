@@ -131,9 +131,19 @@ static func resolve(a: VesselState, stats_a: VesselStats, b: VesselState, stats_
 	if closing > 0.0:
 		ea.impact_speed = closing
 		eb.impact_speed = closing
-		var j: float = (1.0 + BUMP_RESTITUTION) * closing / inv_sum
-		ea.impulse = -n * j / ma
-		eb.impulse = n * j / mb
+		# v0.3.1: Strong mass-ratio launch boost (strictly horizontal momentum-conserving!)
+		# plus upward airborne launch_vy when a heavy vessel rams a lighter vessel!
+		var ratio_b_hit: float = clampf(ma / mb, 0.5, 4.0)
+		var ratio_a_hit: float = clampf(mb / ma, 0.5, 4.0)
+		var mass_mismatch: float = maxf(ratio_b_hit, ratio_a_hit)
+		var boost_j: float = 1.0 + 0.40 * maxf(mass_mismatch - 1.0, 0.0)
+		var j: float = (1.0 + BUMP_RESTITUTION) * closing * boost_j / inv_sum
+		ea.impulse = -n * (j / ma)
+		eb.impulse = n * (j / mb)
+		if closing >= 1.5 and ratio_b_hit >= 1.35:
+			eb.launch_vy = clampf(1.9 + closing * 0.48 * clampf(ratio_b_hit - 0.8, 0.35, 2.6), 2.3, 6.8)
+		if closing >= 1.5 and ratio_a_hit >= 1.35:
+			ea.launch_vy = clampf(1.9 + closing * 0.48 * clampf(ratio_a_hit - 0.8, 0.35, 2.6), 2.3, 6.8)
 		var va_towards: float = a.velocity.dot(n)
 		var vb_towards: float = -b.velocity.dot(n)
 		ea.is_rammer = va_towards > vb_towards
@@ -174,6 +184,9 @@ static func resolve(a: VesselState, stats_a: VesselStats, b: VesselState, stats_
 			var dir_a: float = signf(base_ra) if absf(base_ra) > 0.01 else -1.0
 			var extra_a: float = (UPSET_DECISIVE_KICK * closing * dir_a) if eb.is_upset else 0.0
 			ea.roll_nudge = (base_ra * LOSER_ROLL_MULT + extra_a) * angle_mult_a
+		# v0.3.1: Defer capsize torque to post-bump water deceleration / splashdown arrest
+		ea.decel_roll_torque = ea.roll_nudge * 2.2
+		eb.decel_roll_torque = eb.roll_nudge * 2.2
 	return out
 
 static func _roll_nudge(s: VesselState, stats: VesselStats, impulse: Vector3, is_rammer: bool) -> float:
@@ -186,5 +199,12 @@ static func _roll_nudge(s: VesselState, stats: VesselStats, impulse: Vector3, is
 static func apply(state: VesselState, ev: BumpEvent) -> void:
 	state.position += ev.separation
 	state.velocity += ev.impulse
-	state.roll_rate += ev.roll_nudge
+	if ev.launch_vy > 0.0:
+		state.velocity.y = maxf(state.velocity.y, ev.launch_vy)
+	# Apply only a moderate initial impact stagger (25%) so contact NEVER instantly capsizes on frame 1;
+	# the violent post-bump water deceleration / splashdown applies the full decel_roll_torque!
+	state.roll_rate += ev.roll_nudge * 0.25
+	if absf(ev.decel_roll_torque) > 0.15:
+		state.bump_skid_timer = 1.15
+		state.bump_decel_torque = ev.decel_roll_torque
 	state.speed = Vector3(state.velocity.x, 0.0, state.velocity.z).length()

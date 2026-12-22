@@ -29,3 +29,7 @@ var win_probability: float = 0.5
 var won_collision: bool = false
 ## True if this vessel won as the statistical underdog (e.g. Kayak upsetting a Log Flume!).
 var is_upset: bool = false
+## Deferred roll torque applied during violent post-bump water deceleration / splashdown (v0.3.1).
+var decel_roll_torque: float = 0.0
+## Vertical airborne launch speed (m/s) when a heavy vessel rams a lighter vessel (v0.3.1).
+var launch_vy: float = 0.0

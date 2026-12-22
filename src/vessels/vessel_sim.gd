@@ -171,6 +171,10 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 			s.anchored = false
 	if s.mine_hit_timer > 0.0:
 		s.mine_hit_timer = maxf(s.mine_hit_timer - dt, 0.0)
+	if s.bump_skid_timer > 0.0:
+		s.bump_skid_timer = maxf(s.bump_skid_timer - dt, 0.0)
+		if s.bump_skid_timer <= 0.0001:
+			s.bump_decel_torque = 0.0
 	if s.dodge_popup_timer > 0.0:
 		s.dodge_popup_timer = maxf(s.dodge_popup_timer - dt, 0.0)
 		if s.dodge_popup_timer <= 0.0:
@@ -186,6 +190,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 	var fwd: Vector3 = forward_of(s.yaw)
 	var right: Vector3 = right_of(s.yaw)
 	var vel: Vector3 = Vector3(prev.velocity.x, 0.0, prev.velocity.z)
+	var vel_before_step: Vector3 = vel
 	var flow: Vector3 = Vector3(rs.flow_velocity.x, 0.0, rs.flow_velocity.z)
 	if river != null and river.has_method(&"bore_surge_at"):
 		flow += river.call(&"bore_surge_at", rs, prev.tick)
@@ -489,6 +494,27 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		if bank_hit_speed > BANK_HIT_MIN_SPEED:
 			var away_b: float = _toward_centre_lateral_sign(rs, prev.position)
 			s.roll_rate += away_b * BANK_ROLL_KICK * bank_hit_speed / 10.0 * stab_scale
+
+		# --- v0.3.1: Strong Whirlpool outer-rim slingshot boost + inner-core capsize torque ---
+		if not airborne and not s.finished and river != null and river.has_method(&"sample_whirlpool_zone"):
+			var wp_z: Dictionary = river.call(&"sample_whirlpool_zone", prev.position)
+			var zone: String = str(wp_z.get("zone", "none"))
+			var w_int: float = float(wp_z.get("intensity", 0.0))
+			var w_dir: float = float(wp_z.get("spin_dir", 1.0))
+			if zone == "rim" and w_int > 0.20:
+				s.landing_boost_timer = maxf(s.landing_boost_timer, 0.55)
+				vel += fwd * (4.5 * w_int * dt)
+			elif zone == "core":
+				var escape_mult: float = 0.42 if can_boost else 1.0
+				roll_acc += w_dir * (14.5 + 11.5 * w_int) * stab_scale * escape_mult
+				s.yaw_rate += w_dir * (3.8 * w_int) * dt
+
+		# --- v0.3.1: Post-bump violent water deceleration drives capsize ---
+		if s.bump_skid_timer > 0.0 and absf(s.bump_decel_torque) > 0.1 and not airborne:
+			var decel_mag: float = (vel_before_step - vel).length() / maxf(dt, 0.001)
+			var decel_scale: float = clampf(decel_mag / 5.5, 0.45, 2.8)
+			roll_acc += s.bump_decel_torque * decel_scale
+
 		roll_acc += lean * LEAN_TORQUE
 		roll_acc += steer * COUNTER_STEER_TORQUE
 
@@ -506,6 +532,9 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 			vy = 0.0
 			s.position.y = rs_after.water_height
 			var landed_peak: float = s.peak_air_height
+			# v0.3.1: Splashdown arrest after a heavy bump launch triggers violent roll tip!
+			if s.bump_skid_timer > 0.0 and absf(s.bump_decel_torque) > 0.1 and not s.capsized and not s.finished:
+				s.roll_rate += s.bump_decel_torque * 0.72
 			if not s.capsized and not s.finished:
 				var incomplete_trick: bool = (s.trick_type != VesselState.TRICK_NONE) and (s.trick_progress > 0.15) and (s.trick_progress < 0.85)
 				var vel_horiz: Vector3 = Vector3(vel.x, 0.0, vel.z)
@@ -562,6 +591,8 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 			s.peak_air_height = 0.0
 			s.capsize_timer = stats.capsize_recovery_sec
 			s.roll_rate = 0.0
+			s.bump_skid_timer = 0.0
+			s.bump_decel_torque = 0.0
 			s.is_paddling = false
 			airborne = false
 			vy = 0.0

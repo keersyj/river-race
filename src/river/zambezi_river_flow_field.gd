@@ -443,18 +443,18 @@ func _sample(pos: Vector3, tick: int) -> RiverSample:
 			var r_norm: float = dist / maxf(wp_r, 0.1)
 			var dir_out: Vector3 = d_wp / maxf(dist, 0.05) if dist > 0.05 else right
 			var tang_v: Vector3 = Vector3(-dir_out.z, 0.0, dir_out.x) * spin_dir
-			if r_norm >= 0.52:
-				# Outer rim: exhilarating slingshot speed boost!
-				var rim_f: float = 1.0 - absf(r_norm - 0.92) / 0.53
+			if r_norm >= 0.50:
+				# Outer rim: dramatic high-speed slingshot boost!
+				var rim_f: float = 1.0 - absf(r_norm - 0.90) / 0.55
 				rim_f = clampf(rim_f, 0.0, 1.0)
-				flow_vel += tang_v * (4.8 * rim_f) + tangent * (3.2 * rim_f)
-				turb += 0.18 * rim_f
+				flow_vel += tang_v * (9.5 * rim_f) + tangent * (6.5 * rim_f)
+				turb += 0.24 * rim_f
 			else:
-				# Vortex centre: strong inward suction, violent swirl, funnel depression & heavy capsize roll!
-				var core_f: float = 1.0 - (r_norm / 0.52)
-				flow_vel += (-dir_out) * (4.8 * (0.35 + 0.65 * core_f)) + tang_v * (5.5 * (0.4 + 0.6 * core_f))
-				turb += 0.78 * (0.45 + 0.55 * core_f)
-				h -= 0.75 * core_f
+				# Vortex centre: powerful inward suction, violent swirl, deep funnel depression & heavy capsize risk!
+				var core_f: float = 1.0 - (r_norm / 0.50)
+				flow_vel += (-dir_out) * (8.5 * (0.40 + 0.60 * core_f)) + tang_v * (9.2 * (0.45 + 0.55 * core_f))
+				turb += 0.95 * (0.50 + 0.50 * core_f)
+				h -= 1.45 * core_f
 
 	var r: RiverSample = RiverSample.new()
 	r.in_river = in_river
@@ -672,3 +672,22 @@ func get_river_mines() -> Array[Dictionary]:
 				"pos": point_at(s_pos, lat),
 			})
 	return _mines_cache
+
+## Returns whirlpool interaction zone at world position:
+##   {"zone": "none"|"rim"|"core", "intensity": float, "spin_dir": float, "center": Vector3, "radius": float}
+func sample_whirlpool_zone(pos: Vector3) -> Dictionary:
+	for wp: Dictionary in get_whirlpools():
+		var wp_pos: Vector3 = wp["pos"]
+		var wp_r: float = float(wp["radius"])
+		var spin_dir: float = float(wp["spin_dir"])
+		var d_wp: Vector3 = Vector3(pos.x - wp_pos.x, 0.0, pos.z - wp_pos.z)
+		var dist: float = d_wp.length()
+		if dist < wp_r * 1.45:
+			var r_norm: float = dist / maxf(wp_r, 0.1)
+			if r_norm < 0.50:
+				var core_f: float = clampf(1.0 - r_norm / 0.50, 0.0, 1.0)
+				return {"zone": "core", "intensity": core_f, "spin_dir": spin_dir, "center": wp_pos, "radius": wp_r}
+			var rim_f: float = clampf(1.0 - absf(r_norm - 0.90) / 0.55, 0.0, 1.0)
+			if rim_f > 0.15:
+				return {"zone": "rim", "intensity": rim_f, "spin_dir": spin_dir, "center": wp_pos, "radius": wp_r}
+	return {"zone": "none", "intensity": 0.0, "spin_dir": 1.0, "center": Vector3.ZERO, "radius": 0.0}

@@ -269,25 +269,13 @@ func _build_bridges() -> void:
 			_box(bridge, Vector3(3.0, deck_y, depth + 1.0), Vector3(px, deck_y * 0.5 - 0.5, 0.0), stone_dark)
 			# Cutwater noses.
 			_box(bridge, Vector3(1.6, deck_y - 1.0, depth + 3.0), Vector3(px, (deck_y - 1.0) * 0.5 - 0.5, 0.0), stone_dark)
-		# Arches: half-torus segments between piers.
+		# Clean high stone girders & spandrel brackets under the deck (wide open river clearance, no hanging loops!)
 		for a: int in pier_x.size() - 1:
 			var x0: float = pier_x[a] + 1.5
 			var x1: float = pier_x[a + 1] - 1.5
-			var radius: float = (x1 - x0) * 0.5
 			var cx: float = (x0 + x1) * 0.5
-			var arch: MeshInstance3D = MeshInstance3D.new()
-			var tm: TorusMesh = TorusMesh.new()
-			tm.inner_radius = maxf(radius - 1.0, 0.2)
-			tm.outer_radius = radius
-			tm.rings = 24
-			tm.ring_segments = 8
-			arch.mesh = tm
-			arch.material_override = stone
-			# Torus lies in XZ by default; stand it up in the XY plane.
-			arch.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-			arch.scale = Vector3(1.0, depth / maxf(radius, 0.1) * 0.5, 0.55)
-			arch.position = Vector3(cx, deck_y - 0.5 - radius * 0.55, 0.0)
-			bridge.add_child(arch)
+			var span_w: float = maxf(x1 - x0, 1.0)
+			_box(bridge, Vector3(span_w, 0.55, depth - 0.8), Vector3(cx, deck_y - 0.72, 0.0), stone)
 		# Lamp posts on the parapets.
 		var lamp: StandardMaterial3D = _mat(Color(0.12, 0.14, 0.16), 0.5)
 		for lx: float in [-hw * 0.7, 0.0, hw * 0.7]:
@@ -381,13 +369,40 @@ func _build_finish() -> void:
 # v0.2.0 River Props: Jump Ramps, Floating Power-Up Buoys & Floating Spiked River Mines
 # ---------------------------------------------------------------------------------------------
 
-func _build_jump_ramps() -> void:
-	var wood: StandardMaterial3D = _mat(Color(0.62, 0.38, 0.18), 0.8)
-	var pontoon: StandardMaterial3D = _mat(Color(0.95, 0.45, 0.08), 0.45)
-	var chevron: StandardMaterial3D = _mat(Color(1.0, 0.92, 0.12), 0.3)
-	chevron.emission_enabled = true
-	chevron.emission = Color(1.0, 0.82, 0.08) * 0.55
+func _make_standing_wave_mesh(half_w: float, length: float) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cols: int = 12
+	var rows: int = 10
+	for r: int in range(rows + 1):
+		var v: float = float(r) / float(rows)
+		# Smooth natural foaming standing-wave / weir crest rising downstream (-Z is forward)
+		var z: float = lerpf(length * 0.5, -length * 0.5, v)
+		var crest_h: float = sin(v * PI) * 1.15 * pow(v, 0.45)
+		for c: int in range(cols + 1):
+			var u: float = float(c) / float(cols)
+			var lat: float = u * 2.0 - 1.0
+			var edge: float = clampf(1.0 - pow(absf(lat), 3.2), 0.0, 1.0)
+			var x: float = lat * half_w
+			var y: float = crest_h * (0.35 + 0.65 * edge) - 0.05
+			st.set_uv(Vector2(u, 1.0 - v))
+			st.set_color(Color(edge, v, 0.0, 1.0))
+			st.add_vertex(Vector3(x, y, z))
+	var stride: int = cols + 1
+	for r: int in range(rows):
+		for c: int in range(cols):
+			var i00: int = r * stride + c
+			var i10: int = i00 + 1
+			var i01: int = (r + 1) * stride + c
+			var i11: int = i01 + 1
+			st.add_index(i00); st.add_index(i10); st.add_index(i11)
+			st.add_index(i00); st.add_index(i11); st.add_index(i01)
+	st.generate_normals()
+	return st.commit()
 
+func _build_jump_ramps() -> void:
+	# v0.3.1 (Greg): Clean foaming standing-wave / natural weir water crests — zero wooden boards/planks!
+	var wf_shader: Shader = load("res://shaders/waterfall.gdshader") as Shader
 	for ramp: Dictionary in flow_field.get_jump_ramps():
 		var idx: int = int(ramp["index"])
 		var s_pos: float = float(ramp["s"])
@@ -401,21 +416,15 @@ func _build_jump_ramps() -> void:
 		add_child(root_node)
 		_place(root_node, s_pos, lat * hw_river, 0.0)
 
-		# Sloped wooden ramp deck rising downstream (-Z is forward in _place frame!)
-		var deck: MeshInstance3D = _box(root_node, Vector3(hw_r * 1.9, 0.35, len_r), Vector3(0.0, 0.95, 0.0), wood)
-		deck.rotation = Vector3(0.24, 0.0, 0.0)  # slopes UP toward -Z!
-
-		# Side orange float pontoons
-		for sx: float in [-1.0, 1.0]:
-			_box(root_node, Vector3(0.55, 0.65, len_r * 0.95), Vector3(sx * hw_r * 0.95, 0.28, 0.0), pontoon)
-
-		# Bright yellow chevron stripes on the deck so players spot ramps from far away!
-		for c_i: int in 3:
-			var z_off: float = lerpf(len_r * 0.28, -len_r * 0.28, float(c_i) / 2.0)
-			var y_off: float = 0.95 - z_off * sin(0.24) + 0.22
-			for side: float in [-1.0, 1.0]:
-				var bar: MeshInstance3D = _box(root_node, Vector3(hw_r * 0.65, 0.08, 0.45), Vector3(side * hw_r * 0.32, y_off, z_off), chevron)
-				bar.rotation = Vector3(0.24, side * 0.45, 0.0)
+		var wave_mi: MeshInstance3D = MeshInstance3D.new()
+		wave_mi.name = "WeirWaterCrest"
+		wave_mi.mesh = _make_standing_wave_mesh(hw_r * 1.15, len_r * 1.05)
+		var mat: ShaderMaterial = ShaderMaterial.new()
+		mat.shader = wf_shader
+		mat.set_shader_parameter(&"flow_speed", 2.2)
+		mat.set_shader_parameter(&"opacity", 0.88)
+		wave_mi.material_override = mat
+		root_node.add_child(wave_mi)
 
 func _build_powerup_buoys() -> void:
 	_buoy_nodes.clear()

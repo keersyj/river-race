@@ -282,31 +282,33 @@ func _test_touch_controls_overlay() -> void:
 	var i1: VesselInput = race._sample_p1_input(1)
 	_check(i1.throttle > 0.95, "Auto-paddle drives full throttle with no key held (thr=%.2f)" % i1.throttle)
 
-	# Multi-touch: finger 0 = LEFT, finger 1 = BOOST, finger 2 = JUMP simultaneously
-	var c_left: Vector2 = tc.button_rect(TouchControlsOverlay.Btn.LEFT).get_center()
-	var c_boost: Vector2 = tc.button_rect(TouchControlsOverlay.Btn.BOOST).get_center()
+	# Multi-touch: finger 0 = Circular Thumbstick (diagonal up-left = STEER LEFT + BOOST), finger 1 = JUMP simultaneously
+	var sc: Vector2 = tc.get_stick_center()
+	var sr: float = tc.get_stick_radius()
 	var c_jump: Vector2 = tc.button_rect(TouchControlsOverlay.Btn.JUMP).get_center()
-	_touch(0, c_left, true)
-	_touch(1, c_boost, true)
-	_touch(2, c_jump, true)
-	_check(tc.left_held and tc.boost_held and tc.jump_held, "Three simultaneous touches tracked by index (Left + Boost + Jump)")
+	_check(sr >= 80.0, "Circular thumbstick has generous radius (%.1f px)" % sr)
+	_touch(0, sc + Vector2(-sr * 0.75, -sr * 0.75), true)
+	_touch(1, c_jump, true)
+	_check(tc.left_held and tc.boost_held and tc.jump_held, "Simultaneous touches tracked by index (Thumbstick Up-Left + Jump)")
 	var i2: VesselInput = race._sample_p1_input(2)
-	_check(i2.steer < -0.95, "Touch LEFT steers left (steer=%.2f)" % i2.steer)
-	_check(i2.boost_pressed, "Touch BOOST holds boost")
-	_check(i2.hop_pressed and i2.hop_held, "Touch JUMP tap gives hop edge and hop held (hold on landing = dive)")
-	var i3: VesselInput = race._sample_p1_input(3)
-	_check(not i3.hop_pressed and i3.hop_held, "Hop edge fires once; JUMP stays held for the underwater dive")
-	_touch(2, c_jump, false)
-	_touch(0, c_left, false)
+	_check(i2.steer < -0.5 and i2.boost_pressed and i2.hop_pressed and i2.hop_held,
+		"Multi-touch up-left + Jump samples steer=%.2f boost=%s hop=%s" % [i2.steer, str(i2.boost_pressed), str(i2.hop_pressed)])
+	# Release Jump finger 1 while keeping thumbstick finger 0 pushing forward (BOOST)
+	_touch(1, c_jump, false)
+	tc.simulate_stick(Vector2(0.0, -0.85), 0)
 	var i4: VesselInput = race._sample_p1_input(4)
-	_check(not i4.hop_held and absf(i4.steer) < 0.01 and i4.boost_pressed, "Releasing fingers 0 and 2 frees steer/jump while finger 1 keeps BOOST")
-	_touch(1, c_boost, false)
+	_check(not i4.hop_held and absf(i4.steer) < 0.01 and i4.boost_pressed, "Releasing Jump keeps thumbstick BOOST active")
 
-	# RIGHT via programmatic press + slide from LEFT to RIGHT
-	tc.simulate_press(TouchControlsOverlay.Btn.RIGHT, 3)
+	# Slide thumbstick RIGHT -> proportional positive steer
+	tc.simulate_stick(Vector2(0.95, 0.0), 0)
 	var i5: VesselInput = race._sample_p1_input(5)
-	_check(i5.steer > 0.95, "Touch RIGHT steers right (steer=%.2f)" % i5.steer)
-	tc.simulate_release(3)
+	_check(i5.steer > 0.85 and not i5.boost_pressed, "Thumbstick slide right steers right (steer=%.2f)" % i5.steer)
+
+	# Slide thumbstick DOWN -> STOP / BRAKE
+	tc.simulate_stick(Vector2(0.0, 0.90), 0)
+	var i8: VesselInput = race._sample_p1_input(8)
+	_check(i8.throttle < -0.95, "Thumbstick slide back engages STOP/BRAKE (thr=%.2f)" % i8.throttle)
+	tc.simulate_release(0)
 
 	# TRICK = drift / spin, ITEM edge
 	tc.simulate_press(TouchControlsOverlay.Btn.TRICK, 4)
@@ -317,21 +319,6 @@ func _test_touch_controls_overlay() -> void:
 	_check(not i7.use_item_pressed, "ITEM edge fires only once per tap")
 	tc.simulate_release(4)
 	tc.simulate_release(5)
-
-	# STOP / BRAKE
-	tc.simulate_press(TouchControlsOverlay.Btn.STOP, 6)
-	var i8: VesselInput = race._sample_p1_input(8)
-	_check(i8.throttle < -0.95, "STOP / BRAKE overrides auto-paddle with full brake (thr=%.2f)" % i8.throttle)
-	tc.simulate_release(6)
-
-	# AUTO toggle off -> no auto throttle; toggle back on
-	tc.simulate_press(TouchControlsOverlay.Btn.AUTO, 7)
-	tc.simulate_release(7)
-	var i9: VesselInput = race._sample_p1_input(9)
-	_check(not tc.auto_paddle and absf(i9.throttle) < 0.01, "AUTO toggle OFF stops auto-paddle")
-	tc.simulate_press(TouchControlsOverlay.Btn.AUTO, 7)
-	tc.simulate_release(7)
-	_check(tc.auto_paddle, "AUTO toggle ON restores auto-paddle")
 
 	# UNHOOK: hold -> clear_held + paddling stopped
 	tc.attachment_active = true

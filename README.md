@@ -10,6 +10,22 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 
 **Engine:** **Godot 4.7.2, locked for Sprint 0** (decided by Greg, 22 Dec 2026).
 
+## What's New in v0.3.1
+- **Graphics & Visuals Overhaul (OpenGL3 + WebGL2):**
+  - **Parabolic Curved Animated Waterfalls** on Zambezi Gorge with custom GLSL rushing water streaks, rocky basalt chute framing, churning plunge-pool boil, and rising billowing mist plumes.
+  - **True 3D Depressed Vortex Whirlpools** with differential-speed logarithmic spiral foam ribbons, seamless outer edge feathering, and orbiting surface foam flecks.
+  - **Zambezi Gorge Canyon Walls** fixed & enhanced with stratified basalt/terracotta cliffs, wet-rock waterline, and riverbank boulders; upgraded river water shader, ACES lighting, and multi-layer splash/mine-blast geysers.
+  - **Clean Thames Bridges & Natural Foaming Weir Waves:** removed bridge arch torus loops for wide open pilot clearance and replaced wooden weir boards with natural foaming standing-wave crests.
+  - **3D Dropped Iron Ship's Anchor & Chain + Taut Grappling Hook:** trailing interlocking 3D iron chain links down to a half-submerged anchor with drag wake.
+  - **First-Person Pilot POV Barrel Roll:** camera rolls a full 360° with the boat during mid-air barrel rolls.
+- **Full Procedural Sound Effects & Dynamic Ambience (27 WAVs, 1.43 MB):**
+  - 5 seamlessly crossfaded ambience loops (rushing river, whitewater rapids roar, distance-attenuated waterfall thunder, whirlpool swirl, and muffled underwater loop with surface ducking).
+  - 22 action & physics SFX (paddling, hops, small/medium/big splash landings, dive plunge/surface, capsize & climb-back, mine explosion, boat bumps/rams, boost whoosh, hook latch, anchor drop, unhook clear, celebratory buoy pickup chime, trick land, dive dodge, start/finish cues) + HUD **SFX ON / MUTED** button (N key).
+- **Playtest & Mobile Touch Upgrades:**
+  - **Circular Left Thumbstick** for Android Web (neutral = auto-paddle, slide left/right = analog steering, slide forward = BOOST, slide back = STOP/brake) + much larger right-side JUMP/DIVE, TRICK, ITEM, and UNHOOK buttons.
+  - **Stronger Whirlpool Gameplay** (bigger outer-rim slingshot boost + reliable inner-core capsize) and **Launch + Deceleration-Driven Bumping** (heavy boats launch light boats sideways/airborne; violent water deceleration/splashdown tips & capsizes instead of frame-1 contact capsize).
+  - **Log Flume straight-line speed** tuned slightly slower than Rubber Duck & Kayak while staying the heavy, stable bruiser.
+
 ## Key features
 - **The river is the track:** faster outer-bend currents vs slower inner-bend eddies, rapids, whirlpools you can slingshot out of, waterfalls, beaver dams, hippos, crocs, locks and sandbars.
 - **13 vessels** rated on Greg's 4 key attributes, **Stability** (capsize resistance), **Straight-line speed**, **Manoeuvrability** and **Mass** (collisions/bumps), each with its own personality: Greg's Log Flume, Giant SUP, Kayak and Surfboard; Greg's **basic starter vessels** Rubber Duck, Lilo and Rubber Ring; plus Whitewater Raft, Jet Ski, Inflatable Flamingo Float, Outrigger Canoe, Airboat and Barrel / Tin Tub. The Kayak is the best at manoeuvring but has low Stability and low Mass; the Giant SUP is stable and heavy; the Flamingo is slow but stable and buoyant.

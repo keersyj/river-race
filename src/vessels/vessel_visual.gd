@@ -35,6 +35,11 @@ var _flash_mats: Array[StandardMaterial3D] = []
 var _spray: CPUParticles3D = null
 var _paddle_splash: CPUParticles3D = null
 var _splash: CPUParticles3D = null
+var _geyser_splash: CPUParticles3D = null
+var _foam_ring: MeshInstance3D = null
+var _foam_ring_mat: StandardMaterial3D = null
+var _foam_ring_t: float = 1.0
+var _foam_ring_scale: float = 1.0
 var _dive_bubbles: CPUParticles3D = null
 var _particle_scale: float = 0.7
 
@@ -44,6 +49,8 @@ var _time: float = 0.0
 var _paddle_phase: float = 0.0
 var _was_capsized: bool = false
 var _was_submerged: bool = false
+var _was_airborne: bool = false
+var _air_peak: float = 0.0
 var _last_mine_timer: float = 0.0
 var _capsize_side: float = 1.0
 var _recovery_total: float = 2.5
@@ -125,19 +132,46 @@ func apply_render_transform(pos: Vector3, yaw: float, roll: float) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if _foam_ring != null and _foam_ring_t < 1.0:
+		_foam_ring_t = minf(_foam_ring_t + delta / 0.65, 1.0)
+		var sc: float = lerpf(0.65, 3.6 * _foam_ring_scale, _foam_ring_t)
+		_foam_ring.scale = Vector3(sc, 0.16, sc)
+		if _foam_ring_mat != null:
+			_foam_ring_mat.albedo_color.a = (1.0 - _foam_ring_t) * 0.85
+		_foam_ring.visible = _foam_ring_t < 0.99
 	if _state != null and _state.is_paddling and not _state.capsized:
 		var boosting: bool = _state.landing_boost_timer > 0.0 			or (_state.active_boost_type == VesselState.ITEM_BOOST_SPEED and _state.active_boost_timer > 0.0) 			or (_state.stamina < 99.0 and not _state.exhausted and _state.speed > stats.top_speed * 0.95)
 		var stroke_rate: float = 11.5 if boosting else 7.8
 		_paddle_phase += delta * stroke_rate
 
+## Triggers a multi-layer whitewater splash burst (central geyser + radial droplets + expanding foam ring).
+func trigger_splash(intensity: float = 1.0) -> void:
+	var k: float = clampf(intensity, 0.4, 2.2)
+	if _splash != null:
+		_splash.initial_velocity_min = 2.6 * k
+		_splash.initial_velocity_max = 5.4 * k
+		_splash.restart()
+		_splash.emitting = true
+	if _geyser_splash != null and k >= 0.85:
+		_geyser_splash.initial_velocity_min = 4.2 * k
+		_geyser_splash.initial_velocity_max = 8.4 * k
+		_geyser_splash.restart()
+		_geyser_splash.emitting = true
+	if _foam_ring != null:
+		_foam_ring_t = 0.0
+		_foam_ring_scale = k
+		_foam_ring.visible = true
+		_foam_ring.scale = Vector3(0.65, 0.16, 0.65)
+		if _foam_ring_mat != null:
+			_foam_ring_mat.albedo_color.a = 0.85
+
 func _animate(state: VesselState, hop: float) -> void:
 	if _hull == null:
 		return
 
-	# Trigger water blast splash when hit by a river mine
-	if state.mine_hit_timer > _last_mine_timer + 0.3 and _splash != null:
-		_splash.restart()
-		_splash.emitting = true
+	# Trigger huge multi-layer water blast geyser when hit by a river mine
+	if state.mine_hit_timer > _last_mine_timer + 0.3:
+		trigger_splash(1.9)
 	_last_mine_timer = state.mine_hit_timer
 
 	# Update stat boost aura
@@ -153,9 +187,7 @@ func _animate(state: VesselState, hop: float) -> void:
 	if state.capsized:
 		if not _was_capsized:
 			_capsize_side = 1.0 if state.roll >= 0.0 else -1.0
-			if _splash != null:
-				_splash.restart()
-				_splash.emitting = true
+			trigger_splash(1.45)
 		_was_capsized = true
 		_animate_capsize(state)
 		_set_spray(0.0)
@@ -167,10 +199,19 @@ func _animate(state: VesselState, hop: float) -> void:
 		return
 	_was_capsized = false
 
+	# v0.3.1 Landing splash burst (scales dramatically for 9-11 m waterfall plunges!)
+	if hop > 0.25:
+		_was_airborne = true
+		_air_peak = maxf(_air_peak, hop)
+	elif _was_airborne and hop <= 0.08:
+		var land_k: float = clampf(0.65 + _air_peak * 0.20, 0.65, 2.1)
+		trigger_splash(land_k)
+		_was_airborne = false
+		_air_peak = 0.0
+
 	# v0.3.0 Underwater Dive transition splashes & depth offset
-	if state.submerged != _was_submerged and _splash != null:
-		_splash.restart()
-		_splash.emitting = true
+	if state.submerged != _was_submerged:
+		trigger_splash(1.15)
 	_was_submerged = state.submerged
 
 	# Normal racing + underwater dive + mid-air trick pose
@@ -381,7 +422,9 @@ func set_particle_scale(scale: float) -> void:
 	if _paddle_splash != null:
 		_paddle_splash.amount = maxi(1, int(round(20.0 * maxf(_particle_scale, 0.05))))
 	if _splash != null:
-		_splash.amount = maxi(1, int(round(24.0 * maxf(_particle_scale, 0.05))))
+		_splash.amount = maxi(1, int(round(36.0 * maxf(_particle_scale, 0.05))))
+	if _geyser_splash != null:
+		_geyser_splash.amount = maxi(1, int(round(28.0 * maxf(_particle_scale, 0.05))))
 
 # ------------------------------------------------------------------------------
 # Procedural construction helpers
@@ -564,22 +607,94 @@ func _build_boost_aura() -> void:
 	_hull.add_child(_boost_aura)
 
 func _build_anchor_rig() -> void:
+	# v0.3.1 (Greg): Real 3D dropped iron ship's anchor + clearly visible interlocking 3D iron chain
+	# stretching from the boat's stern down into the water + whitewater drag wake!
 	_anchor_rig = Node3D.new()
 	_anchor_rig.name = "AnchorRig"
-	_anchor_rig.position = Vector3(0.0, 0.35, 2.2)
+	_anchor_rig.position = Vector3(0.0, 0.38, 1.55)
 	_anchor_rig.visible = false
 	add_child(_anchor_rig)
-	var iron: StandardMaterial3D = _mat(Color(0.18, 0.20, 0.24), 0.45)
-	var chain_col: StandardMaterial3D = _mat(Color(0.35, 0.38, 0.42), 0.5)
-	# Chain links trailing behind the stern
-	for i: int in 6:
-		_add(_anchor_rig, _box(Vector3(0.12, 0.12, 0.34)), chain_col, Vector3(0.0, -0.05 * float(i), 0.35 + float(i) * 0.42))
-	# Heavy dark iron anchor at the end of the chain
-	var az: float = 3.05
-	_add(_anchor_rig, _cyl(0.09, 0.11, 1.35), iron, Vector3(0.0, -0.25, az), Vector3(PI * 0.45, 0.0, 0.0))
-	_add(_anchor_rig, _box(Vector3(0.85, 0.14, 0.16)), iron, Vector3(0.0, -0.10, az - 0.35))
-	# Flukes
-	_add(_anchor_rig, _box(Vector3(1.25, 0.18, 0.22)), iron, Vector3(0.0, -0.35, az + 0.45))
+
+	var iron: StandardMaterial3D = _mat(Color(0.16, 0.18, 0.22), 0.35)
+	iron.metallic = 0.85
+	var iron_hi: StandardMaterial3D = _mat(Color(0.42, 0.46, 0.52), 0.28)
+	iron_hi.metallic = 0.88
+	var foam_mat: StandardMaterial3D = StandardMaterial3D.new()
+	foam_mat.albedo_color = Color(0.95, 0.99, 1.0, 0.78)
+	foam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	foam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	# Stern mooring ring
+	var stern_ring: MeshInstance3D = MeshInstance3D.new()
+	var srt: TorusMesh = TorusMesh.new()
+	srt.inner_radius = 0.09; srt.outer_radius = 0.17
+	stern_ring.mesh = srt
+	stern_ring.material_override = iron_hi
+	stern_ring.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	_anchor_rig.add_child(stern_ring)
+
+	# 11 distinct interlocking 3D iron chain links (alternating 90° rotation) descending from stern to dropped anchor
+	var p_start: Vector3 = Vector3(0.0, 0.0, 0.08)
+	var p_end: Vector3 = Vector3(0.0, -0.52, 2.55)
+	var link_count: int = 11
+	var link_tm: TorusMesh = TorusMesh.new()
+	link_tm.inner_radius = 0.055; link_tm.outer_radius = 0.115
+	link_tm.rings = 12; link_tm.ring_segments = 6
+	for k: int in range(link_count):
+		var frac: float = (float(k) + 0.5) / float(link_count)
+		var pos_k: Vector3 = p_start.lerp(p_end, frac)
+		# Slight natural catenary sag in the taut dragging chain
+		pos_k.y -= sin(frac * PI) * 0.14
+		var lnk: MeshInstance3D = MeshInstance3D.new()
+		lnk.mesh = link_tm
+		lnk.material_override = iron if (k % 2 == 0) else iron_hi
+		lnk.position = pos_k
+		lnk.scale = Vector3(0.95, 1.45, 0.95)
+		lnk.rotation = Vector3(PI * 0.42, 0.0, 0.0 if (k % 2 == 0) else PI * 0.5)
+		_anchor_rig.add_child(lnk)
+
+	# Dropped 3D iron ship's anchor trailing half-submerged in the water at the end of the chain
+	var anchor_body: Node3D = Node3D.new()
+	anchor_body.name = "DroppedAnchor"
+	anchor_body.position = p_end
+	anchor_body.rotation = Vector3(0.58, 0.0, 0.0)
+	_anchor_rig.add_child(anchor_body)
+
+	# Top shackle ring
+	var shackle: MeshInstance3D = MeshInstance3D.new()
+	var sht: TorusMesh = TorusMesh.new()
+	sht.inner_radius = 0.11; sht.outer_radius = 0.21
+	shackle.mesh = sht
+	shackle.material_override = iron_hi
+	shackle.position = Vector3(0.0, 0.0, 0.0)
+	anchor_body.add_child(shackle)
+
+	# Vertical heavy metallic shank
+	_add(anchor_body, _cyl(0.09, 0.12, 1.25), iron, Vector3(0.0, -0.68, 0.0))
+	# Horizontal crossbar stock with rounded end caps
+	_add(anchor_body, _cyl(0.075, 0.075, 0.96), iron_hi, Vector3(0.0, -0.24, 0.0), Vector3(0.0, 0.0, PI * 0.5))
+	_add(anchor_body, _sphere(0.11), iron_hi, Vector3(-0.50, -0.24, 0.0))
+	_add(anchor_body, _sphere(0.11), iron_hi, Vector3(0.50, -0.24, 0.0))
+	# Bottom crown boss
+	_add(anchor_body, _sphere(0.16), iron, Vector3(0.0, -1.28, 0.0))
+
+	# Curved twin flukes with sharp pointed tips!
+	for side: float in [-1.0, 1.0]:
+		# Lower arm curving outward & upward
+		_add(anchor_body, _cyl(0.075, 0.095, 0.56), iron, Vector3(side * 0.25, -1.16, 0.0), Vector3(0.0, 0.0, side * 1.08))
+		_add(anchor_body, _cyl(0.06, 0.08, 0.46), iron, Vector3(side * 0.56, -0.92, 0.0), Vector3(0.0, 0.0, side * 0.48))
+		# Pointed spade fluke tip
+		_add(anchor_body, _cyl(0.015, 0.14, 0.34), iron_hi, Vector3(side * 0.68, -0.68, 0.0), Vector3(0.0, 0.0, side * 0.24))
+
+	# Churning whitewater drag-wake foam collar around the dragging anchor
+	var drag_wake: MeshInstance3D = MeshInstance3D.new()
+	var dwt: TorusMesh = TorusMesh.new()
+	dwt.inner_radius = 0.28; dwt.outer_radius = 0.62
+	drag_wake.mesh = dwt
+	drag_wake.scale = Vector3(1.15, 0.15, 1.85)
+	drag_wake.position = Vector3(0.0, -0.34, 2.65)
+	drag_wake.material_override = foam_mat
+	_anchor_rig.add_child(drag_wake)
 
 func _build_particles() -> void:
 	var pm: SphereMesh = _sphere(0.08)
@@ -624,18 +739,56 @@ func _build_particles() -> void:
 	_splash.name = "CapsizeSplash"
 	_splash.emitting = false
 	_splash.one_shot = true
-	_splash.explosiveness = 0.9
-	_splash.amount = 24
-	_splash.lifetime = 0.9
+	_splash.explosiveness = 0.92
+	_splash.amount = 36
+	_splash.lifetime = 1.05
 	_splash.local_coords = false
 	_splash.direction = Vector3(0.0, 1.0, 0.0)
-	_splash.spread = 60.0
-	_splash.initial_velocity_min = 2.5
-	_splash.initial_velocity_max = 4.5
-	_splash.gravity = Vector3(0.0, -9.0, 0.0)
-	_splash.position = Vector3(0.0, 0.1, 0.0)
+	_splash.spread = 68.0
+	_splash.initial_velocity_min = 2.8
+	_splash.initial_velocity_max = 5.6
+	_splash.gravity = Vector3(0.0, -9.5, 0.0)
+	_splash.scale_amount_min = 0.65
+	_splash.scale_amount_max = 1.65
+	_splash.position = Vector3(0.0, 0.12, 0.0)
 	_splash.mesh = pm
 	add_child(_splash)
+
+	_geyser_splash = CPUParticles3D.new()
+	_geyser_splash.name = "GeyserSplash"
+	_geyser_splash.emitting = false
+	_geyser_splash.one_shot = true
+	_geyser_splash.explosiveness = 0.94
+	_geyser_splash.amount = 28
+	_geyser_splash.lifetime = 1.15
+	_geyser_splash.local_coords = false
+	_geyser_splash.direction = Vector3(0.0, 1.0, 0.0)
+	_geyser_splash.spread = 22.0
+	_geyser_splash.initial_velocity_min = 4.5
+	_geyser_splash.initial_velocity_max = 8.5
+	_geyser_splash.gravity = Vector3(0.0, -10.5, 0.0)
+	_geyser_splash.scale_amount_min = 0.9
+	_geyser_splash.scale_amount_max = 2.1
+	_geyser_splash.position = Vector3(0.0, 0.15, 0.0)
+	_geyser_splash.mesh = pm
+	add_child(_geyser_splash)
+
+	_foam_ring = MeshInstance3D.new()
+	_foam_ring.name = "SplashFoamRing"
+	var fm: TorusMesh = TorusMesh.new()
+	fm.inner_radius = 0.72
+	fm.outer_radius = 1.12
+	fm.rings = 20
+	fm.ring_segments = 8
+	_foam_ring.mesh = fm
+	_foam_ring_mat = StandardMaterial3D.new()
+	_foam_ring_mat.albedo_color = Color(0.95, 0.99, 1.0, 0.85)
+	_foam_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_foam_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_foam_ring.material_override = _foam_ring_mat
+	_foam_ring.position = Vector3(0.0, 0.08, 0.0)
+	_foam_ring.visible = false
+	add_child(_foam_ring)
 
 	_dive_bubbles = CPUParticles3D.new()
 	_dive_bubbles.name = "DiveBubbles"

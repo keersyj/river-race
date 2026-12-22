@@ -124,6 +124,12 @@ var dodge_popup_item: int = ITEM_NONE
 ## Seconds remaining to show the DIVE DODGE HUD banner.
 var dodge_popup_timer: float = 0.0
 
+# --- v0.3.1: Post-bump skid / water deceleration capsize tracking ---
+## Seconds remaining in post-bump knockback skid window (drives deceleration-based capsize).
+var bump_skid_timer: float = 0.0
+## Signed roll torque intensity applied as the knocked boat violently decelerates against water.
+var bump_decel_torque: float = 0.0
+
 static func item_display_name(item_id: int) -> String:
 	match item_id:
 		ITEM_HOOK: return "HOOK"
@@ -185,6 +191,8 @@ func duplicate_state() -> VesselState:
 	s.peak_air_height = peak_air_height
 	s.dodge_popup_item = dodge_popup_item
 	s.dodge_popup_timer = dodge_popup_timer
+	s.bump_skid_timer = bump_skid_timer
+	s.bump_decel_torque = bump_decel_torque
 	return s
 
 static func lerp_state(a: VesselState, b: VesselState, t: float) -> VesselState:

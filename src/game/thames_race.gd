@@ -92,6 +92,15 @@ var touch_controls: TouchControlsOverlay = null
 var _touch_layer: CanvasLayer = null
 var _touch_layout_active: bool = false
 
+# --- v0.3.1 Sound Effects & Dynamic Ambience ---
+var sfx_manager: SfxManager = null
+var _mute_btn: Button = null
+var _prev_sfx_state: VesselState = null
+var _paddle_sfx_cd: float = 0.0
+var _boost_sfx_cd: float = 0.0
+var _whirlpool_sling_cd: float = 0.0
+var _start_cue_played: bool = false
+
 func _ready() -> void:
 	play_mode = RaceLaunchConfig.play_mode
 	QualitySettings.apply_preset(get_viewport(), RaceLaunchConfig.quality_preset)
@@ -128,6 +137,10 @@ func _ready() -> void:
 		RaceLaunchConfig.PlayMode.LAN_JOIN:
 			_setup_lan_join()
 
+	sfx_manager = SfxManager.new()
+	sfx_manager.name = "SfxManager"
+	add_child(sfx_manager)
+
 	_setup_cameras_and_hud()
 	_sync_visuals_and_cameras(1.0)
 
@@ -136,6 +149,8 @@ func _exit_tree() -> void:
 		net_session.disconnect_session()
 
 func _input(event: InputEvent) -> void:
+	if sfx_manager != null and (event is InputEventKey or event is InputEventScreenTouch or event is InputEventMouseButton):
+		sfx_manager.unlock_audio()
 	if event is InputEventKey:
 		var kev: InputEventKey = event as InputEventKey
 		# Use the physical key so Shift/Ctrl state never depends on layout or modifiers.
@@ -153,6 +168,9 @@ func _input(event: InputEvent) -> void:
 		# Tab is P1's power-up key: swallow it so it never cycles UI focus.
 		if pk == KEY_TAB and not _finish_shown:
 			get_viewport().set_input_as_handled()
+		# N toggles Audio Mute on desktop.
+		if pk == KEY_N and kev.pressed and not kev.echo:
+			_on_toggle_mute()
 
 func _notification(what: int) -> void:
 	# Never leave Shift/Ctrl "stuck" held if the window loses focus mid-press.
@@ -174,20 +192,23 @@ func _setup_environment() -> void:
 	var sky: Sky = Sky.new()
 	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
 	var is_zambezi: bool = RaceLaunchConfig.course_id == RaceLaunchConfig.COURSE_ZAMBEZI
-	sky_mat.sky_top_color = Color(0.20, 0.48, 0.82) if is_zambezi else Color(0.24, 0.56, 0.88)
-	sky_mat.sky_horizon_color = Color(0.95, 0.80, 0.58) if is_zambezi else Color(0.72, 0.87, 0.96)
-	sky_mat.ground_bottom_color = Color(0.18, 0.30, 0.20)
-	sky_mat.ground_horizon_color = Color(0.55, 0.72, 0.64)
-	sky_mat.sun_angle_max = 28.0
+	sky_mat.sky_top_color = Color(0.14, 0.44, 0.84) if is_zambezi else Color(0.20, 0.54, 0.88)
+	sky_mat.sky_horizon_color = Color(0.98, 0.82, 0.60) if is_zambezi else Color(0.74, 0.88, 0.97)
+	sky_mat.sky_curve = 0.14
+	sky_mat.ground_bottom_color = Color(0.16, 0.24, 0.18)
+	sky_mat.ground_horizon_color = Color(0.62, 0.68, 0.60) if is_zambezi else Color(0.55, 0.72, 0.64)
+	sky_mat.sun_angle_max = 26.0
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.65
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_energy = 0.72
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.74, 0.88, 0.95)
-	env.fog_density = 0.0012
+	env.fog_light_color = Color(0.86, 0.88, 0.84) if is_zambezi else Color(0.74, 0.88, 0.95)
+	env.fog_aerial_perspective = 0.35
+	env.fog_density = 0.0014
 
 	var we: WorldEnvironment = WorldEnvironment.new()
 	we.name = "WorldEnvironment"
@@ -196,10 +217,11 @@ func _setup_environment() -> void:
 
 	var sun: DirectionalLight3D = DirectionalLight3D.new()
 	sun.name = "SunLight"
-	sun.light_color = Color(1.0, 0.96, 0.86)
-	sun.light_energy = 1.35
-	sun.rotation_degrees = Vector3(-42.0, -32.0, 0.0)
+	sun.light_color = Color(1.0, 0.94, 0.82) if is_zambezi else Color(1.0, 0.97, 0.90)
+	sun.light_energy = 1.48 if is_zambezi else 1.38
+	sun.rotation_degrees = Vector3(-40.0, -34.0, 0.0)
 	sun.shadow_enabled = RaceLaunchConfig.quality_preset != QualitySettings.Preset.LOW
+	sun.shadow_blur = 1.5
 	add_child(sun)
 
 # ==============================================================================
@@ -309,10 +331,16 @@ func _net_post_step(active_states: Dictionary, tick_inputs: Dictionary, _tick: i
 	PowerUpResolver.step_world(active_states, tick_inputs, net_session.stats, river, buoy_cooldowns, mine_cooldowns, GameConfig.TICK_DT)
 
 func _on_bump_occurred(_tick: int, evs: Array[BumpEvent]) -> void:
+	var local_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
+	var played_bump: bool = false
 	for ev: BumpEvent in evs:
 		if ev.is_upset:
 			_upset_popup_timer = 1.8
 			_upset_popup_text = "UPSET BUMP!"
+		if sfx_manager != null and not played_bump and (ev.peer_id == local_id or ev.other_peer_id == local_id):
+			var heavy: bool = ev.is_upset or ev.impulse.length() > 4.5
+			sfx_manager.play("boat_ram" if heavy else "boat_bump", 0.92 if heavy else 0.78)
+			played_bump = true
 
 func _on_net_peer_joined(peer_id: int) -> void:
 	if net_session.is_host():
@@ -540,12 +568,28 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 		tr_panel.offset_left -= SPLIT_MINIMAP_SHIFT
 		tr_panel.offset_right -= SPLIT_MINIMAP_SHIFT
 
+	var tr_h: HBoxContainer = HBoxContainer.new()
+	tr_h.add_theme_constant_override(&"separation", 8)
+	tr_panel.add_child(tr_h)
+
 	var perf_lbl: Label = Label.new()
 	perf_lbl.text = "60 FPS  •  Esc: Menu"
 	perf_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	perf_lbl.add_theme_font_size_override(&"font_size", 13)
 	perf_lbl.add_theme_color_override(&"font_color", Color(0.82, 0.94, 0.98))
-	tr_panel.add_child(perf_lbl)
+	tr_h.add_child(perf_lbl)
+
+	if tag != "P2":
+		var m_btn: Button = Button.new()
+		m_btn.name = "MuteButton"
+		m_btn.text = "SFX ON"
+		m_btn.focus_mode = Control.FOCUS_NONE
+		m_btn.add_theme_font_size_override(&"font_size", 12)
+		m_btn.custom_minimum_size = Vector2(68, 24)
+		m_btn.pressed.connect(_on_toggle_mute)
+		tr_h.add_child(m_btn)
+		_mute_btn = m_btn
+		tr_panel.offset_left -= 76
 
 	# Bottom-left: Power-Up Item Slot + Active Boost Timer
 	var bl_panel: PanelContainer = PanelContainer.new()
@@ -1024,12 +1068,17 @@ func _step_local_tick() -> void:
 			var a_id: int = ids[i]
 			var b_id: int = ids[j]
 			var evs: Array[BumpEvent] = BumpResolver.resolve(states[a_id], stats_map[a_id], states[b_id], stats_map[b_id], sim_tick + 1)
+			var local_bump_played: bool = false
 			for ev: BumpEvent in evs:
 				if states.has(ev.peer_id):
 					BumpResolver.apply(states[ev.peer_id], ev)
 					if ev.is_upset:
 						_upset_popup_timer = 1.8
 						_upset_popup_text = "UPSET BUMP!"
+					if sfx_manager != null and not local_bump_played and (ev.peer_id == 1 or ev.other_peer_id == 1):
+						var heavy: bool = ev.is_upset or ev.impulse.length() > 4.5
+						sfx_manager.play("boat_ram" if heavy else "boat_bump", 0.92 if heavy else 0.78)
+						local_bump_played = true
 
 	sim_tick += 1
 	race_elapsed = float(sim_tick) * GameConfig.TICK_DT
@@ -1103,6 +1152,7 @@ func _sync_visuals_and_cameras(cam_lerp: float) -> void:
 	if river_mesh != null and river_mesh.has_method(&"update_tidal_bore"):
 		river_mesh.call(&"update_tidal_bore", sim_tick, race_elapsed)
 	_update_minimap(active, p1_id)
+	_update_sfx(get_process_delta_time(), active, p1_id)
 
 func _sync_hook_ropes(active: Dictionary) -> void:
 	var live_hookers: Dictionary = {}
@@ -1116,14 +1166,16 @@ func _sync_hook_ropes(active: Dictionary) -> void:
 				rope = MeshInstance3D.new()
 				rope.name = "HookRope_%d" % pid
 				var cyl: CylinderMesh = CylinderMesh.new()
-				cyl.top_radius = 0.08
-				cyl.bottom_radius = 0.08
+				cyl.top_radius = 0.11
+				cyl.bottom_radius = 0.11
 				cyl.height = 1.0
 				rope.mesh = cyl
 				var mat: StandardMaterial3D = StandardMaterial3D.new()
-				mat.albedo_color = Color(1.0, 0.90, 0.25)
+				mat.albedo_color = Color(0.86, 0.72, 0.34)
+				mat.metallic = 0.45
+				mat.roughness = 0.42
 				mat.emission_enabled = true
-				mat.emission = Color(1.0, 0.80, 0.15) * 1.1
+				mat.emission = Color(0.95, 0.78, 0.28) * 0.65
 				rope.material_override = mat
 				add_child(rope)
 				_hook_ropes[pid] = rope
@@ -1238,6 +1290,9 @@ static func compute_camera_pose(mode: int, st: VesselState, seat_y: float, dampe
 			var pos: Vector3 = st.position + Vector3(0.0, eye_h, 0.0) + fwd * 0.10
 			var look: Vector3 = pos + fwd * 20.0 + Vector3(0.0, -1.6 + pitch * 20.0, 0.0)
 			var roll: float = damped_roll * 0.35
+			# v0.3.1 (Greg): Rotate first-person Pilot POV screen through a full 360° barrel roll!
+			if st.air_height > 0.05 and st.trick_type == VesselState.TRICK_BARREL_ROLL:
+				roll += clampf(st.trick_progress, 0.0, 1.0) * TAU
 			var up: Vector3 = (Vector3.UP * cos(roll) - right * sin(roll)).normalized()
 			return [pos, look, up]
 		RaceLaunchConfig.CameraMode.WIDE:
@@ -1658,3 +1713,106 @@ func _update_view_and_bore_overlays() -> void:
 		var fo: Control = get_viewport().gui_get_focus_owner()
 		if fo != null and not _is_inside_finish_overlay(fo):
 			fo.release_focus()
+
+# ==============================================================================
+# v0.3.1 Sound Effects & Dynamic River Ambience
+# ==============================================================================
+
+func _on_toggle_mute() -> void:
+	if sfx_manager == null:
+		return
+	var muted: bool = sfx_manager.toggle_mute()
+	if _mute_btn != null:
+		_mute_btn.text = "MUTED" if muted else "SFX ON"
+
+func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
+	if sfx_manager == null or not active.has(local_id):
+		return
+	var cur: VesselState = active[local_id]
+	var dt: float = maxf(delta, 0.001)
+	sfx_manager.update_ambience(dt, cur, river)
+
+	if not _start_cue_played and sim_tick >= 1:
+		_start_cue_played = true
+		sfx_manager.play("countdown_go", 0.75, false)
+
+	_paddle_sfx_cd = maxf(_paddle_sfx_cd - dt, 0.0)
+	_boost_sfx_cd = maxf(_boost_sfx_cd - dt, 0.0)
+	_whirlpool_sling_cd = maxf(_whirlpool_sling_cd - dt, 0.0)
+
+	# Whirlpool outer-rim slingshot HUD callout + whoosh SFX
+	if _whirlpool_sling_cd <= 0.0 and not cur.capsized and river != null and river.has_method(&"sample_whirlpool_zone"):
+		var wp_z: Dictionary = river.call(&"sample_whirlpool_zone", cur.position)
+		if str(wp_z.get("zone", "none")) == "rim" and float(wp_z.get("intensity", 0.0)) > 0.35:
+			sfx_manager.play("boost_whoosh", 0.90, true)
+			_upset_popup_text = "WHIRLPOOL SLINGSHOT!"
+			_upset_popup_timer = 1.4
+			_whirlpool_sling_cd = 2.2
+
+	# Continuous paddling stroke cadence synced to boat paddling state
+	if cur.is_paddling and not cur.capsized and not cur.submerged and cur.air_height <= 0.12:
+		if _paddle_sfx_cd <= 0.0:
+			sfx_manager.play("paddle_stroke", 0.42, true)
+			var fast_pad: bool = cur.landing_boost_timer > 0.0 or cur.active_boost_type == VesselState.ITEM_BOOST_SPEED
+			_paddle_sfx_cd = 0.30 if fast_pad else 0.44
+
+	if _prev_sfx_state == null:
+		_prev_sfx_state = cur.duplicate_state()
+		return
+
+	var prev: VesselState = _prev_sfx_state
+
+	# Jump / hop launch
+	if prev.air_height <= 0.10 and cur.air_height > 0.14 and cur.air_vel_y > 2.2:
+		sfx_manager.play("jump_hop", 0.70, true)
+
+	# Splash landing (small hop vs ramp vs huge 9-11 m waterfall plunge!)
+	if prev.air_height > 0.25 and cur.air_height <= 0.08:
+		var peak_h: float = maxf(prev.peak_air_height, prev.air_height)
+		sfx_manager.play_splash_for_landing(peak_h, absf(prev.air_vel_y))
+
+	# Underwater dive plunge & resurfacing
+	if not prev.submerged and cur.submerged:
+		sfx_manager.play("dive_plunge", 0.85, true)
+	elif prev.submerged and not cur.submerged:
+		sfx_manager.play("dive_surface", 0.82, true)
+
+	# Capsize & climb-back recovery
+	if not prev.capsized and cur.capsized:
+		sfx_manager.play("capsize", 0.94, true)
+	elif prev.capsized and not cur.capsized:
+		sfx_manager.play("climb_back", 0.80, true)
+
+	# Floating river mine explosion!
+	if cur.mine_hit_timer > prev.mine_hit_timer + 0.25:
+		sfx_manager.play("mine_explode", 1.0, true)
+
+	# Power-up buoy collected — crisp celebratory ascending success chime!
+	if cur.held_item != VesselState.ITEM_NONE and cur.held_item != prev.held_item:
+		sfx_manager.play("powerup_pickup", 1.05, false)
+
+	# Boost / Speed Surge / Clean Landing Boost whoosh
+	var speed_boost_started: bool = (prev.active_boost_timer <= 0.05 and cur.active_boost_timer > 0.2) 		or (prev.landing_boost_timer <= 0.05 and cur.landing_boost_timer > 0.2) 		or (not cur.exhausted and prev.stamina - cur.stamina > 0.45 and _boost_sfx_cd <= 0.0)
+	if speed_boost_started and _boost_sfx_cd <= 0.0:
+		sfx_manager.play("boost_whoosh", 0.74, true)
+		_boost_sfx_cd = 1.15
+
+	# Hook latch, Anchor drop, Unhook / Clear release
+	if (prev.hook_target_peer == 0 and cur.hook_target_peer > 0) or (prev.hooked_by_peer == 0 and cur.hooked_by_peer > 0):
+		sfx_manager.play("hook_latch", 0.84, true)
+	if not prev.anchored and cur.anchored:
+		sfx_manager.play("anchor_drop", 0.88, true)
+	if (prev.hooked_by_peer > 0 and cur.hooked_by_peer == 0) or (prev.anchored and not cur.anchored):
+		sfx_manager.play("unhook_clear", 0.80, true)
+
+	# Trick completion & Underwater Dive Dodge chimes
+	if cur.trick_count > prev.trick_count:
+		sfx_manager.play("trick_land", 0.78, false)
+	if cur.dodge_popup_timer > prev.dodge_popup_timer + 0.2:
+		sfx_manager.play("dive_dodge", 0.84, false)
+
+	# Race finish fanfare!
+	if not prev.finished and cur.finished:
+		sfx_manager.play("finish_fanfare", 0.88, false)
+
+	_prev_sfx_state = cur.duplicate_state()

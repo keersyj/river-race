@@ -15,7 +15,7 @@ const STARTER_IDS: Array[String] = [LOG_FLUME, RUBBER_DUCK, KAYAK]
 
 ## 5 key attributes as 1..5 ratings, plus display name.
 const RATINGS: Dictionary = {
-	LOG_FLUME: {"display_name": "Log Flume", "stability": 4.5, "speed": 3.5, "manoeuvrability": 3.0, "mass": 4.5, "jump_height": 2.5},
+	LOG_FLUME: {"display_name": "Log Flume", "stability": 4.5, "speed": 2.8, "manoeuvrability": 3.0, "mass": 4.5, "jump_height": 2.5},
 	RUBBER_DUCK: {"display_name": "Rubber Duck", "stability": 3.5, "speed": 3.0, "manoeuvrability": 3.5, "mass": 2.5, "jump_height": 4.0},
 	KAYAK: {"display_name": "Kayak", "stability": 2.0, "speed": 4.5, "manoeuvrability": 4.5, "mass": 1.5, "jump_height": 4.5},
 }
