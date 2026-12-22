@@ -1,0 +1,24 @@
+## Result of one boat-to-boat bump for ONE of the two vessels (BumpResolver.resolve()).
+## Boat bumping / ramming is a Sprint 0 test requirement (Greg, 22 Dec 2026): at 100-150 ms
+## ping a locally predicted boat and an interpolated remote boat can be ~2.5 m apart, so
+## bumps must be decided by the authoritative server and applied deterministically.
+class_name BumpEvent
+extends RefCounted
+
+## Simulation tick on which the server resolved the bump.
+var tick: int = 0
+## The vessel this event applies to.
+var peer_id: int = 0
+## The other vessel involved.
+var other_peer_id: int = 0
+## Positional separation to apply to this vessel (world space, horizontal), from the
+## soft elastic water-cushion separation. Never lets hulls overlap.
+var separation: Vector3 = Vector3.ZERO
+## Authoritative velocity change (m/s, world space) for this vessel.
+var impulse: Vector3 = Vector3.ZERO
+## Roll-rate nudge (rad/s) added to this vessel's balance; may lead to a capsize on tippy vessels.
+var roll_nudge: float = 0.0
+## Speed (m/s) at which the hulls closed along the contact normal (0 if separating).
+var impact_speed: float = 0.0
+## True if this vessel was the one doing the ramming (closing faster towards the other).
+var is_rammer: bool = false
