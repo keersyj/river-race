@@ -35,12 +35,24 @@ var _vessel_blurb_label: Label = null
 var _stat_bars: Dictionary = {}
 var _stat_values: Dictionary = {}
 
+# --- v0.3.6 race launch / loading screen ---
+const LAUNCH_STATUS_TEXT: String = "Building 3D river, scenery & water shaders..."
+var _is_launching: bool = false
+var _launch_overlay: CanvasLayer = null
+var _launch_mode_label: Label = null
+var _launch_vessel_label: Label = null
+var _launch_status_label: Label = null
+var _launch_bar: ProgressBar = null
+var _launch_dots: Array[Label] = []
+var _launch_buttons: Array[Button] = []
+var _launch_time: float = 0.0
+
 func _ready() -> void:
 	QualitySettings.apply_preset(get_viewport(), _quality_preset)
 	_build_ui()
 	var ver_badge: Label = Label.new()
 	ver_badge.name = "VersionCornerBadge"
-	ver_badge.text = "v0.3.5"
+	ver_badge.text = "v0.3.6"
 	ver_badge.anchor_left = 1.0
 	ver_badge.anchor_right = 1.0
 	ver_badge.anchor_top = 0.0
@@ -53,8 +65,182 @@ func _ready() -> void:
 	ver_badge.add_theme_font_size_override(&"font_size", 15)
 	ver_badge.add_theme_color_override(&"font_color", Color(0.95, 0.96, 0.72, 0.92))
 	add_child(ver_badge)
+	_build_launch_overlay()
 	_select_course(_course_id)
 	_select_vessel(_p1_vessel_id)
+
+func _process(delta: float) -> void:
+	if _launch_overlay == null or not _launch_overlay.visible:
+		return
+	_launch_time += delta
+	# Indeterminate "ping-pong" sweep so the bar keeps moving while the river builds.
+	if _launch_bar != null:
+		var t: float = fmod(_launch_time * 0.55, 1.0)
+		var tri: float = 1.0 - absf(t * 2.0 - 1.0)
+		var eased: float = tri * tri * (3.0 - 2.0 * tri)
+		_launch_bar.value = 6.0 + 94.0 * eased
+		_launch_bar.modulate.a = 0.82 + 0.18 * sin(_launch_time * 3.2)
+	# Water-wave dots bobbing in sequence.
+	for i: int in range(_launch_dots.size()):
+		var d: Label = _launch_dots[i]
+		var w: float = 0.5 + 0.5 * sin(_launch_time * 5.0 - float(i) * 0.9)
+		d.modulate.a = 0.30 + 0.70 * w
+		d.position.y = -5.0 * w
+
+func _build_launch_overlay() -> void:
+	_launch_overlay = CanvasLayer.new()
+	_launch_overlay.name = "LaunchOverlay"
+	_launch_overlay.layer = 50
+	_launch_overlay.visible = false
+	add_child(_launch_overlay)
+
+	var backdrop: ColorRect = ColorRect.new()
+	backdrop.name = "LaunchBackdrop"
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.03, 0.15, 0.24, 1.0)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_launch_overlay.add_child(backdrop)
+
+	var top_band: ColorRect = ColorRect.new()
+	top_band.anchor_left = 0.0
+	top_band.anchor_top = 0.0
+	top_band.anchor_right = 1.0
+	top_band.anchor_bottom = 0.30
+	top_band.color = Color(0.08, 0.36, 0.50, 0.55)
+	top_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.add_child(top_band)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.add_child(center)
+
+	var card: PanelContainer = PanelContainer.new()
+	card.name = "LaunchCard"
+	card.custom_minimum_size = Vector2(640, 0)
+	card.add_theme_stylebox_override(&"panel", _panel_style(Color(0.06, 0.16, 0.25, 0.97), Color(0.30, 0.66, 0.82, 0.95), 16, 3))
+	center.add_child(card)
+
+	var v: VBoxContainer = VBoxContainer.new()
+	v.add_theme_constant_override(&"separation", 12)
+	card.add_child(v)
+
+	var title: Label = Label.new()
+	title.name = "LaunchTitle"
+	title.text = "KEERSY RIVER RACE"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override(&"font_size", 42)
+	title.add_theme_color_override(&"font_color", Color(1.0, 0.96, 0.80))
+	v.add_child(title)
+
+	_launch_mode_label = Label.new()
+	_launch_mode_label.name = "LaunchModeLabel"
+	_launch_mode_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_launch_mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_launch_mode_label.add_theme_font_size_override(&"font_size", 24)
+	_launch_mode_label.add_theme_color_override(&"font_color", Color(0.98, 0.86, 0.42))
+	v.add_child(_launch_mode_label)
+
+	_launch_vessel_label = Label.new()
+	_launch_vessel_label.name = "LaunchVesselLabel"
+	_launch_vessel_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_launch_vessel_label.add_theme_font_size_override(&"font_size", 19)
+	_launch_vessel_label.add_theme_color_override(&"font_color", Color(0.84, 0.94, 0.99))
+	v.add_child(_launch_vessel_label)
+
+	var spacer: Control = Control.new()
+	spacer.custom_minimum_size = Vector2(0, 6)
+	v.add_child(spacer)
+
+	# Animated water-wave dots
+	var dots_center: CenterContainer = CenterContainer.new()
+	v.add_child(dots_center)
+	var dots_row: HBoxContainer = HBoxContainer.new()
+	dots_row.add_theme_constant_override(&"separation", 12)
+	dots_center.add_child(dots_row)
+	var dot_cols: Array[Color] = [Color(0.45, 0.90, 1.0), Color(0.62, 0.95, 1.0), Color(0.80, 0.98, 1.0), Color(0.62, 0.95, 1.0), Color(0.45, 0.90, 1.0)]
+	for i: int in range(dot_cols.size()):
+		var d: Label = Label.new()
+		d.text = "●"
+		d.custom_minimum_size = Vector2(16, 30)
+		d.add_theme_font_size_override(&"font_size", 22)
+		d.add_theme_color_override(&"font_color", dot_cols[i])
+		dots_row.add_child(d)
+		_launch_dots.append(d)
+
+	_launch_bar = ProgressBar.new()
+	_launch_bar.name = "LaunchProgressBar"
+	_launch_bar.min_value = 0.0
+	_launch_bar.max_value = 100.0
+	_launch_bar.value = 6.0
+	_launch_bar.show_percentage = false
+	_launch_bar.custom_minimum_size = Vector2(0, 18)
+	var bg_sb: StyleBoxFlat = StyleBoxFlat.new()
+	bg_sb.bg_color = Color(0.04, 0.11, 0.18, 1.0)
+	bg_sb.border_color = Color(0.22, 0.50, 0.66, 0.9)
+	bg_sb.set_border_width_all(1)
+	bg_sb.set_corner_radius_all(9)
+	var fill_sb: StyleBoxFlat = StyleBoxFlat.new()
+	fill_sb.bg_color = Color(0.30, 0.84, 0.66, 1.0)
+	fill_sb.set_corner_radius_all(9)
+	_launch_bar.add_theme_stylebox_override(&"background", bg_sb)
+	_launch_bar.add_theme_stylebox_override(&"fill", fill_sb)
+	v.add_child(_launch_bar)
+
+	_launch_status_label = Label.new()
+	_launch_status_label.name = "LaunchStatusLabel"
+	_launch_status_label.text = LAUNCH_STATUS_TEXT
+	_launch_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_launch_status_label.add_theme_font_size_override(&"font_size", 17)
+	_launch_status_label.add_theme_color_override(&"font_color", Color(0.90, 0.97, 1.0))
+	v.add_child(_launch_status_label)
+
+	var hint: Label = Label.new()
+	hint.text = "The first launch can take a few seconds while the river is built — please wait."
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override(&"font_size", 13)
+	hint.add_theme_color_override(&"font_color", Color(0.70, 0.84, 0.92))
+	v.add_child(hint)
+
+## Shows the full-screen launch / loading overlay and fills in the chosen mode, course & vessel.
+## Returns false if a launch is already in progress (double-tap guard).
+func show_launch_screen(mode_label: String) -> bool:
+	if _launch_overlay == null:
+		_build_launch_overlay()
+	var already: bool = _is_launching
+	_is_launching = true
+	var course_name: String = RaceLaunchConfig.course_display_name(_course_id)
+	if _course_id == RaceLaunchConfig.COURSE_THAMES:
+		course_name = "The Thames"
+	_launch_mode_label.text = "Launching %s — %s" % [mode_label, course_name]
+	var v1: String = str(VesselRoster.get_ratings(_p1_vessel_id).get("display_name", _p1_vessel_id))
+	if mode_label.contains("Split"):
+		var v2: String = str(VesselRoster.get_ratings(_p2_vessel_id).get("display_name", _p2_vessel_id))
+		_launch_vessel_label.text = "Vessels: %s (P1)  •  %s (P2)" % [v1, v2]
+	else:
+		_launch_vessel_label.text = "Vessel: %s" % v1
+	_launch_status_label.text = LAUNCH_STATUS_TEXT
+	_launch_time = 0.0
+	_launch_overlay.visible = true
+	_set_launch_buttons_disabled(true)
+	return not already
+
+func _set_launch_buttons_disabled(disabled: bool) -> void:
+	for b: Button in _launch_buttons:
+		if is_instance_valid(b):
+			b.disabled = disabled
+	if not disabled and OS.has_feature("web"):
+		# Keep desktop-only LAN buttons disabled in the browser.
+		for b: Button in _launch_buttons:
+			if is_instance_valid(b) and (b.text.begins_with("Host LAN") or b.text == "Join LAN"):
+				b.disabled = true
+
+func hide_launch_screen() -> void:
+	_is_launching = false
+	if _launch_overlay != null:
+		_launch_overlay.visible = false
+	_set_launch_buttons_disabled(false)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"pause"):
@@ -140,7 +326,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.3.5  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.3.6  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
@@ -314,6 +500,7 @@ func _build_ui() -> void:
 	solo_btn.text = "Solo Race  (vs 2 AI Bots)"
 	solo_btn.custom_minimum_size = Vector2(0, 48)
 	_style_button(solo_btn, Color(0.11, 0.56, 0.42), Color(0.15, 0.68, 0.50), Color(0.45, 0.94, 0.74), 19)
+	_launch_buttons.append(solo_btn)
 	solo_btn.pressed.connect(_launch_mode.bind(RaceLaunchConfig.PlayMode.SOLO))
 	right_v.add_child(solo_btn)
 
@@ -321,6 +508,7 @@ func _build_ui() -> void:
 	split_btn.text = "2-Player Split-Screen  (Same PC)"
 	split_btn.custom_minimum_size = Vector2(0, 46)
 	_style_button(split_btn, Color(0.14, 0.44, 0.70), Color(0.18, 0.54, 0.82), Color(0.48, 0.82, 0.98), 18)
+	_launch_buttons.append(split_btn)
 	split_btn.pressed.connect(_launch_mode.bind(RaceLaunchConfig.PlayMode.SPLIT_SCREEN))
 	right_v.add_child(split_btn)
 
@@ -359,6 +547,7 @@ func _build_ui() -> void:
 	host_btn.text = "Host LAN Race  (Port %d)" % GameConfig.DEFAULT_PORT
 	host_btn.custom_minimum_size = Vector2(0, 42)
 	_style_button(host_btn, Color(0.56, 0.36, 0.14), Color(0.68, 0.46, 0.18), Color(0.96, 0.74, 0.38), 16)
+	_launch_buttons.append(host_btn)
 	host_btn.pressed.connect(_launch_mode.bind(RaceLaunchConfig.PlayMode.LAN_HOST))
 	right_v.add_child(host_btn)
 	if is_web:
@@ -380,6 +569,7 @@ func _build_ui() -> void:
 	join_btn.text = "Join LAN"
 	join_btn.custom_minimum_size = Vector2(124, 40)
 	_style_button(join_btn, Color(0.24, 0.38, 0.56), Color(0.32, 0.48, 0.68), Color(0.60, 0.80, 0.96), 16)
+	_launch_buttons.append(join_btn)
 	join_btn.pressed.connect(_launch_mode.bind(RaceLaunchConfig.PlayMode.LAN_JOIN))
 	join_row.add_child(join_btn)
 	if is_web:
@@ -524,6 +714,8 @@ func _touch_toggle_text() -> String:
 	return "Touch Controls: ON  (on-screen buttons in race)" if on else "Touch Controls: OFF  (tap to try on-screen buttons)"
 
 func _launch_mode(mode: RaceLaunchConfig.PlayMode) -> void:
+	if _is_launching:
+		return
 	if OS.has_feature("web") and (mode == RaceLaunchConfig.PlayMode.LAN_HOST or mode == RaceLaunchConfig.PlayMode.LAN_JOIN):
 		_status_label.text = "LAN multiplayer is desktop only — Solo works in the browser."
 		return
@@ -538,6 +730,21 @@ func _launch_mode(mode: RaceLaunchConfig.PlayMode) -> void:
 	RaceLaunchConfig.p1_vessel_id = _p1_vessel_id
 	RaceLaunchConfig.p2_vessel_id = _p2_vessel_id
 	RaceLaunchConfig.quality_preset = _quality_preset
+	show_launch_screen(_mode_label(mode))
+	# Let the browser (WebGL2 / mobile Chrome) composite & paint the launch screen
+	# BEFORE the synchronous 3D river build & shader compile blocks the main thread.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
 	var err: Error = get_tree().change_scene_to_file(RACE_SCENE_PATH)
 	if err != OK:
+		hide_launch_screen()
 		_status_label.text = "Failed to load race scene (error %d)." % err
+
+func _mode_label(mode: RaceLaunchConfig.PlayMode) -> String:
+	match mode:
+		RaceLaunchConfig.PlayMode.SPLIT_SCREEN: return "2-Player Split-Screen"
+		RaceLaunchConfig.PlayMode.LAN_HOST: return "LAN Host Race"
+		RaceLaunchConfig.PlayMode.LAN_JOIN: return "LAN Join Race"
+		_: return "Solo Race"

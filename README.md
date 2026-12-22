@@ -10,6 +10,12 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 
 **Engine:** **Godot 4.7.2, locked for Sprint 0** (decided by Greg, 22 Dec 2026).
 
+## What's New in v0.3.6
+
+- **Race Launch Screen:** Tapping **Solo Race** (or 2-Player Split-Screen / Host LAN / Join LAN) now immediately shows a full-screen launch screen — *KEERSY RIVER RACE*, "Launching Solo Race — The Thames / Zambezi Gorge", the chosen vessel, animated water-wave dots, a pulsing progress bar and "Building 3D river, scenery & water shaders..." — so you can see the race is loading. The launch screen is painted before the 3D river build starts (2-frame yield), and the play buttons are locked so a double tap can never launch twice.
+- **Native Browser River Audio on Web:** On the web / Android Chrome build, the Sample 4 babbling brook background is now played by the browser's own HTML5 `<audio>` player (`river_ambience.mp3`, 128 kbps mono, served next to `index.html`) on Chrome's dedicated audio thread, instead of Godot's single-threaded mixer, to eliminate the crackling. It follows the same gentle level, mute button and pause when leaving the race. Windows keeps playing `assets/sfx/river_ambience.wav` through Godot as before.
+- Main Menu version badge & subtitle now show **v0.3.6**.
+
 ## What's New in v0.3.5
 
 - **Real recorded babbling brook background (Greg's chosen Sample 4):** The background river sound is now the real CC0 recording "Bachlauf plätschert" from Wikimedia Commons (Neumann TLM 102 + Zoom H6), built into a clean, seamless 10-second loop (`assets/sfx/river_ambience.wav`: mono, 44.1 kHz, 16-bit PCM, 60 Hz high-pass, 1 s equal-power tail/head crossfade, peak -4 dBFS). The old synthesized filtered-noise drone and the interim synthesized gentle-lap clips are gone.

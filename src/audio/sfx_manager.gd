@@ -55,6 +55,17 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _paddle_side_left: bool = true
 var _loop_applied_db: Dictionary = {}   # loop_name -> last volume_db pushed to the player
 
+## v0.3.6: on Web (single-threaded WebGL2 / Android Chrome) the Sample 4 brook is played by the
+## browser's own HTML5 <audio> element (window.__keersyBrookAudio, file ./river_ambience.mp3 next to
+## index.html) on Chrome's dedicated audio thread, so Godot's main-thread mixer can never underrun it.
+const NATIVE_WEB_BROOK_FILE: String = "./river_ambience.mp3"
+const NATIVE_WEB_BROOK_VOL_EPS: float = 0.02
+var _native_web_brook_override: int = -1   # -1 = auto (OS web feature), 0 = force off, 1 = force on (tests)
+var _native_brook_initialized: bool = false
+var _native_brook_playing: bool = false
+var _native_brook_volume: float = -1.0
+var _native_brook_eval_count: int = 0
+
 ## Hazard loops start once above ON and stop once at/below OFF (hysteresis).
 const HAZARD_LOOP_NAMES: Array[String] = [
 	"rapids_roar",
@@ -72,6 +83,11 @@ const RIVER_SUBMERGED_DUCK: float = 0.35
 
 func _ready() -> void:
 	ensure_initialized()
+
+func _exit_tree() -> void:
+	# Leaving the race (back to menu / scene change): silence the native browser brook.
+	if _use_native_web_brook():
+		_native_brook_pause()
 
 func ensure_initialized() -> void:
 	if _initialized:
@@ -126,8 +142,76 @@ func _setup_players() -> void:
 		add_child(p)
 		_one_shot_pool.append(p)
 
+
+## True when the river background should be played by the browser's native HTML5 <audio> player.
+func _use_native_web_brook() -> bool:
+	if _native_web_brook_override >= 0:
+		return _native_web_brook_override == 1
+	return OS.has_feature("web")
+
+## Test hook: -1 auto, 0 force Godot player path, 1 force native browser path.
+func set_native_web_brook_override(mode: int) -> void:
+	_native_web_brook_override = clampi(mode, -1, 1)
+
+func is_native_web_brook_playing() -> bool:
+	return _native_brook_playing
+
+func get_native_web_brook_volume() -> float:
+	return maxf(_native_brook_volume, 0.0)
+
+func get_native_web_brook_eval_count() -> int:
+	return _native_brook_eval_count
+
+func _native_brook_eval(js: String) -> void:
+	_native_brook_eval_count += 1
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval(js, true)
+
+## Creates the singleton <audio> element (call inside a user gesture so playback is allowed).
+func _native_brook_init() -> void:
+	if _native_brook_initialized:
+		return
+	_native_brook_initialized = true
+	_native_brook_eval("(function(){try{if(!window.__keersyBrookAudio){var a=new Audio('%s');a.loop=true;a.preload='auto';a.volume=0.0;window.__keersyBrookAudio=a;}}catch(e){}})();" % NATIVE_WEB_BROOK_FILE)
+
+func _native_brook_play(vol: float) -> void:
+	_native_brook_init()
+	var v: float = clampf(vol, 0.0, 1.0)
+	var need_vol: bool = absf(v - _native_brook_volume) > NATIVE_WEB_BROOK_VOL_EPS or (_native_brook_volume < 0.0)
+	if _native_brook_playing and not need_vol:
+		return
+	var js: String = "(function(){try{var a=window.__keersyBrookAudio;if(!a){return;}"
+	if need_vol:
+		js += "a.volume=%.3f;" % v
+		_native_brook_volume = v
+	if not _native_brook_playing:
+		js += "if(a.paused){var p=a.play();if(p&&p.catch){p.catch(function(){});}}"
+	js += "}catch(e){}})();"
+	_native_brook_eval(js)
+	_native_brook_playing = true
+
+func _native_brook_pause() -> void:
+	if not _native_brook_playing:
+		return
+	_native_brook_playing = false
+	_native_brook_eval("(function(){try{var a=window.__keersyBrookAudio;if(a&&!a.paused){a.pause();}}catch(e){}})();")
+
+## Drives the native browser brook from the current river_ambience target level / mute state.
+func _sync_native_web_brook() -> void:
+	var lv: float = 0.0 if _muted else float(_loop_levels.get("river_ambience", 0.0))
+	if _muted or lv <= LOOP_AUDIBLE_OFF:
+		_native_brook_pause()
+	elif lv > LOOP_AUDIBLE_ON or _native_brook_playing:
+		_native_brook_play(lv)
+
 ## Call on first user tap / keypress so Android Chrome Web Audio API unlocks seamlessly.
 func unlock_audio() -> void:
+	if _use_native_web_brook():
+		# Create (and prime) the HTML5 element inside the user gesture.
+		_native_brook_init()
+		if _native_brook_playing and not _muted:
+			# An earlier play() outside a gesture may have been blocked by autoplay policy; retry now.
+			_native_brook_eval("(function(){try{var a=window.__keersyBrookAudio;if(a&&a.paused){var p=a.play();if(p&&p.catch){p.catch(function(){});}}}catch(e){}})();")
 	if _muted:
 		return
 	_sync_loop_playback()
@@ -268,7 +352,7 @@ func _apply_loop_volumes() -> void:
 		if p == null:
 			continue
 		var target_db: float = -80.0
-		if not _muted:
+		if not _muted and not (nm == "river_ambience" and _use_native_web_brook()):
 			var lv: float = float(_loop_levels.get(nm, 0.0))
 			target_db = linear_to_db(lv) if lv > 0.001 else -80.0
 		# Only touch the Web Audio gain when the change is audible (> 0.25 dB).
@@ -286,12 +370,19 @@ func _sync_loop_playback() -> void:
 		var p: AudioStreamPlayer = _loop_players.get(nm, null)
 		if p == null or p.stream == null:
 			continue
+		if nm == "river_ambience" and _use_native_web_brook():
+			# v0.3.6 Web: never play the brook through Godot's mixer; the browser plays it natively.
+			if p.playing:
+				p.stop()
+			continue
 		var lv: float = 0.0 if _muted else float(_loop_levels.get(nm, 0.0))
 		if lv > LOOP_AUDIBLE_ON and not p.playing and p.is_inside_tree():
 			p.pitch_scale = 1.0
 			p.play()
 		elif lv <= LOOP_AUDIBLE_OFF and p.playing:
 			p.stop()
+	if _use_native_web_brook():
+		_sync_native_web_brook()
 
 ## Stops all background loops (used when muted / leaving the race).
 func stop_background() -> void:
@@ -299,12 +390,16 @@ func stop_background() -> void:
 		var p: AudioStreamPlayer = _loop_players.get(nm, null)
 		if p != null:
 			p.stop()
+	if _use_native_web_brook():
+		_native_brook_pause()
 
 func is_loop_playing(nm: String) -> bool:
 	var p: AudioStreamPlayer = _loop_players.get(nm, null)
 	return p != null and p.playing
 
 func is_river_ambience_loop_playing() -> bool:
+	if _use_native_web_brook():
+		return _native_brook_playing
 	return is_loop_playing("river_ambience")
 
 func get_loop_pitch_scale(nm: String) -> float:
