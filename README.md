@@ -1,6 +1,6 @@
-# Log Flume Race
+# Keersy River Race
 
-*Working title. A fun multiplayer arcade river racing game in the spirit of Mario Kart, racing down dynamic, flowing rivers instead of asphalt tracks.*
+*A fun multiplayer arcade river racing game in the spirit of Mario Kart, racing down dynamic, flowing rivers instead of asphalt tracks.*
 
 Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **surfboard** and more. Read the currents around bends, slingshot out of whirlpools, thread slalom gates, dodge shark attacks, weave past drifting and calving icebergs, and throw anchors, hooks, wind gusts and bore waves at your rivals.
 
@@ -20,10 +20,10 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 - [SPEC.md](SPEC.md): full Game Design & Technical Specification.
 - [ROADMAP.md](ROADMAP.md): phased milestone plan.
 
-## Working title ideas
+## Title (decided)
 | Title | Feel |
 |---|---|
-| **Log Flume Race** | Current working title |
+| **Keersy River Race** | **Chosen title** (decided by Greg, 22 December 2026) |
 | **Rapids Rush** | Fast and alliterative |
 | **Whitewater GP** | Sporty, championship feel |
 | **River Riot Racers** | Chaotic party vibe |
@@ -32,4 +32,4 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 | **Downriver Dash** | Simple and descriptive |
 
 ## Status
-Specification drafted (22 December 2026). Next: Greg and Jasper review the spec and choose the working title and engine, then Phase 0 (greybox river, physics and LAN multiplayer).
+Specification drafted (22 December 2026). Next: Greg and Jasper review the spec and choose the engine, then Phase 0 (greybox river, physics and LAN multiplayer).

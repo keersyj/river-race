@@ -1,4 +1,4 @@
-# Log Flume Race: Game Design & Technical Specification
+# Keersy River Race: Game Design & Technical Specification
 
 *Draft v0.1, 22 December 2026. Written from Greg's ideas (22 Dec 2026), with extra ideas added for Greg and Jasper to pick from.*
 
@@ -31,10 +31,10 @@
 
 Greg's hard requirement drives every technical decision: **"It must be no lags in multiplayer and nice and smooth. Do not use a platform or engine that will compromise performance or graphics quality."** *(Greg, 22 Dec 2026)*
 
-### 1.2 Working title ideas
+### 1.2 Game title
 | Title | Feel |
 |---|---|
-| **Log Flume Race** | Current working title; clear and friendly |
+| **Keersy River Race** | **Chosen title** (decided by Greg, 22 December 2026) |
 | **Rapids Rush** | Fast, alliterative, easy to shout |
 | **Whitewater GP** | Sporty, hints at cups and championships |
 | **River Riot Racers** | Chaotic, power-up-heavy party vibe |
@@ -552,7 +552,7 @@ Client:  ◄──────────────────────�
 | Shader compilation stutter | Pre-cache / pre-warm shaders on first launch and loading screens |
 
 ### 13.2 Open decisions for Greg & Jasper
-1. **Working title:** keep *Log Flume Race*, or pick *Rapids Rush*, *Whitewater GP*, *River Riot Racers*, *Current Clash*, *Flume Frenzy*, *Downriver Dash*?
+1. ~~**Working title:**~~ **Decided:** *Keersy River Race* (22 December 2026).
 2. **Engine:** Unity 6 (URP) + FishNet (recommended balance), Unreal Engine 5 (highest graphics ceiling), or Godot 4.x (already familiar)? Run the Phase 0 spike?
 3. **Target platforms:** Windows PC only at first, or also Steam Deck / split-screen from the start?
 4. **Players per race:** 8 at launch (proposed) or 12?

@@ -1,9 +1,9 @@
-# Log Flume Race Roadmap
+# Keersy River Race Roadmap
 
 *Last updated: 22 December 2026. Kept by Grok Bot, acting as product manager.*
 
 ## Vision
-Log Flume Race is a fun, fast and fair multiplayer river racing game for Jasper, Greg, family and friends. Three things guide every phase:
+Keersy River Race is a fun, fast and fair multiplayer river racing game for Jasper, Greg, family and friends. Three things guide every phase:
 1. **Smooth above all.** No lag in multiplayer, instant steering, and remote boats that glide. *(Greg, 22 Dec 2026)*
 2. **Stunning but scalable graphics.** Beautiful stylised water on powerful GPUs, and a solid 60 FPS on ordinary PCs. *(Greg, 22 Dec 2026)*
 3. **Fun first.** Each phase ends with a playable build that Jasper and Greg race against each other.
@@ -12,7 +12,8 @@ The full design is in [SPEC.md](SPEC.md).
 
 ## Phase 0: Prototype (greybox river + physics + LAN multiplayer)
 Goal: prove the game feels great and runs smoothly before building content.
-- [ ] Greg and Jasper review the spec and pick the working title.
+- [x] Title chosen: **Keersy River Race** (22 December 2026).
+- [ ] Greg and Jasper review the rest of the spec.
 - [ ] **Engine spike:** build the same greybox test in the leading engine candidate(s) (Unity 6 URP recommended; Unreal Engine 5 and Godot 4.x as alternatives), measure FPS on Jasper's and Greg's PCs, compare water quality, then lock the engine.
 - [ ] Greybox river circuit from a spline: banks, start/finish, checkpoints, one bend with outer/inner currents.
 - [ ] Shared deterministic **flow-field** (downstream current, bend currents, surface height) with a debug overlay of current arrows.
@@ -83,7 +84,6 @@ Goal: a beautiful, smooth beta ready for friends and family.
 | No lags in multiplayer, smooth, no engine/platform that compromises performance or graphics | Greg (22 Dec 2026) | Core requirement for every phase |
 
 ## Open decisions
-- Working title.
 - Engine (after the Phase 0 spike).
 - Target platforms.
 - GitHub home: Jasper's account (keersyj) or Greg's account with a transfer.
