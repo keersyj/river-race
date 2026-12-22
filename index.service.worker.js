@@ -7,7 +7,7 @@
 const CACHE_VERSION = '1797953047|2820060';
 /** @type {string} */
 const CACHE_PREFIX = 'Keersy River Rac-sw-cache-';
-const CACHE_NAME = "keersy-river-race-v033";
+const CACHE_NAME = "keersy-river-race-v034";
 /** @type {string} */
 const OFFLINE_URL = 'index.offline.html';
 /** @type {boolean} */
@@ -170,7 +170,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request).then((resp) => {
       const clone = resp.clone();
-      caches.open("keersy-river-race-v033").then((c) => c.put(event.request, clone)).catch(() => {});
+      caches.open("keersy-river-race-v034").then((c) => c.put(event.request, clone)).catch(() => {});
       return resp;
     }).catch(() => caches.match(event.request))
   );
