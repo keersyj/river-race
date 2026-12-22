@@ -18,6 +18,9 @@ const ANCHOR_DURATION_SEC: float = 15.0
 const SPEED_BOOST_SEC: float = 5.0
 const MANOEUVRE_BOOST_SEC: float = 6.0
 const MASS_BOOST_SEC: float = 6.0
+const WATER_CANNON_RANGE_M: float = 36.0
+const WATER_CANNON_FIRE_SEC: float = 0.85
+const WATER_BLIND_SEC: float = 3.5
 
 ## v0.3.0 Underwater Dive Dodge constants.
 const DIVE_DODGE_BASE_CHANCE: float = 0.85
@@ -208,6 +211,33 @@ static func activate_item(st: VesselState, states: Dictionary) -> bool:
 			target.hooked_by_peer = st.peer_id
 			target.hook_timer = HOOK_DURATION_SEC
 			target.clear_progress = 0.0
+			return true
+		VesselState.ITEM_WATER_CANNON:
+			st.held_item = VesselState.ITEM_NONE
+			st.water_cannon_timer = WATER_CANNON_FIRE_SEC
+			var fwd_wc: Vector3 = VesselSimulation.forward_of(st.yaw)
+			var wc_ids: Array = states.keys()
+			wc_ids.sort()
+			for wid: int in wc_ids:
+				if wid == st.peer_id:
+					continue
+				var wt: VesselState = states[wid]
+				if wt.finished or wt.capsized:
+					continue
+				var to_t: Vector3 = wt.position - st.position
+				to_t.y = 0.0
+				var dist_t: float = to_t.length()
+				if dist_t > WATER_CANNON_RANGE_M or dist_t < 0.01:
+					continue
+				if fwd_wc.dot(to_t / dist_t) < 0.55:
+					continue
+				if wt.submerged:
+					wt.dodge_popup_item = VesselState.ITEM_WATER_CANNON
+					wt.dodge_popup_timer = DODGE_POPUP_DURATION_SEC
+				else:
+					wt.water_blind_timer = WATER_BLIND_SEC
+					wt.velocity *= 0.88
+					wt.roll_rate += 2.2 * (1.0 if (st.tick % 2 == 0) else -1.0)
 			return true
 		VesselState.ITEM_ANCHOR:
 			var a_target: VesselState = _find_anchor_target(st, states)

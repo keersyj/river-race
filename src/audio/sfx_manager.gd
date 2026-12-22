@@ -157,13 +157,13 @@ func play(sfx_name: String, volume_linear: float = 0.85, vary_pitch: bool = true
 	var p: AudioStreamPlayer = _one_shot_pool[_pool_cursor]
 	_pool_cursor = (_pool_cursor + 1) % _one_shot_pool.size()
 	p.stream = st
-	p.volume_db = linear_to_db(clampf(volume_linear, 0.001, 1.5))
+	p.volume_db = linear_to_db(clampf(volume_linear, 0.001, 1.85))
 	p.pitch_scale = pitch_override * (_rng.randf_range(0.92, 1.08) if vary_pitch else 1.0)
 	if DisplayServer.get_name() != "headless":
 		p.play()
 
 ## Alternating gentle left/right paddle stroke ("splish, splash, splish, splash").
-func play_paddle_stroke(volume_linear: float = 0.56) -> void:
+func play_paddle_stroke(volume_linear: float = 1.24) -> void:
 	var base_pitch: float = 1.09 if _paddle_side_left else 0.91
 	_paddle_side_left = not _paddle_side_left
 	var jitter: float = _rng.randf_range(-0.025, 0.025)
@@ -172,13 +172,13 @@ func play_paddle_stroke(volume_linear: float = 0.56) -> void:
 ## Convenience helper that selects small / medium / big splash by peak drop height or landing speed.
 func play_splash_for_landing(peak_height_m: float, down_speed_mps: float = 0.0) -> String:
 	var chosen: String = "splash_small"
-	var vol: float = 0.78
+	var vol: float = 1.08
 	if peak_height_m >= 4.5 or down_speed_mps >= 11.0:
 		chosen = "splash_big"
-		vol = 1.15
+		vol = 1.52
 	elif peak_height_m >= 1.4 or down_speed_mps >= 5.5:
 		chosen = "splash_medium"
-		vol = 0.96
+		vol = 1.28
 	play(chosen, vol, true)
 	return chosen
 
@@ -192,13 +192,13 @@ func update_ambience(delta: float, st: VesselState, river: RiverFlowField) -> vo
 
 	# 1. Base rushing river water — scales subtly with speed
 	var spd_fac: float = clampf(st.speed / 18.0, 0.0, 1.0)
-	var target_river: float = (0.085 + 0.075 * spd_fac) * surf_duck
+	var target_river: float = (0.032 + 0.025 * spd_fac) * surf_duck
 
 	# 2. Turbulent whitewater rapids roar
 	var target_rapids: float = 0.0
 	if river != null and river.has_method(&"rapids_intensity_at"):
 		var rap: float = float(river.call(&"rapids_intensity_at", st.progress_s))
-		target_rapids = clampf(rap * 0.36, 0.0, 0.36) * surf_duck
+		target_rapids = clampf(rap * 0.15, 0.0, 0.15) * surf_duck
 
 	# 3. Distance-attenuated waterfall thunder roar (swells dramatically on approach & drop!)
 	var target_wf: float = 0.0
@@ -230,7 +230,7 @@ func update_ambience(delta: float, st: VesselState, river: RiverFlowField) -> vo
 			min_wp = minf(min_wp, dist)
 		if min_wp < 46.0:
 			var prox_w: float = clampf(1.0 - min_wp / 46.0, 0.0, 1.0)
-			target_wp = (prox_w * prox_w) * 0.40 * surf_duck
+			target_wp = (prox_w * prox_w) * 0.18 * surf_duck
 
 	# 5. Underwater muffled rumble + bubbles (crossfades in when diving!)
 	var target_under: float = 0.64 if submerged else 0.0

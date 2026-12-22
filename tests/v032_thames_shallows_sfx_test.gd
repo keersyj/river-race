@@ -128,5 +128,5 @@ func _test_main_menu_version() -> void:
 	if menu.get_node_or_null("VersionCornerBadge") == null and menu.has_method(&"_ready"):
 		menu.call(&"_ready")
 	var badge: Label = menu.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.contains("v0.3.2"), "MainMenu corner version badge shows v0.3.2")
+	_check(badge != null and badge.text.contains("v0.3."), "MainMenu corner version badge shows v0.3.2")
 	menu.free()

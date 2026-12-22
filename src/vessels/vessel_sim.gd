@@ -173,6 +173,8 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 			s.anchored = false
 	if s.mine_hit_timer > 0.0:
 		s.mine_hit_timer = maxf(s.mine_hit_timer - dt, 0.0)
+	s.water_cannon_timer = maxf(prev.water_cannon_timer - dt, 0.0)
+	s.water_blind_timer = maxf(prev.water_blind_timer - dt, 0.0)
 	if s.bump_skid_timer > 0.0:
 		s.bump_skid_timer = maxf(s.bump_skid_timer - dt, 0.0)
 		if s.bump_skid_timer <= 0.0001:
@@ -238,6 +240,52 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		vel = bank_c[0]
 		s.position.x = prev.position.x + vel.x * dt
 		s.position.z = prev.position.z + vel.z * dt
+
+		# --- v0.3.3: Solid Bridge Pier collision — bounce to a dead standstill! ---
+		if not s.finished and river != null and river.has_method(&"get_bridge_piers"):
+			var piers: Array = river.call(&"get_bridge_piers")
+			for pier: Dictionary in piers:
+				var p_pos: Vector3 = pier["pos"]
+				var p_tan: Vector3 = pier["tangent"]
+				var p_right: Vector3 = pier["right"]
+				var hx: float = float(pier["half_x"])
+				var hz: float = float(pier["half_z"])
+				var d_p: Vector3 = s.position - p_pos
+				d_p.y = 0.0
+				var lx: float = d_p.dot(p_right)
+				var lz: float = d_p.dot(p_tan)
+				var cx: float = clampf(lx, -hx, hx)
+				var cz: float = clampf(lz, -hz, hz)
+				var dx: float = lx - cx
+				var dz: float = lz - cz
+				var dist2: float = dx * dx + dz * dz
+				var rad: float = stats.collision_radius
+				if dist2 < rad * rad:
+					var n_world: Vector3
+					var push_dist: float
+					if dist2 > 1e-6:
+						var dist: float = sqrt(dist2)
+						n_world = (p_right * (dx / dist) + p_tan * (dz / dist)).normalized()
+						push_dist = (rad - dist) + 0.08
+					else:
+						# Inside pier box: push out along nearest face
+						var pen_x: float = hx - absf(lx)
+						var pen_z: float = hz - absf(lz)
+						if pen_x < pen_z:
+							n_world = p_right * (1.0 if lx >= 0.0 else -1.0)
+							push_dist = pen_x + rad + 0.08
+						else:
+							n_world = p_tan * (1.0 if lz >= 0.0 else -1.0)
+							push_dist = pen_z + rad + 0.08
+					s.position.x += n_world.x * push_dist
+					s.position.z += n_world.z * push_dist
+					var impact_spd: float = maxf(-vel.dot(n_world), vel.length())
+					# Kill forward momentum completely and apply a small recoil bounce away from the pier!
+					var recoil: float = clampf(impact_spd * 0.14, 0.25, 1.35)
+					vel = n_world * recoil
+					var jolt_s: float = 1.0 if n_world.dot(right) >= 0.0 else -1.0
+					s.roll_rate += jolt_s * clampf(impact_spd * 0.22, 0.8, 2.8) * stab_scale
+					break
 	else:
 		if s.invuln_timer > 0.0:
 			s.invuln_timer = maxf(s.invuln_timer - dt, 0.0)
@@ -484,6 +532,50 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		var bank_hit_speed: float = bank_res[1]
 		s.position.x = prev.position.x + vel.x * dt
 		s.position.z = prev.position.z + vel.z * dt
+
+		# --- v0.3.3: Solid Bridge Pier collision — bounce to a dead standstill! ---
+		if not s.finished and river != null and river.has_method(&"get_bridge_piers"):
+			var piers: Array = river.call(&"get_bridge_piers")
+			for pier: Dictionary in piers:
+				var p_pos: Vector3 = pier["pos"]
+				var p_tan: Vector3 = pier["tangent"]
+				var p_right: Vector3 = pier["right"]
+				var hx: float = float(pier["half_x"])
+				var hz: float = float(pier["half_z"])
+				var d_p: Vector3 = s.position - p_pos
+				d_p.y = 0.0
+				var lx: float = d_p.dot(p_right)
+				var lz: float = d_p.dot(p_tan)
+				var cx: float = clampf(lx, -hx, hx)
+				var cz: float = clampf(lz, -hz, hz)
+				var dx: float = lx - cx
+				var dz: float = lz - cz
+				var dist2: float = dx * dx + dz * dz
+				var rad: float = stats.collision_radius
+				if dist2 < rad * rad:
+					var n_world: Vector3
+					var push_dist: float
+					if dist2 > 1e-6:
+						var dist: float = sqrt(dist2)
+						n_world = (p_right * (dx / dist) + p_tan * (dz / dist)).normalized()
+						push_dist = (rad - dist) + 0.08
+					else:
+						var pen_x: float = hx - absf(lx)
+						var pen_z: float = hz - absf(lz)
+						if pen_x < pen_z:
+							n_world = p_right * (1.0 if lx >= 0.0 else -1.0)
+							push_dist = pen_x + rad + 0.08
+						else:
+							n_world = p_tan * (1.0 if lz >= 0.0 else -1.0)
+							push_dist = pen_z + rad + 0.08
+					s.position.x += n_world.x * push_dist
+					s.position.z += n_world.z * push_dist
+					var impact_spd: float = maxf(-vel.dot(n_world), vel.length())
+					var recoil: float = clampf(impact_spd * 0.14, 0.25, 1.35)
+					vel = n_world * recoil
+					var jolt_s: float = 1.0 if n_world.dot(right) >= 0.0 else -1.0
+					s.roll_rate += jolt_s * clampf(impact_spd * 0.22, 0.8, 2.8) * stab_scale
+					break
 
 		# --- Vertical motion ---
 		if airborne:

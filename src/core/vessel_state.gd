@@ -34,6 +34,7 @@ const ITEM_ANCHOR: int = 2
 const ITEM_BOOST_SPEED: int = 3
 const ITEM_BOOST_MANOEUVRE: int = 4
 const ITEM_BOOST_MASS: int = 5
+const ITEM_WATER_CANNON: int = 6
 
 var tick: int = 0
 var peer_id: int = 0
@@ -130,6 +131,10 @@ var bump_skid_timer: float = 0.0
 ## Signed roll torque intensity applied as the knocked boat violently decelerates against water.
 var bump_decel_torque: float = 0.0
 
+# --- v0.3.3: Bow Water Cannon (blinds rival with soaking water blast) ---
+var water_cannon_timer: float = 0.0
+var water_blind_timer: float = 0.0
+
 static func item_display_name(item_id: int) -> String:
 	match item_id:
 		ITEM_HOOK: return "HOOK"
@@ -137,6 +142,7 @@ static func item_display_name(item_id: int) -> String:
 		ITEM_BOOST_SPEED: return "SPEED SURGE"
 		ITEM_BOOST_MANOEUVRE: return "TURBO CARVE"
 		ITEM_BOOST_MASS: return "HEAVY RAM"
+		ITEM_WATER_CANNON: return "WATER CANNON"
 		_: return "NONE"
 
 static func trick_display_name(t_type: int) -> String:
@@ -193,6 +199,8 @@ func duplicate_state() -> VesselState:
 	s.dodge_popup_timer = dodge_popup_timer
 	s.bump_skid_timer = bump_skid_timer
 	s.bump_decel_torque = bump_decel_torque
+	s.water_cannon_timer = water_cannon_timer
+	s.water_blind_timer = water_blind_timer
 	return s
 
 static func lerp_state(a: VesselState, b: VesselState, t: float) -> VesselState:

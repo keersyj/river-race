@@ -419,11 +419,19 @@ func _build_barnes_railway_bridge(node_name: String, bs: float) -> void:
 		var fx: float = lerpf(-total_span * 0.46, total_span * 0.46, float(fi) / 14.0)
 		_box(bridge, Vector3(0.14, 1.25, 0.14), Vector3(fx, deck_y + 0.52, foot_z - 1.1), iron_dark)
 
-	# Brick & stone shore abutments on both banks
+	# Brick & stone shore abutments + 78 m brick railway approach viaduct continuing away from BOTH banks!
 	for side: float in [-1.0, 1.0]:
 		var ax: float = side * (hw + BANK_SLOPE_WIDTH + 2.5)
 		_box(bridge, Vector3(7.5, deck_y + 1.8, deck_depth + 4.0), Vector3(ax, (deck_y + 1.8) * 0.5 - 0.6, 0.0), brick)
 		_box(bridge, Vector3(8.2, 0.7, deck_depth + 4.6), Vector3(ax, deck_y + 0.2, 0.0), stone)
+		var app_len: float = 78.0
+		var app_cx: float = side * (hw + BANK_SLOPE_WIDTH + 6.0 + app_len * 0.5)
+		_box(bridge, Vector3(app_len, deck_y + 1.2, deck_depth + 1.6), Vector3(app_cx, (deck_y + 1.2) * 0.5 - 0.8, 0.0), brick)
+		_box(bridge, Vector3(app_len, 0.55, deck_depth + 2.2), Vector3(app_cx, deck_y + 0.12, 0.0), stone)
+		for pz_v: float in [-deck_depth * 0.5 - 0.5, deck_depth * 0.5 + 0.5]:
+			_box(bridge, Vector3(app_len, 1.25, 0.55), Vector3(app_cx, deck_y + 0.95, pz_v), brick)
+		for r_z: float in [-2.6, -1.2, 1.2, 2.6]:
+			_box(bridge, Vector3(app_len, 0.14, 0.16), Vector3(app_cx, deck_y + 0.44, r_z), iron_dark)
 
 	# Two sturdy brick & stone river piers with pointed stone cutwaters (3-span layout)
 	var pier_xs: Array[float] = [-hw * 0.44, hw * 0.44]
@@ -553,6 +561,20 @@ func _build_hammersmith_bridge(node_name: String, bs: float) -> void:
 					_beam(bridge, Vector3(x0, y0, cz), Vector3(x0, deck_y + 0.6, cz), 0.08, green_dark)
 
 	# Victorian globe lamps along the bridge parapets
+	# Extend Hammersmith Bridge roadway & stone approach embankments 78 m inland past BOTH banks!
+	for side_e: float in [-1.0, 1.0]:
+		var app_len2: float = 78.0
+		var start_x: float = hw + BANK_SLOPE_WIDTH + 10.0
+		var seg_n: int = 4
+		for si: int in range(seg_n):
+			var um: float = (float(si) + 0.5) / float(seg_n)
+			var seg_w: float = app_len2 / float(seg_n) + 0.6
+			var seg_x: float = side_e * (start_x + um * app_len2)
+			var seg_y: float = lerpf(deck_y, BANK_TOP_HEIGHT + 1.2, um)
+			_box(bridge, Vector3(seg_w, seg_y + 1.5, deck_depth + 1.8), Vector3(seg_x, (seg_y - 1.5) * 0.5, 0.0), stone)
+			_box(bridge, Vector3(seg_w, 0.45, deck_depth + 0.4), Vector3(seg_x, seg_y, 0.0), road)
+			for pz_h: float in [-deck_depth * 0.5 - 0.35, deck_depth * 0.5 + 0.35]:
+				_box(bridge, Vector3(seg_w, 1.2, 0.42), Vector3(seg_x, seg_y + 0.8, pz_h), green_dark)
 	for lx: float in [-hw * 0.35, 0.0, hw * 0.35]:
 		for lz: float in [-deck_depth * 0.5 - 0.15, deck_depth * 0.5 + 0.15]:
 			_cyl(bridge, 0.08, 0.12, 2.8, Vector3(lx, deck_y + 3.1, lz), green_dark)
@@ -741,11 +763,16 @@ func _build_thames_scenery() -> void:
 			else:
 				s_cur += 22.0
 
+	# 2B. Harrods Furniture Depository — Stately 5-storey Edwardian terracotta-brick warehouse
+	# on the right bank (Barnes/south side) a short stretch downstream of Hammersmith Bridge!
+	var harrods_s: float = (bridges[1] + 58.0) if bridges.size() >= 2 else (length * 0.87)
+	_build_harrods_depository(scenery_root, harrods_s)
+
 	# 3. Putney Embankment Thames Rowing Club Boathouses (Section 3 approaching the Finish!)
 	var bh_s: float = 1130.0
 	var bh_idx: int = 0
 	while bh_s < length - 55.0:
-		if not near_bridge.call(bh_s):
+		if not near_bridge.call(bh_s) and absf(bh_s - harrods_s) >= 48.0:
 			var side: float = 1.0 if (bh_idx % 2 == 0) else -1.0
 			var hw: float = flow_field.half_width_at_s(bh_s)
 			var bh: Node3D = Node3D.new()
@@ -777,6 +804,78 @@ func _build_thames_scenery() -> void:
 			_box(bh, Vector3(0.85, 0.28, 7.8), Vector3(face_dir * (bh_dep * 0.5 + 6.4), -BANK_TOP_HEIGHT - 0.18, 0.0), skiff_hull)
 			bh_idx += 1
 		bh_s += 42.0
+
+## Recognizable render of the iconic Harrods Furniture Depository on the right bank
+## just downstream of Hammersmith Bridge (terracotta-red brick, cream stone pilasters & cornices,
+## 5 storeys of arched warehouse windows, central pedimented gable, slate mansard roof & cupola,
+## and bold HARRODS river-facing signboard).
+func _build_harrods_depository(parent: Node3D, s_pos: float) -> void:
+	var hw: float = flow_field.half_width_at_s(s_pos)
+	var dep: Node3D = Node3D.new()
+	dep.name = "HarrodsDepository"
+	parent.add_child(dep)
+	_place(dep, s_pos, -(hw + 14.5), BANK_TOP_HEIGHT + 0.35)
+
+	var terracotta: StandardMaterial3D = _mat(Color(0.68, 0.27, 0.18), 0.84)
+	var terracotta_dark: StandardMaterial3D = _mat(Color(0.50, 0.19, 0.13), 0.88)
+	var cream_stone: StandardMaterial3D = _mat(Color(0.93, 0.89, 0.78), 0.76)
+	var slate_mansard: StandardMaterial3D = _mat(Color(0.22, 0.25, 0.30), 0.82)
+	var harrods_green: StandardMaterial3D = _mat(Color(0.06, 0.24, 0.15), 0.55)
+	var gold_trim: StandardMaterial3D = _mat(Color(0.90, 0.74, 0.26), 0.32)
+	gold_trim.metallic = 0.65
+	var win_glass: StandardMaterial3D = _mat(Color(0.20, 0.26, 0.34), 0.18)
+	var win_warm: StandardMaterial3D = _mat(Color(0.95, 0.86, 0.60), 0.22)
+	win_warm.emission_enabled = true
+	win_warm.emission = Color(0.92, 0.78, 0.44) * 0.28
+
+	var w_along: float = 44.0
+	var b_depth: float = 14.5
+	var h_wall: float = 17.2
+	var front_x: float = -(b_depth * 0.5)
+
+	_box(dep, Vector3(b_depth + 9.0, 2.4, w_along + 6.0), Vector3(-2.5, -0.9, 0.0), cream_stone)
+	_box(dep, Vector3(b_depth, h_wall, w_along), Vector3(0.0, h_wall * 0.5, 0.0), terracotta)
+	_box(dep, Vector3(b_depth + 0.5, 3.2, w_along + 0.5), Vector3(0.0, 1.6, 0.0), terracotta_dark)
+	for cy: float in [3.3, 10.2, 16.8]:
+		_box(dep, Vector3(b_depth + 0.85, 0.55, w_along + 0.85), Vector3(0.0, cy, 0.0), cream_stone)
+	_box(dep, Vector3(b_depth + 0.5, 1.15, w_along + 0.5), Vector3(0.0, h_wall + 0.55, 0.0), terracotta)
+	_box(dep, Vector3(b_depth + 0.8, 0.32, w_along + 0.8), Vector3(0.0, h_wall + 1.22, 0.0), cream_stone)
+
+	for bi: int in range(10):
+		var pz: float = lerpf(-w_along * 0.47, w_along * 0.47, float(bi) / 9.0)
+		_box(dep, Vector3(0.62, h_wall + 0.4, 0.72), Vector3(front_x - 0.18, h_wall * 0.5, pz), cream_stone)
+
+	for fl: int in range(5):
+		var wy: float = 2.0 + float(fl) * 3.15
+		for bi: int in range(9):
+			var wz: float = lerpf(-w_along * 0.42, w_along * 0.42, float(bi) / 8.0)
+			var wmat_use: StandardMaterial3D = win_warm if ((fl + bi) % 3 == 0) else win_glass
+			_box(dep, Vector3(0.24, 1.95, 2.35), Vector3(front_x - 0.08, wy, wz), wmat_use)
+			_box(dep, Vector3(0.38, 0.24, 2.70), Vector3(front_x - 0.14, wy - 1.05, wz), cream_stone)
+			_box(dep, Vector3(0.36, 0.32, 2.65), Vector3(front_x - 0.12, wy + 1.08, wz), cream_stone)
+
+	_box(dep, Vector3(b_depth * 0.84, 3.6, w_along * 0.94), Vector3(0.0, h_wall + 2.8, 0.0), slate_mansard)
+	_box(dep, Vector3(1.6, 5.2, 11.5), Vector3(front_x - 0.35, h_wall + 2.2, 0.0), terracotta)
+	_box(dep, Vector3(1.9, 0.55, 12.2), Vector3(front_x - 0.45, h_wall + 4.9, 0.0), cream_stone)
+	_box(dep, Vector3(1.6, 1.8, 7.2), Vector3(front_x - 0.35, h_wall + 5.9, 0.0), cream_stone)
+	_box(dep, Vector3(3.4, 3.2, 3.4), Vector3(0.0, h_wall + 5.8, 0.0), cream_stone)
+	_cyl(dep, 0.25, 2.1, 2.4, Vector3(0.0, h_wall + 8.5, 0.0), slate_mansard)
+	_cyl(dep, 0.06, 0.14, 1.6, Vector3(0.0, h_wall + 10.3, 0.0), gold_trim)
+
+	_box(dep, Vector3(0.45, 2.35, 21.5), Vector3(front_x - 1.28, h_wall + 1.85, 0.0), harrods_green)
+	_box(dep, Vector3(0.52, 0.18, 21.8), Vector3(front_x - 1.32, h_wall + 3.05, 0.0), gold_trim)
+	_box(dep, Vector3(0.52, 0.18, 21.8), Vector3(front_x - 1.32, h_wall + 0.65, 0.0), gold_trim)
+	var sign_lbl: Label3D = Label3D.new()
+	sign_lbl.name = "HarrodsSignLabel"
+	sign_lbl.text = "HARRODS"
+	sign_lbl.font_size = 160
+	sign_lbl.pixel_size = 0.015
+	sign_lbl.modulate = Color(0.98, 0.87, 0.42)
+	sign_lbl.outline_modulate = Color(0.04, 0.12, 0.08)
+	sign_lbl.outline_size = 14
+	sign_lbl.position = Vector3(front_x - 1.60, h_wall + 1.85, 0.0)
+	sign_lbl.rotation = Vector3(0.0, -PI * 0.5, 0.0)
+	dep.add_child(sign_lbl)
 
 func _arch_gate(gate_name: String, s: float, color: Color, label_color: Color) -> Node3D:
 	var gate: Node3D = Node3D.new()

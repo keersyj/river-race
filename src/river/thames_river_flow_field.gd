@@ -625,15 +625,15 @@ const RAMP_SPECS: Array = [
 ## 12 deterministic floating power-up buoys: [s, signed_lat, radius_m, item_id]
 const BUOY_SPECS: Array = [
 	[75.0, -0.22, 2.8, VesselState.ITEM_BOOST_SPEED],
-	[210.0, 0.30, 2.8, VesselState.ITEM_HOOK],
+	[210.0, 0.30, 2.8, VesselState.ITEM_WATER_CANNON],
 	[390.0, -0.18, 2.8, VesselState.ITEM_ANCHOR],
 	[520.0, 0.25, 2.8, VesselState.ITEM_BOOST_MANOEUVRE],
 	[660.0, -0.28, 2.8, VesselState.ITEM_BOOST_MASS],
-	[790.0, 0.22, 2.8, VesselState.ITEM_HOOK],
+	[790.0, 0.22, 2.8, VesselState.ITEM_WATER_CANNON],
 	[906.0, 0.22, 2.8, VesselState.ITEM_BOOST_MASS],
 	[1025.0, -0.24, 2.8, VesselState.ITEM_ANCHOR],
 	[1180.0, 0.28, 2.8, VesselState.ITEM_BOOST_SPEED],
-	[1310.0, -0.16, 2.8, VesselState.ITEM_HOOK],
+	[1310.0, -0.16, 2.8, VesselState.ITEM_WATER_CANNON],
 	[1470.0, 0.20, 2.8, VesselState.ITEM_BOOST_MANOEUVRE],
 	[1650.0, -0.20, 2.8, VesselState.ITEM_ANCHOR],
 ]
@@ -777,3 +777,39 @@ func bore_surge_at(rs: RiverSample, tick: int) -> Vector3:
 	if b <= 0.0:
 		return Vector3.ZERO
 	return -rs.tangent * BORE_SURGE_SPEED * b
+
+## v0.3.3: Solid oriented river pier colliders for Barnes Railway Bridge & Hammersmith Bridge,
+## matching the exact visual pier coordinates in ThamesRiverMesh 1:1.
+func get_bridge_piers() -> Array:
+	var out: Array = []
+	var bridges: PackedFloat32Array = get_bridge_positions_s()
+	var specs: Array = [
+		[0, 0.44, 1.85, 6.2],
+		[1, 0.66, 2.35, 6.5],
+	]
+	for sp: Array in specs:
+		var bi: int = int(sp[0])
+		if bi >= bridges.size():
+			continue
+		var bs: float = bridges[bi]
+		var lat_abs: float = float(sp[1])
+		var hx: float = float(sp[2])
+		var hz: float = float(sp[3])
+		var c: Vector3 = point_at(bs, 0.0)
+		var tan_v: Vector3 = (point_at(minf(bs + 1.0, _length), 0.0) - point_at(maxf(bs - 1.0, 0.0), 0.0))
+		tan_v.y = 0.0
+		tan_v = tan_v.normalized() if tan_v.length_squared() > 1e-6 else Vector3.FORWARD
+		var right_v: Vector3 = tan_v.cross(Vector3.UP).normalized()
+		var hw: float = half_width_at_s(bs)
+		for side: float in [-1.0, 1.0]:
+			var p_pos: Vector3 = c + right_v * (side * hw * lat_abs)
+			out.append({
+				"pos": p_pos,
+				"tangent": tan_v,
+				"right": right_v,
+				"half_x": hx,
+				"half_z": hz,
+				"s": bs,
+				"lat": side * lat_abs,
+			})
+	return out

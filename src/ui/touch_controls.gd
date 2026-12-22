@@ -442,7 +442,7 @@ func _draw() -> void:
 	if attachment_active or unhook_held:
 		var pulse: float = 0.5 + 0.5 * sin(_pulse_t)
 		var uh_bg: Color = Color(0.96, 0.24, 0.16, 0.84) if unhook_held else Color(0.86, 0.20, 0.14, 0.52 + 0.26 * pulse)
-		_draw_pill(_rects[Btn.UNHOOK], uh_bg, Color(1.0, 0.92, 0.45, 0.90), "HOLD TO UNHOOK", font, int(20.0 * s))
+		_draw_pill(_rects[Btn.UNHOOK], uh_bg, Color(1.0, 0.92, 0.45, 0.90), "CLEAR ANCHOR", font, int(20.0 * s))
 
 	# 4. CAM button top-right
 	_draw_pill(_rects[Btn.CAM], Color(0.06, 0.16, 0.26, 0.46), Color(0.75, 0.94, 1.0, 0.48), "CAM", font, int(15.0 * s))

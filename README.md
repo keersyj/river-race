@@ -10,6 +10,18 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 
 **Engine:** **Godot 4.7.2, locked for Sprint 0** (decided by Greg, 22 Dec 2026).
 
+## What's New in v0.3.3
+
+- **Detailed Sculpted 3D Vessels & Pilots:**
+  - **Log Flume:** Custom lofted hollowed-out carved cedar trunk with procedural bark PBR maps (albedo/normal/roughness + wet waterline), warm carved interior trough, slatted bench seat, footrest ribs, side grab rails, forged-iron bow/stern bands with rivets, bow mooring ring, and a sculpted laminated teardrop wooden canoe paddle.
+  - **Rubber Duck:** Smooth lofted glossy clearcoat inflatable vinyl duck body with molded cockpit, graceful S-neck and round head, scalloped side wings, smiling orange bill, expressive glossy eyes with catchlights, and twin moulded duck oars.
+  - **Kayak:** Sleek whitewater slalom composite V-hull with crisp racing livery & woven carbon-fibre bow/stern caps, elliptical cockpit coaming, black neoprene spray skirt, crossed deck bungees & pad-eyes, grab toggles, stern skeg fin, and a carbon-fibre double paddle with asymmetric spooned blades.
+  - **Whitewater Pilots:** Contoured wetsuit torso, high-vis PFD life jacket with foam panels & chest buckle straps, sculpted whitewater helmet (visor brim, ear-guards, vents, chin strap), and wrap-around water goggles (all head meshes on the Pilot POV hidden layer).
+- **Bow Water Cannon Power-Up (replaces Hook):** Power-up buoys now award **Water Cannon**, **Anchor**, **Speed Surge**, **Turbo Carve**, and **Heavy Ram**. Holding Water Cannon mounts a 3D brass/chrome fireboat nozzle on the bow; firing blasts a high-pressure foaming water jet that soaks and blinds rivals for 3.5 seconds (dodgeable by diving underwater!).
+- **Thames Landmarks, Bridge Approaches & Solid Pier Collisions:** Added the 5-storey terracotta-brick **Harrods Furniture Depository** (with river-facing HARRODS signboard) on the right bank downstream of Hammersmith Bridge, extended both **Barnes Railway Bridge** and **Hammersmith Bridge** 78 m inland past both banks on solid viaduct/embankment approaches, and added solid bridge-pier collisions that bounce you to a dead standstill.
+- **Smooth Realistic Water Shaders:** 3-octave multi-directional ripples, organic fBM-feathered transitions for shallow sandbars, whitewater rapids, whirlpools, and plunge pools (zero hard stripes or edges).
+- **Crisp Splish-Splash Audio Mix:** Whisper-quiet gentle river ambience (-25 to -30 dB) so alternating paddling splish-splash, carving bow spray, big waterfall plunge splashes, pier bounce impacts, and collision BOINGs pop clearly on phone speakers.
+
 ## What's New in v0.3.2
 - **The Thames — Chiswick to Putney Boat Race Scenery & Iconic Bridges:**
   - **Barnes Railway Bridge** (`Bridge1`): Victorian three-span cast-iron arch bridge on warm London brick & Portland stone piers with pointed cutwaters, strictly upper cast-iron arch ribs (clean open water underneath), double-track railway deck with iron lattice girders, and cantilevered pedestrian footbridge.

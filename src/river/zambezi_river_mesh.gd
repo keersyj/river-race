@@ -792,6 +792,7 @@ func _build_powerup_buoys() -> void:
 		var col: Color = Color(0.18, 0.88, 1.0)
 		match item_id:
 			VesselState.ITEM_HOOK: col = Color(0.15, 0.90, 1.0)
+			VesselState.ITEM_WATER_CANNON: col = Color(0.10, 0.84, 1.0)
 			VesselState.ITEM_ANCHOR: col = Color(1.0, 0.45, 0.12)
 			VesselState.ITEM_BOOST_SPEED: col = Color(0.22, 0.98, 0.38)
 			VesselState.ITEM_BOOST_MANOEUVRE: col = Color(0.84, 0.32, 1.0)

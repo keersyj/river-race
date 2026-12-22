@@ -40,7 +40,7 @@ func _ready() -> void:
 	_build_ui()
 	var ver_badge: Label = Label.new()
 	ver_badge.name = "VersionCornerBadge"
-	ver_badge.text = "v0.3.2"
+	ver_badge.text = "v0.3.3"
 	ver_badge.anchor_left = 1.0
 	ver_badge.anchor_right = 1.0
 	ver_badge.anchor_top = 0.0
@@ -140,7 +140,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.3.2  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.3.3  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
@@ -449,7 +449,7 @@ func _build_ui() -> void:
 	legend_panel.add_child(legend_v)
 
 	var p1_ctrl: Label = Label.new()
-	p1_ctrl.text = "P1: WASD Move • Shift Drift/Spin • Space Hop/Flip • Q/E Lean/Roll • F/RMB Boost • Tab/X Item • Stop+Hold R Clear Hook/Anchor • V/C Camera View"
+	p1_ctrl.text = "P1: WASD Move • Shift Drift/Spin • Space Hop/Flip • Q/E Lean/Roll • F/RMB Boost • Tab/X Item • Stop+Hold R Clear Anchor • V/C Camera View"
 	p1_ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p1_ctrl.add_theme_font_size_override(&"font_size", 13)
 	p1_ctrl.add_theme_color_override(&"font_color", Color(0.90, 0.97, 1.0))
@@ -459,7 +459,7 @@ func _build_ui() -> void:
 	p2_ctrl.text = "P2 SPLIT: Arrows or I/J/K/L Move • RShift Drift/Spin • . Hop/Flip • ,/' Lean/Roll • Enter/RCtrl Boost • / Item • Stop+Hold Backspace Clear • M Camera View"
 
 	var pad_ctrl: Label = Label.new()
-	pad_ctrl.text = "GAMEPAD: Left Stick Move • A Hop/Flip • B Drift/Spin • LB/RB Lean/Roll • RT or X Boost • LT or Y Item • L3 (click stick) Clear Hook/Anchor   |   Split: 1 pad = P2 (P1 keyboard), 2 pads = P1 + P2"
+	pad_ctrl.text = "GAMEPAD: Left Stick Move • A Hop/Flip • B Drift/Spin • LB/RB Lean/Roll • RT or X Boost • LT or Y Item • L3 (click stick) Clear Anchor   |   Split: 1 pad = P2 (P1 keyboard), 2 pads = P1 + P2"
 	pad_ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pad_ctrl.add_theme_font_size_override(&"font_size", 12)
 	pad_ctrl.add_theme_color_override(&"font_color", Color(0.98, 0.88, 0.60))

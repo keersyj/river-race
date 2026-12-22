@@ -1,12 +1,20 @@
-## Stylised procedural 3D craft + seated racer for Keersy River Race v0.2.0.
+## Detailed sculpted 3D craft + athletic whitewater racer for Keersy River Race v0.3.3.
 ## Visual only: never feeds back into the simulation, so it cannot affect determinism.
 ##
-## v0.2.0 additions:
-##   - Animated paddling on ALL 3 vessels (Log Flume canoe paddle, Rubber Duck twin oars,
-##     Kayak double-bladed figure-8 stroke) + racer torso lean/twist & paddle water splashes.
-##   - Mid-air jump trick animations (360 Spin, Barrel Roll, Backflip).
-##   - Glowing stat-boost auras (Speed Surge cyan, Turbo Carve green, Heavy Ram gold shield).
-##   - Visible 3D trailing chain + dark iron anchor when anchored by a rival!
+## v0.3.3 overhaul:
+##   - Sculpted lofted ArrayMesh hulls & procedural PBR textures (albedo/normal/roughness):
+##     * Log Flume: hollowed-out carved cedar log, bark ridges & wet waterline, warm carved
+##       interior trough, bench seat, footrest ribs, side grab rails, forged-iron bands + rivets,
+##       bow mooring ring, and sculpted laminated teardrop wooden canoe paddle.
+##     * Rubber Duck: smooth plump glossy inflatable vinyl duck body with molded cockpit,
+##       graceful S-neck & head, scalloped side wings, smiling orange bill, expressive glossy eyes,
+##       and playful twin duck oars.
+##     * Kayak: aerodynamic whitewater slalom composite V-hull with racing livery & carbon tips,
+##       elliptical cockpit coaming, black neoprene spray skirt, crossed deck bungees & pad-eyes,
+##       grab toggles, stern skeg fin, and carbon-fibre double paddle with asymmetric spooned blades.
+##   - Detailed whitewater racers: wetsuit torso, high-vis PFD life jacket with foam panels &
+##     chest buckle straps, sculpted whitewater helmet (visor brim, ear-guards, vents, chin strap),
+##     wrap-around water sunglasses/goggles (all head meshes on Pilot POV hidden layer).
 class_name VesselVisual
 extends Node3D
 
@@ -17,7 +25,7 @@ var stats: VesselStats = null
 
 var _hull: Node3D = null
 var _rider: Node3D = null
-var _head: Node3D = null               # Racer head + helmet (hidden only from its own Pilot POV camera)
+var _head: Node3D = null               # Racer head + helmet + goggles (hidden only from its own Pilot POV camera)
 var _head_peer_id: int = 0
 var _torso: Node3D = null
 var _arm_l: Node3D = null
@@ -28,7 +36,9 @@ var _oar_r: Node3D = null            # Rubber Duck right mini-oar
 var _boost_aura: MeshInstance3D = null
 var _boost_aura_mat: StandardMaterial3D = null
 var _anchor_rig: Node3D = null
-var _ram_prow: Node3D = null            # v0.2.1 Heavy Ram: 3D spiked battering prow on the bow       # Trailing chain + dark iron anchor
+var _ram_prow: Node3D = null            # Heavy Ram: 3D spiked battering prow on the bow
+var _water_cannon: Node3D = null        # v0.3.3 Bow Water Cannon brass/chrome nozzle
+var _water_jet: Node3D = null           # v0.3.3 High-pressure 3D foaming water jet beam
 
 var _rider_seat: Transform3D = Transform3D.IDENTITY
 var _flash_mats: Array[StandardMaterial3D] = []
@@ -92,6 +102,7 @@ func setup(p_vessel_id: String) -> void:
 	_build_boost_aura()
 	_build_anchor_rig()
 	_build_ram_prow()
+	_build_water_cannon()
 	_build_particles()
 	set_particle_scale(_particle_scale)
 
@@ -169,15 +180,19 @@ func _animate(state: VesselState, hop: float) -> void:
 	if _hull == null:
 		return
 
-	# Trigger huge multi-layer water blast geyser when hit by a river mine
 	if state.mine_hit_timer > _last_mine_timer + 0.3:
 		trigger_splash(1.9)
 	_last_mine_timer = state.mine_hit_timer
 
-	# Update stat boost aura
 	_update_boost_aura(state)
+	if _water_cannon != null:
+		_water_cannon.visible = (state.held_item == VesselState.ITEM_WATER_CANNON) or (state.water_cannon_timer > 0.0)
+	if _water_jet != null:
+		_water_jet.visible = state.water_cannon_timer > 0.0
+		if _water_jet.visible:
+			var pulse: float = 0.88 + 0.16 * sin(_time * 42.0)
+			_water_jet.scale = Vector3(pulse, pulse, 1.0)
 
-	# Update trailing iron anchor visual
 	if _anchor_rig != null:
 		_anchor_rig.visible = state.anchored
 		if state.anchored:
@@ -199,7 +214,6 @@ func _animate(state: VesselState, hop: float) -> void:
 		return
 	_was_capsized = false
 
-	# v0.3.1 Landing splash burst (scales dramatically for 9-11 m waterfall plunges!)
 	if hop > 0.25:
 		_was_airborne = true
 		_air_peak = maxf(_air_peak, hop)
@@ -209,12 +223,10 @@ func _animate(state: VesselState, hop: float) -> void:
 		_was_airborne = false
 		_air_peak = 0.0
 
-	# v0.3.0 Underwater Dive transition splashes & depth offset
 	if state.submerged != _was_submerged:
 		trigger_splash(1.15)
 	_was_submerged = state.submerged
 
-	# Normal racing + underwater dive + mid-air trick pose
 	var sub_y: float = -0.92 if state.submerged else 0.0
 	var bob: float = sin(_time * 3.1 + float(state.peer_id)) * 0.03 if (hop <= 0.05 and not state.submerged) else 0.0
 	var pitch: float = clampf(state.velocity.y * 0.05, -0.32, 0.35) if hop > 0.05 else 0.0
@@ -236,10 +248,8 @@ func _animate(state: VesselState, hop: float) -> void:
 	_rider.transform = _hull.transform * _rider_seat
 	_rider.rotate_object_local(Vector3.BACK, state.roll * 0.35)
 
-	# Animate paddling on all 3 vessels!
 	_animate_paddling(state, hop)
 
-	# Tilt telegraph: flash warning colour when close to capsizing (or red flash on mine hit)
 	var tilt: float = VesselSimulation.tilt_fraction(state, stats)
 	var warn: float = 0.0
 	if state.mine_hit_timer > 1.0:
@@ -267,7 +277,6 @@ func _animate_paddling(state: VesselState, hop: float) -> void:
 				VesselRoster.RUBBER_DUCK:
 					_torso.rotation = Vector3(-0.10 + c_wave * 0.16, 0.0, s_wave * 0.10)
 				_:
-					# Log Flume: strong forward lean & side pull
 					_torso.rotation = Vector3(-0.14 + c_wave * 0.18, s_wave * 0.22, s_wave * 0.10)
 		else:
 			_torso.rotation = _torso.rotation.lerp(Vector3.ZERO, 0.2)
@@ -276,50 +285,45 @@ func _animate_paddling(state: VesselState, hop: float) -> void:
 		if active:
 			match vessel_id:
 				VesselRoster.RUBBER_DUCK:
-					_arm_l.rotation = Vector3(PI * 0.5 - 0.3 + s_wave * 0.45, 0.0, -0.25 + c_wave * 0.18)
-					_arm_r.rotation = Vector3(PI * 0.5 - 0.3 + s_wave * 0.45, 0.0, 0.25 - c_wave * 0.18)
+					_arm_l.rotation = Vector3(PI * 0.5 - 0.32 + s_wave * 0.42, 0.0, -0.32 + c_wave * 0.16)
+					_arm_r.rotation = Vector3(PI * 0.5 - 0.32 + s_wave * 0.42, 0.0, 0.32 - c_wave * 0.16)
 				VesselRoster.KAYAK:
-					_arm_l.rotation = Vector3(PI * 0.5 - 0.25 + s_wave * 0.52, 0.0, 0.12)
-					_arm_r.rotation = Vector3(PI * 0.5 - 0.25 - s_wave * 0.52, 0.0, -0.12)
+					_arm_l.rotation = Vector3(PI * 0.5 - 0.25 + s_wave * 0.52, 0.0, 0.10)
+					_arm_r.rotation = Vector3(PI * 0.5 - 0.25 - s_wave * 0.52, 0.0, -0.10)
 				_:
-					_arm_l.rotation = Vector3(PI * 0.5 - 0.25 + c_wave * 0.45, 0.0, -0.1)
-					_arm_r.rotation = Vector3(PI * 0.5 - 0.25 + c_wave * 0.45, 0.0, 0.1)
+					_arm_l.rotation = Vector3(PI * 0.5 - 0.24 + c_wave * 0.44, 0.0, -0.12)
+					_arm_r.rotation = Vector3(PI * 0.5 - 0.24 + c_wave * 0.44, 0.0, 0.12)
 		else:
-			_arm_l.rotation = Vector3(PI * 0.5 - 0.3, 0.0, 0.0)
-			_arm_r.rotation = Vector3(PI * 0.5 - 0.3, 0.0, 0.0)
+			_arm_l.rotation = Vector3(PI * 0.5 - 0.32, 0.0, -0.12 if vessel_id == VesselRoster.RUBBER_DUCK else 0.05)
+			_arm_r.rotation = Vector3(PI * 0.5 - 0.32, 0.0, 0.12 if vessel_id == VesselRoster.RUBBER_DUCK else -0.05)
 
-	# Vessel-specific paddle / oar rigs
 	match vessel_id:
 		VesselRoster.KAYAK:
 			if _paddle_rig != null:
 				if active:
-					# Authentic alternating figure-8 kayak stroke!
-					_paddle_rig.position = Vector3(s_wave * 0.22, 0.52 + absf(c_wave) * 0.08, -0.45 + c_wave * 0.18)
+					_paddle_rig.position = Vector3(s_wave * 0.22, 0.52 + absf(c_wave) * 0.08, -0.46 + c_wave * 0.18)
 					_paddle_rig.rotation = Vector3(c_wave * 0.42, s_wave * 0.55, s_wave * 0.68)
 				else:
-					_paddle_rig.position = Vector3(0.0, 0.56, -0.42)
+					_paddle_rig.position = Vector3(0.0, 0.56, -0.44)
 					_paddle_rig.rotation = Vector3(0.0, 0.0, 0.08)
 		VesselRoster.RUBBER_DUCK:
 			if _oar_l != null and _oar_r != null:
 				if active:
-					# Twin mini-oars dipping and sweeping rhythmically!
 					_oar_l.rotation = Vector3(c_wave * 0.38, -0.25 - s_wave * 0.55, 0.45 + c_wave * 0.28)
 					_oar_r.rotation = Vector3(c_wave * 0.38, 0.25 + s_wave * 0.55, -0.45 - c_wave * 0.28)
 				else:
 					_oar_l.rotation = Vector3(0.0, 0.2, 0.25)
 					_oar_r.rotation = Vector3(0.0, -0.2, -0.25)
 		_:
-			# Log Flume chunky wooden canoe paddle alternating strong strokes
 			if _paddle_rig != null:
 				if active:
 					var side: float = 1.0 if sin(_paddle_phase * 0.5) >= 0.0 else -1.0
 					_paddle_rig.position = Vector3(side * 0.72, 0.46 - c_wave * 0.16, -0.35 + s_wave * 0.35)
 					_paddle_rig.rotation = Vector3(0.35 + s_wave * 0.65, 0.0, side * -0.28)
 				else:
-					_paddle_rig.position = Vector3(0.55, 0.55, -0.38)
-					_paddle_rig.rotation = Vector3(0.1, 0.0, -1.35)
+					_paddle_rig.position = Vector3(0.58, 0.54, -0.38)
+					_paddle_rig.rotation = Vector3(0.12, 0.0, -1.22)
 
-	# Emit water droplets when the paddle blade dips into the water!
 	var blade_in_water: bool = active and (absf(s_wave) > 0.55)
 	_set_paddle_splash(blade_in_water)
 
@@ -341,12 +345,12 @@ func _update_boost_aura(state: VesselState) -> void:
 		VesselState.ITEM_BOOST_MASS:
 			col = Color(1.0, 0.68, 0.08, 0.92)
 	_boost_aura_mat.albedo_color = col
-	_boost_aura_mat.emission = Color(col.r, col.g, col.b) * (1.2 + 0.4 * sin(_time * 12.0))
-	var pulse: float = 1.0 + 0.08 * sin(_time * 10.0)
-	_boost_aura.scale = Vector3(pulse, 1.0, pulse)
+	_boost_aura_mat.emission = col
+	_boost_aura_mat.emission_energy_multiplier = 1.6 + 0.6 * sin(_time * 10.0)
+	_boost_aura.rotation.y = _time * 3.5
 
 func _animate_capsize(state: VesselState) -> void:
-	var p: float = VesselSimulation.recovery_progress(state, stats)
+	var p: float = clampf(1.0 - state.capsize_timer / maxf(_recovery_total, 0.1), 0.0, 1.0)
 	var side: float = _capsize_side
 	var hull_roll: float = 0.0
 	var hull_y: float = 0.0
@@ -430,14 +434,17 @@ func set_particle_scale(scale: float) -> void:
 # Procedural construction helpers
 # ------------------------------------------------------------------------------
 
-static func _mat(color: Color, rough: float = 0.6) -> StandardMaterial3D:
+static func _mat(color: Color, rough: float = 0.6, metal: float = 0.0) -> StandardMaterial3D:
 	var m: StandardMaterial3D = StandardMaterial3D.new()
 	m.albedo_color = color
 	m.roughness = rough
+	m.metallic = metal
 	return m
 
-func _add(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE, flash: bool = false) -> MeshInstance3D:
+func _add(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE, flash: bool = false, node_name: String = "") -> MeshInstance3D:
 	var mi: MeshInstance3D = MeshInstance3D.new()
+	if not node_name.is_empty():
+		mi.name = node_name
 	mi.mesh = mesh
 	mi.material_override = mat
 	mi.transform = Transform3D(Basis.from_euler(rot).scaled(scl), pos)
@@ -446,17 +453,28 @@ func _add(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot: Vector3 
 		_flash_mats.append(mat as StandardMaterial3D)
 	return mi
 
-static func _sphere(r: float) -> SphereMesh:
+static func _sphere(r: float, segs: int = 16) -> SphereMesh:
 	var s: SphereMesh = SphereMesh.new()
 	s.radius = r
 	s.height = r * 2.0
+	s.radial_segments = segs
+	s.rings = maxi(6, segs / 2)
 	return s
 
-static func _cyl(r_top: float, r_bottom: float, h: float) -> CylinderMesh:
+static func _cyl(r_top: float, r_bottom: float, h: float, segs: int = 14) -> CylinderMesh:
 	var c: CylinderMesh = CylinderMesh.new()
 	c.top_radius = r_top
 	c.bottom_radius = r_bottom
 	c.height = h
+	c.radial_segments = segs
+	return c
+
+static func _capsule(r: float, h: float) -> CapsuleMesh:
+	var c: CapsuleMesh = CapsuleMesh.new()
+	c.radius = r
+	c.height = h
+	c.radial_segments = 14
+	c.rings = 6
 	return c
 
 static func _box(size: Vector3) -> BoxMesh:
@@ -464,129 +482,436 @@ static func _box(size: Vector3) -> BoxMesh:
 	b.size = size
 	return b
 
+static func _rod(parent: Node3D, p0: Vector3, p1: Vector3, r: float, mat: Material) -> MeshInstance3D:
+	var diff: Vector3 = p1 - p0
+	var length: float = diff.length()
+	if length < 0.001:
+		return null
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = _cyl(r, r, length, 8)
+	mi.material_override = mat
+	var dir: Vector3 = diff / length
+	var up_ref: Vector3 = Vector3.FORWARD if absf(dir.y) > 0.95 else Vector3.UP
+	var x_ax: Vector3 = up_ref.cross(dir).normalized()
+	var z_ax: Vector3 = dir.cross(x_ax).normalized()
+	mi.transform = Transform3D(Basis(x_ax, dir, z_ax), (p0 + p1) * 0.5)
+	parent.add_child(mi)
+	return mi
+
+# ==============================================================================
+# 1. LOG FLUME — Sculpted Carved Cedar Hollowed-Out Log
+# ==============================================================================
+
 func _build_log_flume() -> void:
-	var wood: StandardMaterial3D = _mat(Color(0.55, 0.34, 0.17), 0.85)
-	var wood_dark: StandardMaterial3D = _mat(Color(0.36, 0.21, 0.1), 0.9)
-	var inner: StandardMaterial3D = _mat(Color(0.78, 0.58, 0.34), 0.8)
-	var guard: StandardMaterial3D = _mat(Color(0.95, 0.25, 0.15), 0.4)
-	var guard2: StandardMaterial3D = _mat(Color(0.15, 0.55, 0.95), 0.4)
-	_add(_hull, _cyl(0.75, 0.8, 4.2), wood, Vector3(0.0, 0.25, 0.0), Vector3(PI / 2.0, 0.0, 0.0), Vector3.ONE, true)
-	_add(_hull, _box(Vector3(0.95, 0.25, 3.2)), inner, Vector3(0.0, 0.86, 0.1))
-	_add(_hull, _cyl(0.62, 0.75, 0.25), wood_dark, Vector3(0.0, 0.25, -2.15), Vector3(PI / 2.0, 0.0, 0.0))
-	_add(_hull, _cyl(0.8, 0.7, 0.25), wood_dark, Vector3(0.0, 0.25, 2.15), Vector3(PI / 2.0, 0.0, 0.0))
-	_add(_hull, _box(Vector3(0.12, 0.35, 3.4)), guard, Vector3(-0.74, 0.85, 0.0), Vector3.ZERO, Vector3.ONE, true)
-	_add(_hull, _box(Vector3(0.12, 0.35, 3.4)), guard2, Vector3(0.74, 0.85, 0.0), Vector3.ZERO, Vector3.ONE, true)
-	_add(_hull, _box(Vector3(0.9, 0.12, 0.5)), wood_dark, Vector3(0.0, 0.95, 0.45))
-	_rider_seat = Transform3D(Basis.IDENTITY, Vector3(0.0, 1.0, 0.45))
+	var bark_maps: Dictionary = VesselTextures.get_cedar_bark_maps()
+	var bark_mat: StandardMaterial3D = StandardMaterial3D.new()
+	bark_mat.albedo_texture = bark_maps["albedo"]
+	bark_mat.normal_enabled = true
+	bark_mat.normal_texture = bark_maps["normal"]
+	bark_mat.normal_scale = 1.15
+	bark_mat.roughness_texture = bark_maps["roughness"]
+	bark_mat.roughness = 1.0
+
+	var wood_maps: Dictionary = VesselTextures.get_carved_wood_maps()
+	var inner_mat: StandardMaterial3D = StandardMaterial3D.new()
+	inner_mat.albedo_texture = wood_maps["albedo"]
+	inner_mat.normal_enabled = true
+	inner_mat.normal_texture = wood_maps["normal"]
+	inner_mat.normal_scale = 0.75
+	inner_mat.roughness = 0.68
+
+	var timber_dark: StandardMaterial3D = _mat(Color(0.34, 0.20, 0.10), 0.78)
+	var iron_mat: StandardMaterial3D = _mat(Color(0.20, 0.22, 0.25), 0.34, 0.85)
+	var iron_rivet: StandardMaterial3D = _mat(Color(0.38, 0.40, 0.44), 0.28, 0.88)
+
+	# Sculpted hollowed-out cedar outer hull + warm carved interior trough
+	_add(_hull, VesselMeshBuilder.get_log_flume_outer_mesh(), bark_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, true, "LogOuterHull")
+	_add(_hull, VesselMeshBuilder.get_log_flume_trough_mesh(), inner_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false, "LogInnerTrough")
+
+	# Slatted carved wooden bench seat + supportive side brackets
+	var bench: Node3D = Node3D.new()
+	bench.name = "LogBenchSeat"
+	_hull.add_child(bench)
+	_add(bench, _box(Vector3(1.04, 0.09, 0.24)), inner_mat, Vector3(0.0, 0.66, 0.32))
+	_add(bench, _box(Vector3(1.04, 0.09, 0.24)), inner_mat, Vector3(0.0, 0.66, 0.58))
+	for sx: float in [-0.46, 0.46]:
+		_add(bench, _box(Vector3(0.09, 0.28, 0.44)), timber_dark, Vector3(sx, 0.50, 0.45))
+
+	# Footrest ribs / carved floorboard slats along the riding trough
+	for fz: float in [-0.90, -0.52, -0.14]:
+		_add(_hull, _box(Vector3(0.84, 0.06, 0.12)), timber_dark, Vector3(0.0, 0.36, fz))
+
+	# Twin side wooden grab rails mounted on forged-iron brackets along gunwales
+	for sx: float in [-1.0, 1.0]:
+		var rail_name: String = "LogGrabRailL" if sx < 0.0 else "LogGrabRailR"
+		var rail: Node3D = Node3D.new()
+		rail.name = rail_name
+		_hull.add_child(rail)
+		_add(rail, _cyl(0.036, 0.036, 2.25, 10), inner_mat, Vector3(sx * 0.66, 0.87, 0.06), Vector3(PI * 0.5, 0.0, 0.0))
+		for bz: float in [-0.95, 0.06, 1.05]:
+			_add(rail, _cyl(0.024, 0.030, 0.14, 8), iron_mat, Vector3(sx * 0.64, 0.80, bz))
+
+	# Forged-iron reinforcement bands wrapping bow & stern + 3D dome-headed rivets!
+	var band_specs: Array = [[0.18, "LogIronBandBow"], [0.85, "LogIronBandStern"]]
+	for bs: Array in band_specs:
+		var t_pos: float = float(bs[0])
+		var b_name: String = String(bs[1])
+		_add(_hull, VesselMeshBuilder.get_log_iron_band_mesh(t_pos), iron_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false, b_name)
+		var pr: Dictionary = VesselMeshBuilder._log_profile(t_pos)
+		var bz: float = pr["z"]
+		var rx: float = float(pr["rx"]) + 0.044
+		var ry: float = float(pr["ry"]) + 0.044
+		var yc: float = pr["yc"]
+		for ri: int in range(10):
+			var ang: float = (float(ri) / 10.0) * TAU
+			_add(_hull, _sphere(0.024, 8), iron_rivet, Vector3(sin(ang) * rx, yc + cos(ang) * ry, bz))
+
+	# Front bow forged-iron mooring ring & shackle on the upturned cedar prow
+	var ring_root: Node3D = Node3D.new()
+	ring_root.name = "LogBowMooringRing"
+	ring_root.position = Vector3(0.0, 0.58, -2.26)
+	_hull.add_child(ring_root)
+	_add(ring_root, _box(Vector3(0.14, 0.14, 0.10)), iron_mat, Vector3(0.0, 0.0, 0.04))
+	var mooring_torus: TorusMesh = TorusMesh.new()
+	mooring_torus.inner_radius = 0.075
+	mooring_torus.outer_radius = 0.115
+	mooring_torus.rings = 14
+	mooring_torus.ring_segments = 8
+	_add(ring_root, mooring_torus, iron_rivet, Vector3(0.0, -0.06, -0.05), Vector3(0.45, 0.0, 0.0))
+
+	_rider_seat = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.86, 0.42))
+
+# ==============================================================================
+# 2. RUBBER DUCK — Sculpted Glossy Classic Inflatable Duck
+# ==============================================================================
 
 func _build_rubber_duck() -> void:
-	var yellow: StandardMaterial3D = _mat(Color(1.0, 0.85, 0.1), 0.35)
-	var orange: StandardMaterial3D = _mat(Color(1.0, 0.5, 0.05), 0.4)
-	var black: StandardMaterial3D = _mat(Color(0.05, 0.05, 0.05), 0.3)
-	var white: StandardMaterial3D = _mat(Color(1.0, 1.0, 1.0), 0.3)
-	_add(_hull, _sphere(1.0), yellow, Vector3(0.0, 0.35, 0.3), Vector3.ZERO, Vector3(1.25, 0.75, 1.6), true)
-	_add(_hull, _sphere(0.45), yellow, Vector3(0.0, 0.85, 1.75), Vector3(0.6, 0.0, 0.0), Vector3(0.8, 1.2, 0.6))
-	_add(_hull, _sphere(0.7), yellow, Vector3(0.0, 1.15, -1.05), Vector3.ZERO, Vector3.ONE, true)
-	_add(_hull, _sphere(0.35), orange, Vector3(0.0, 1.0, -1.7), Vector3.ZERO, Vector3(1.3, 0.45, 1.0))
+	# Realistic glossy sunlit inflatable PVC / vinyl yellow!
+	var vinyl_yellow: StandardMaterial3D = StandardMaterial3D.new()
+	vinyl_yellow.albedo_color = Color(1.0, 0.82, 0.06)
+	vinyl_yellow.roughness = 0.16
+	vinyl_yellow.clearcoat_enabled = true
+	vinyl_yellow.clearcoat = 0.88
+	vinyl_yellow.clearcoat_roughness = 0.10
+
+	var vinyl_wing: StandardMaterial3D = StandardMaterial3D.new()
+	vinyl_wing.albedo_color = Color(0.99, 0.78, 0.04)
+	vinyl_wing.roughness = 0.17
+	vinyl_wing.clearcoat_enabled = true
+	vinyl_wing.clearcoat = 0.85
+	vinyl_wing.clearcoat_roughness = 0.12
+
+	var bill_orange: StandardMaterial3D = StandardMaterial3D.new()
+	bill_orange.albedo_color = Color(0.99, 0.44, 0.04)
+	bill_orange.roughness = 0.18
+	bill_orange.clearcoat_enabled = true
+	bill_orange.clearcoat = 0.80
+	bill_orange.clearcoat_roughness = 0.12
+
+	var nostril_dark: StandardMaterial3D = _mat(Color(0.68, 0.22, 0.02), 0.35)
+	var eye_white: StandardMaterial3D = _mat(Color(0.99, 0.99, 1.0), 0.12)
+	var eye_black: StandardMaterial3D = StandardMaterial3D.new()
+	eye_black.albedo_color = Color(0.04, 0.05, 0.08)
+	eye_black.roughness = 0.05
+	eye_black.clearcoat_enabled = true
+	eye_black.clearcoat = 1.0
+	eye_black.clearcoat_roughness = 0.04
+	var catchlight: StandardMaterial3D = _mat(Color(1.0, 1.0, 1.0), 0.05)
+	catchlight.emission_enabled = true
+	catchlight.emission = Color(1.0, 1.0, 1.0) * 0.45
+
+	# Sculpted plump duck body + seamless S-neck & head + scalloped wings + smiling bill
+	_add(_hull, VesselMeshBuilder.get_duck_body_mesh(), vinyl_yellow, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, true, "DuckBodyHull")
+	_add(_hull, VesselMeshBuilder.get_duck_neck_head_mesh(), vinyl_yellow, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false, "DuckNeckHead")
+	_add(_hull, VesselMeshBuilder.get_duck_wing_mesh(-1.0), vinyl_wing, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false, "DuckWingL")
+	_add(_hull, VesselMeshBuilder.get_duck_wing_mesh(1.0), vinyl_wing, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false, "DuckWingR")
+	_add(_hull, VesselMeshBuilder.get_duck_bill_mesh(), bill_orange, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false, "DuckBill")
+
+	# Subtle nostril dimples on upper orange bill
 	for sx: float in [-1.0, 1.0]:
-		_add(_hull, _sphere(0.16), white, Vector3(sx * 0.32, 1.38, -1.55))
-		_add(_hull, _sphere(0.09), black, Vector3(sx * 0.34, 1.4, -1.67))
-		_add(_hull, _sphere(0.5), yellow, Vector3(sx * 1.15, 0.45, 0.35), Vector3(0.0, 0.0, sx * 0.3), Vector3(0.35, 0.8, 1.2))
-	_rider_seat = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.95, 0.35))
+		_add(_hull, _sphere(0.028, 8), nostril_dark, Vector3(sx * 0.11, 1.34, -1.64), Vector3.ZERO, Vector3(0.8, 0.5, 1.3))
+
+	# Expressive glossy eyes with white iris ring + dark dome + twin bright catchlights!
+	for sx: float in [-1.0, 1.0]:
+		var eye_node: Node3D = Node3D.new()
+		eye_node.name = "DuckEyeL" if sx < 0.0 else "DuckEyeR"
+		eye_node.position = Vector3(sx * 0.25, 1.48, -1.50)
+		eye_node.rotation = Vector3(0.0, sx * 0.42, 0.0)
+		_hull.add_child(eye_node)
+		_add(eye_node, _sphere(0.145, 14), eye_white, Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 1.08, 0.55))
+		_add(eye_node, _sphere(0.105, 14), eye_black, Vector3(0.0, 0.0, -0.055), Vector3.ZERO, Vector3(1.0, 1.05, 0.65))
+		_add(eye_node, _sphere(0.036, 10), catchlight, Vector3(sx * 0.035, 0.042, -0.105))
+		_add(eye_node, _sphere(0.018, 8), catchlight, Vector3(-sx * 0.028, -0.028, -0.108))
+
+	_rider_seat = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.88, 0.34))
+
+# ==============================================================================
+# 3. KAYAK — Sleek Whitewater / Slalom Composite Kayak
+# ==============================================================================
 
 func _build_kayak() -> void:
-	var hull_c: StandardMaterial3D = _mat(Color(0.1, 0.75, 0.7), 0.35)
-	var deck: StandardMaterial3D = _mat(Color(0.95, 0.95, 0.9), 0.4)
-	var trim: StandardMaterial3D = _mat(Color(0.95, 0.35, 0.1), 0.4)
-	_add(_hull, _sphere(1.0), hull_c, Vector3(0.0, 0.15, 0.0), Vector3.ZERO, Vector3(0.55, 0.32, 1.7), true)
-	_add(_hull, _cyl(0.0, 0.42, 1.1), hull_c, Vector3(0.0, 0.15, -2.0), Vector3(-PI / 2.0, 0.0, 0.0), Vector3(1.0, 1.0, 0.6))
-	_add(_hull, _cyl(0.0, 0.42, 1.0), hull_c, Vector3(0.0, 0.15, 1.95), Vector3(PI / 2.0, 0.0, 0.0), Vector3(1.0, 1.0, 0.6))
-	_add(_hull, _sphere(1.0), deck, Vector3(0.0, 0.3, 0.1), Vector3.ZERO, Vector3(0.45, 0.12, 1.3))
-	_add(_hull, _cyl(0.3, 0.3, 0.08), trim, Vector3(0.0, 0.38, 0.25), Vector3.ZERO, Vector3(1.2, 1.0, 1.0))
-	_rider_seat = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.38, 0.25))
+	var liv_maps: Dictionary = VesselTextures.get_kayak_livery_maps()
+	var hull_mat: StandardMaterial3D = StandardMaterial3D.new()
+	hull_mat.albedo_texture = liv_maps["albedo"]
+	hull_mat.normal_enabled = true
+	hull_mat.normal_texture = liv_maps["normal"]
+	hull_mat.normal_scale = 0.6
+	hull_mat.roughness_texture = liv_maps["roughness"]
+	hull_mat.roughness = 1.0
+	hull_mat.clearcoat_enabled = true
+	hull_mat.clearcoat = 0.92
+	hull_mat.clearcoat_roughness = 0.08
+
+	var carbon_maps: Dictionary = VesselTextures.get_carbon_weave_maps()
+	var skirt_mat: StandardMaterial3D = StandardMaterial3D.new()
+	skirt_mat.albedo_texture = carbon_maps["albedo"]
+	skirt_mat.normal_enabled = true
+	skirt_mat.normal_texture = carbon_maps["normal"]
+	skirt_mat.roughness = 0.82
+
+	var coaming_mat: StandardMaterial3D = _mat(Color(0.14, 0.15, 0.18), 0.28)
+	var bungee_mat: StandardMaterial3D = _mat(Color(0.08, 0.09, 0.11), 0.65)
+	var crimson_acc: StandardMaterial3D = _mat(Color(0.95, 0.24, 0.08), 0.25)
+
+	# Sculpted aerodynamic V-hull composite kayak + elliptical coaming + neoprene spray skirt
+	_add(_hull, VesselMeshBuilder.get_kayak_hull_mesh(), hull_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, true, "KayakHull")
+	_add(_hull, VesselMeshBuilder.get_kayak_coaming_mesh(), coaming_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false, "KayakCoaming")
+	_add(_hull, VesselMeshBuilder.get_kayak_spray_skirt_mesh(), skirt_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false, "KayakSpraySkirt")
+
+	# Front & rear crossed elastic deck bungee rigging cords anchored to molded deck pad-eyes!
+	var bungees: Node3D = Node3D.new()
+	bungees.name = "KayakDeckBungees"
+	_hull.add_child(bungees)
+	var deck_rig_zones: Array = [
+		[-1.52, -0.58, 0.34, 0.39],   # Foredeck bungee X
+		[0.86, 1.58, 0.38, 0.32],     # Aft deck bungee X
+	]
+	for rz: Array in deck_rig_zones:
+		var z0: float = float(rz[0])
+		var z1: float = float(rz[1])
+		var y0: float = float(rz[2])
+		var y1: float = float(rz[3])
+		var x0: float = VesselMeshBuilder._kayak_beam((z0 + 2.45) / 4.70) * 0.62
+		var x1: float = VesselMeshBuilder._kayak_beam((z1 + 2.45) / 4.70) * 0.62
+		var p_fl: Vector3 = Vector3(-x0, y0, z0)
+		var p_fr: Vector3 = Vector3(x0, y0, z0)
+		var p_rl: Vector3 = Vector3(-x1, y1, z1)
+		var p_rr: Vector3 = Vector3(x1, y1, z1)
+		for pp: Vector3 in [p_fl, p_fr, p_rl, p_rr]:
+			_add(bungees, _sphere(0.026, 8), coaming_mat, pp)
+		_rod(bungees, p_fl, p_rr, 0.011, bungee_mat)
+		_rod(bungees, p_fr, p_rl, 0.011, bungee_mat)
+		_rod(bungees, p_fl, p_fr, 0.011, bungee_mat)
+		_rod(bungees, p_rl, p_rr, 0.011, bungee_mat)
+
+	# Molded bow & stern grab-toggle handles
+	var grab_bow: Node3D = Node3D.new()
+	grab_bow.name = "KayakGrabBow"
+	grab_bow.position = Vector3(0.0, 0.32, -2.14)
+	_hull.add_child(grab_bow)
+	_add(grab_bow, _cyl(0.020, 0.020, 0.16, 8), crimson_acc, Vector3(0.0, 0.04, 0.0), Vector3(0.0, 0.0, PI * 0.5))
+
+	var grab_stern: Node3D = Node3D.new()
+	grab_stern.name = "KayakGrabStern"
+	grab_stern.position = Vector3(0.0, 0.28, 1.96)
+	_hull.add_child(grab_stern)
+	_add(grab_stern, _cyl(0.020, 0.020, 0.16, 8), crimson_acc, Vector3(0.0, 0.04, 0.0), Vector3(0.0, 0.0, PI * 0.5))
+
+	# Small tracking stern skeg fin underneath the tail
+	_add(_hull, _box(Vector3(0.032, 0.18, 0.44)), coaming_mat, Vector3(0.0, -0.10, 1.65), Vector3(0.28, 0.0, 0.0), Vector3.ONE, false, "KayakSkegFin")
+
+	_rider_seat = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.46, 0.24))
+
+# ==============================================================================
+# 4. DETAILED ATHLETIC WHITEWATER RACER / PILOT (ALL 3 VESSELS)
+# ==============================================================================
 
 func _build_racer() -> void:
-	var skin: StandardMaterial3D = _mat(Color(0.98, 0.8, 0.65), 0.6)
-	var vest_color: Color = Color(0.95, 0.3, 0.2)
+	var skin: StandardMaterial3D = _mat(Color(0.95, 0.77, 0.62), 0.58)
+	var wetsuit: StandardMaterial3D = _mat(Color(0.11, 0.13, 0.18), 0.68)
+	var sleeve_acc: StandardMaterial3D = _mat(Color(0.18, 0.22, 0.28), 0.62)
+	var glove_mat: StandardMaterial3D = _mat(Color(0.08, 0.09, 0.11), 0.75)
+	var strap_dark: StandardMaterial3D = _mat(Color(0.09, 0.10, 0.12), 0.72)
+	var buckle_silver: StandardMaterial3D = _mat(Color(0.76, 0.79, 0.84), 0.28, 0.85)
+
+	var pfd_col: Color = Color(0.92, 0.22, 0.14)
+	var helmet_col: Color = Color(0.98, 0.82, 0.12)
 	if vessel_id == VesselRoster.KAYAK:
-		vest_color = Color(0.2, 0.4, 0.95)
+		pfd_col = Color(0.12, 0.44, 0.96)
+		helmet_col = Color(0.96, 0.28, 0.10)
 	elif vessel_id == VesselRoster.RUBBER_DUCK:
-		vest_color = Color(0.2, 0.8, 0.35)
-	var vest: StandardMaterial3D = _mat(vest_color, 0.5)
-	var helmet: StandardMaterial3D = _mat(Color(1.0, 0.9, 0.2), 0.3)
-	var dark: StandardMaterial3D = _mat(Color(0.1, 0.1, 0.15), 0.7)
+		pfd_col = Color(0.16, 0.78, 0.34)
+		helmet_col = Color(0.14, 0.64, 0.96)
 
-	# Legs stay planted on seat
-	for sx: float in [-1.0, 1.0]:
-		_add(_rider, _cyl(0.1, 0.1, 0.7), dark, Vector3(sx * 0.14, 0.12, -0.4), Vector3(PI / 2.0, 0.0, 0.0))
+	var pfd_mat: StandardMaterial3D = _mat(pfd_col, 0.54)
+	var helmet_mat: StandardMaterial3D = StandardMaterial3D.new()
+	helmet_mat.albedo_color = helmet_col
+	helmet_mat.roughness = 0.20
+	helmet_mat.clearcoat_enabled = true
+	helmet_mat.clearcoat = 0.80
+	helmet_mat.clearcoat_roughness = 0.12
 
-	# Articulated torso node (leans & twists while paddling!)
+	var goggle_lens: StandardMaterial3D = StandardMaterial3D.new()
+	goggle_lens.albedo_color = Color(0.08, 0.18, 0.26)
+	goggle_lens.roughness = 0.08
+	goggle_lens.metallic = 0.68
+	var goggle_frame: StandardMaterial3D = _mat(Color(0.96, 0.97, 0.99), 0.30)
+
+	# Seated wetsuit legs (tucked cleanly inside cockpit/trough; hidden inside kayak skirt)
+	if vessel_id != VesselRoster.KAYAK:
+		for sx: float in [-1.0, 1.0]:
+			_add(_rider, _capsule(0.10, 0.62), wetsuit, Vector3(sx * 0.14, 0.06, -0.34), Vector3(PI * 0.46, sx * 0.08, 0.0))
+
+	# Articulated athletic torso
 	_torso = Node3D.new()
 	_torso.name = "Torso"
 	_rider.add_child(_torso)
-	_add(_torso, _cyl(0.26, 0.32, 0.7), vest, Vector3(0.0, 0.35, 0.0))
+
+	# Contoured wetsuit torso core & shoulders
+	_add(_torso, _capsule(0.22, 0.66), wetsuit, Vector3(0.0, 0.36, 0.0), Vector3.ZERO, Vector3(1.18, 1.0, 0.82))
+	_add(_torso, _cyl(0.09, 0.11, 0.16, 12), wetsuit, Vector3(0.0, 0.70, 0.0))  # Wetsuit collar
+
+	# Fitted high-vis PFD Buoyancy Aid / Life Jacket (sculpted front/back foam panels + buckle straps)
+	var pfd: Node3D = Node3D.new()
+	pfd.name = "PFDVest"
+	_torso.add_child(pfd)
+	# Sculpted front & rear chest flotation panels
+	_add(pfd, _box(Vector3(0.46, 0.46, 0.14)), pfd_mat, Vector3(0.0, 0.40, -0.14))
+	_add(pfd, _box(Vector3(0.44, 0.46, 0.13)), pfd_mat, Vector3(0.0, 0.40, 0.14))
+	# Side wrap flotation ribs
+	for sx: float in [-1.0, 1.0]:
+		_add(pfd, _box(Vector3(0.10, 0.42, 0.30)), pfd_mat, Vector3(sx * 0.23, 0.39, 0.0))
+		# Padded PFD shoulder straps
+		_add(pfd, _box(Vector3(0.11, 0.14, 0.28)), pfd_mat, Vector3(sx * 0.16, 0.64, 0.0))
+	# Two dark webbing horizontal chest straps + silver quick-release buckles!
+	for sy: float in [0.29, 0.46]:
+		_add(pfd, _box(Vector3(0.50, 0.048, 0.36)), strap_dark, Vector3(0.0, sy, 0.0))
+		_add(pfd, _box(Vector3(0.085, 0.062, 0.045)), buckle_silver, Vector3(0.0, sy, -0.21))
+
+	# Head + Sculpted Whitewater Helmet + Sporty Wrap-Around Water Goggles (ALL inside _head for Pilot POV culling!)
 	_head = Node3D.new()
 	_head.name = "RacerHead"
 	_torso.add_child(_head)
-	_add(_head, _sphere(0.22), skin, Vector3(0.0, 0.88, 0.0))
-	_add(_head, _sphere(0.25), helmet, Vector3(0.0, 0.95, 0.02), Vector3.ZERO, Vector3(1.0, 0.8, 1.0))
+	# Neck & sculpted head
+	_add(_head, _cyl(0.075, 0.085, 0.16, 12), skin, Vector3(0.0, 0.76, 0.0))
+	_add(_head, _sphere(0.20, 16), skin, Vector3(0.0, 0.91, 0.0), Vector3.ZERO, Vector3(0.92, 1.04, 0.98))
+	# Subtle nose contour facing forward (-Z)
+	_add(_head, _sphere(0.036, 8), skin, Vector3(0.0, 0.89, -0.19), Vector3.ZERO, Vector3(0.8, 1.0, 1.2))
+	# Sculpted whitewater helmet shell (domed shell + curved brow visor + ear-guards)
+	_add(_head, VesselMeshBuilder.get_helmet_shell_mesh(), helmet_mat, Vector3(0.0, 0.93, 0.01), Vector3.ZERO, Vector3.ONE, false, "HelmetShell")
+	# Top helmet drainage vents & dark chin strap
+	for vx: float in [-0.07, 0.0, 0.07]:
+		_add(_head, _box(Vector3(0.032, 0.025, 0.12)), strap_dark, Vector3(vx, 1.15, -0.02))
+	_add(_head, _cyl(0.185, 0.185, 0.03, 14), strap_dark, Vector3(0.0, 0.79, -0.02), Vector3(0.32, 0.0, 0.0))
+
+	# Sporty wrap-around water sunglasses / goggles (direct MeshInstance3D children of _head)
+	_add(_head, _box(Vector3(0.29, 0.088, 0.075)), goggle_frame, Vector3(0.0, 0.92, -0.17), Vector3.ZERO, Vector3.ONE, false, "WaterGoggles")
+	_add(_head, _box(Vector3(0.265, 0.068, 0.045)), goggle_lens, Vector3(0.0, 0.92, -0.198), Vector3.ZERO, Vector3.ONE, false, "WaterGogglesLens")
 	_apply_head_layer()
 
-	# Articulated arms
+	# Articulated shoulders, wetsuit upper arms, forearms & neoprene-gloved gripping hands
 	_arm_l = Node3D.new()
-	_arm_l.position = Vector3(-0.32, 0.55, -0.05)
+	_arm_l.name = "ArmL"
+	_arm_l.position = Vector3(-0.31, 0.58, -0.04)
 	_torso.add_child(_arm_l)
-	_add(_arm_l, _cyl(0.07, 0.07, 0.58), skin, Vector3(0.0, -0.22, 0.0))
+	_add(_arm_l, _sphere(0.088, 12), wetsuit, Vector3.ZERO)
+	_add(_arm_l, _capsule(0.066, 0.34), sleeve_acc, Vector3(0.0, -0.14, 0.0))
+	_add(_arm_l, _capsule(0.056, 0.30), skin, Vector3(0.0, -0.34, -0.02), Vector3(0.12, 0.0, 0.0))
+	_add(_arm_l, _sphere(0.064, 10), glove_mat, Vector3(0.0, -0.49, -0.04))
 
 	_arm_r = Node3D.new()
-	_arm_r.position = Vector3(0.32, 0.55, -0.05)
+	_arm_r.name = "ArmR"
+	_arm_r.position = Vector3(0.31, 0.58, -0.04)
 	_torso.add_child(_arm_r)
-	_add(_arm_r, _cyl(0.07, 0.07, 0.58), skin, Vector3(0.0, -0.22, 0.0))
+	_add(_arm_r, _sphere(0.088, 12), wetsuit, Vector3.ZERO)
+	_add(_arm_r, _capsule(0.066, 0.34), sleeve_acc, Vector3(0.0, -0.14, 0.0))
+	_add(_arm_r, _capsule(0.056, 0.30), skin, Vector3(0.0, -0.34, -0.02), Vector3(0.12, 0.0, 0.0))
+	_add(_arm_r, _sphere(0.064, 10), glove_mat, Vector3(0.0, -0.49, -0.04))
 
 	_rider.transform = _rider_seat
 
+# ==============================================================================
+# 5. SCULPTED VESSEL-SPECIFIC PADDLES
+# ==============================================================================
+
 func _build_paddles() -> void:
-	var wood_shaft: StandardMaterial3D = _mat(Color(0.68, 0.45, 0.22), 0.7)
-	var carbon_shaft: StandardMaterial3D = _mat(Color(0.15, 0.16, 0.20), 0.45)
-	var bright_orange: StandardMaterial3D = _mat(Color(1.0, 0.42, 0.08), 0.35)
-	var bright_yellow: StandardMaterial3D = _mat(Color(1.0, 0.88, 0.15), 0.35)
+	var wood_maps: Dictionary = VesselTextures.get_carved_wood_maps()
+	var ash_wood: StandardMaterial3D = StandardMaterial3D.new()
+	ash_wood.albedo_texture = wood_maps["albedo"]
+	ash_wood.roughness = 0.52
+
+	var carbon_maps: Dictionary = VesselTextures.get_carbon_weave_maps()
+	var carbon_shaft: StandardMaterial3D = StandardMaterial3D.new()
+	carbon_shaft.albedo_texture = carbon_maps["albedo"]
+	carbon_shaft.normal_enabled = true
+	carbon_shaft.normal_texture = carbon_maps["normal"]
+	carbon_shaft.roughness = 0.38
+
+	var rubber_ring: StandardMaterial3D = _mat(Color(0.08, 0.09, 0.11), 0.72)
+	var racing_blade: StandardMaterial3D = StandardMaterial3D.new()
+	racing_blade.albedo_color = Color(0.96, 0.28, 0.08)
+	racing_blade.roughness = 0.22
+	racing_blade.clearcoat_enabled = true
+	racing_blade.clearcoat = 0.85
+
+	var duck_yellow: StandardMaterial3D = StandardMaterial3D.new()
+	duck_yellow.albedo_color = Color(1.0, 0.84, 0.08)
+	duck_yellow.roughness = 0.22
+	duck_yellow.clearcoat_enabled = true
+	duck_yellow.clearcoat = 0.75
+
+	var duck_orange: StandardMaterial3D = StandardMaterial3D.new()
+	duck_orange.albedo_color = Color(0.98, 0.44, 0.05)
+	duck_orange.roughness = 0.24
+	duck_orange.clearcoat_enabled = true
+	duck_orange.clearcoat = 0.75
 
 	match vessel_id:
 		VesselRoster.KAYAK:
-			# Double-bladed kayak paddle attached to racer torso
+			# Carbon-fibre double-bladed slalom kayak paddle with drip rings & asymmetric spooned blades!
 			_paddle_rig = Node3D.new()
 			_paddle_rig.name = "KayakPaddle"
-			_paddle_rig.position = Vector3(0.0, 0.56, -0.42)
+			_paddle_rig.position = Vector3(0.0, 0.56, -0.44)
 			_torso.add_child(_paddle_rig)
-			_add(_paddle_rig, _cyl(0.032, 0.032, 2.55), carbon_shaft, Vector3.ZERO, Vector3(0.0, 0.0, PI * 0.5))
-			_add(_paddle_rig, _box(Vector3(0.48, 0.04, 0.20)), bright_orange, Vector3(-1.26, 0.0, 0.0))
-			_add(_paddle_rig, _box(Vector3(0.48, 0.04, 0.20)), bright_orange, Vector3(1.26, 0.0, 0.0), Vector3(0.45, 0.0, 0.0))
+			_add(_paddle_rig, _cyl(0.026, 0.026, 2.15, 12), carbon_shaft, Vector3.ZERO, Vector3(0.0, 0.0, PI * 0.5))
+			# Ergonomic grip wraps & rubber drip rings
+			for gx: float in [-0.42, 0.42]:
+				_add(_paddle_rig, _cyl(0.032, 0.032, 0.24, 10), rubber_ring, Vector3(gx, 0.0, 0.0), Vector3(0.0, 0.0, PI * 0.5))
+			for dx: float in [-0.94, 0.94]:
+				_add(_paddle_rig, _cyl(0.054, 0.054, 0.028, 12), rubber_ring, Vector3(dx, 0.0, 0.0), Vector3(0.0, 0.0, PI * 0.5))
+			# Asymmetric spooned racing blades (feathered 35 deg!)
+			_add(_paddle_rig, VesselMeshBuilder.get_kayak_blade_mesh(), racing_blade, Vector3(1.04, 0.0, 0.0), Vector3(0.58, 0.0, 0.0))
+			_add(_paddle_rig, VesselMeshBuilder.get_kayak_blade_mesh(), racing_blade, Vector3(-1.04, 0.0, 0.0), Vector3(0.0, PI, 0.0))
 		VesselRoster.RUBBER_DUCK:
-			# Twin bright mini-paddles/oars on left & right sides of the duck!
+			# Playful bright yellow-and-orange moulded twin paddles/oars!
 			_oar_l = Node3D.new()
 			_oar_l.name = "DuckOarL"
-			_oar_l.position = Vector3(-0.92, 0.36, -0.15)
+			_oar_l.position = Vector3(-0.88, 0.36, -0.15)
 			_rider.add_child(_oar_l)
-			_add(_oar_l, _cyl(0.035, 0.035, 1.35), wood_shaft, Vector3(-0.55, -0.15, 0.0), Vector3(0.0, 0.0, PI * 0.5 + 0.35))
-			_add(_oar_l, _box(Vector3(0.42, 0.05, 0.22)), bright_orange, Vector3(-1.22, -0.38, 0.0), Vector3(0.0, 0.0, 0.35))
+			_add(_oar_l, _cyl(0.030, 0.030, 1.25, 10), duck_yellow, Vector3(-0.52, -0.14, 0.0), Vector3(0.0, 0.0, PI * 0.5 + 0.35))
+			_add(_oar_l, _cyl(0.038, 0.038, 0.22, 10), duck_orange, Vector3(-0.08, -0.02, 0.0), Vector3(0.0, 0.0, PI * 0.5 + 0.35))
+			_add(_oar_l, VesselMeshBuilder.get_kayak_blade_mesh(), duck_orange, Vector3(-1.04, -0.32, 0.0), Vector3(0.0, PI, -0.35), Vector3(0.88, 1.12, 1.1))
 
 			_oar_r = Node3D.new()
 			_oar_r.name = "DuckOarR"
-			_oar_r.position = Vector3(0.92, 0.36, -0.15)
+			_oar_r.position = Vector3(0.88, 0.36, -0.15)
 			_rider.add_child(_oar_r)
-			_add(_oar_r, _cyl(0.035, 0.035, 1.35), wood_shaft, Vector3(0.55, -0.15, 0.0), Vector3(0.0, 0.0, -PI * 0.5 - 0.35))
-			_add(_oar_r, _box(Vector3(0.42, 0.05, 0.22)), bright_orange, Vector3(1.22, -0.38, 0.0), Vector3(0.0, 0.0, -0.35))
+			_add(_oar_r, _cyl(0.030, 0.030, 1.25, 10), duck_yellow, Vector3(0.52, -0.14, 0.0), Vector3(0.0, 0.0, -PI * 0.5 - 0.35))
+			_add(_oar_r, _cyl(0.038, 0.038, 0.22, 10), duck_orange, Vector3(0.08, -0.02, 0.0), Vector3(0.0, 0.0, -PI * 0.5 - 0.35))
+			_add(_oar_r, VesselMeshBuilder.get_kayak_blade_mesh(), duck_orange, Vector3(1.04, -0.32, 0.0), Vector3(0.0, 0.0, -0.35), Vector3(0.88, 1.12, 1.1))
 		_:
-			# Log Flume chunky wooden canoe paddle!
+			# Log Flume sculpted ash-wood canoe paddle with rounded T-grip & teardrop laminated blade!
 			_paddle_rig = Node3D.new()
 			_paddle_rig.name = "CanoePaddle"
-			_paddle_rig.position = Vector3(0.65, 0.50, -0.35)
+			_paddle_rig.position = Vector3(0.58, 0.54, -0.38)
 			_torso.add_child(_paddle_rig)
-			_add(_paddle_rig, _cyl(0.04, 0.04, 1.75), wood_shaft, Vector3(0.0, -0.25, 0.0))
-			# T-grip at top
-			_add(_paddle_rig, _cyl(0.035, 0.035, 0.22), bright_yellow, Vector3(0.0, 0.62, 0.0), Vector3(0.0, 0.0, PI * 0.5))
-			# Wide chunky canoe blade at bottom
-			_add(_paddle_rig, _box(Vector3(0.06, 0.58, 0.24)), bright_orange, Vector3(0.0, -1.18, 0.0))
+			_add(_paddle_rig, _cyl(0.030, 0.036, 1.52, 12), ash_wood, Vector3(0.0, -0.15, 0.0))
+			# Ergonomic rounded T-grip handle at top
+			_add(_paddle_rig, _capsule(0.034, 0.22), ash_wood, Vector3(0.0, 0.62, 0.0), Vector3(0.0, 0.0, PI * 0.5))
+			# Leather grip wrap on lower shaft
+			_add(_paddle_rig, _cyl(0.036, 0.036, 0.22, 10), rubber_ring, Vector3(0.0, -0.12, 0.0))
+			# Sculpted teardrop laminated wooden blade!
+			_add(_paddle_rig, VesselMeshBuilder.get_canoe_paddle_blade_mesh(), ash_wood, Vector3(0.0, -0.88, 0.0))
 
 func _build_boost_aura() -> void:
 	_boost_aura = MeshInstance3D.new()
@@ -607,24 +932,19 @@ func _build_boost_aura() -> void:
 	_hull.add_child(_boost_aura)
 
 func _build_anchor_rig() -> void:
-	# v0.3.1 (Greg): Real 3D dropped iron ship's anchor + clearly visible interlocking 3D iron chain
-	# stretching from the boat's stern down into the water + whitewater drag wake!
 	_anchor_rig = Node3D.new()
 	_anchor_rig.name = "AnchorRig"
 	_anchor_rig.position = Vector3(0.0, 0.38, 1.55)
 	_anchor_rig.visible = false
 	add_child(_anchor_rig)
 
-	var iron: StandardMaterial3D = _mat(Color(0.16, 0.18, 0.22), 0.35)
-	iron.metallic = 0.85
-	var iron_hi: StandardMaterial3D = _mat(Color(0.42, 0.46, 0.52), 0.28)
-	iron_hi.metallic = 0.88
+	var iron: StandardMaterial3D = _mat(Color(0.16, 0.18, 0.22), 0.35, 0.85)
+	var iron_hi: StandardMaterial3D = _mat(Color(0.42, 0.46, 0.52), 0.28, 0.88)
 	var foam_mat: StandardMaterial3D = StandardMaterial3D.new()
 	foam_mat.albedo_color = Color(0.95, 0.99, 1.0, 0.78)
 	foam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	foam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
-	# Stern mooring ring
 	var stern_ring: MeshInstance3D = MeshInstance3D.new()
 	var srt: TorusMesh = TorusMesh.new()
 	srt.inner_radius = 0.09; srt.outer_radius = 0.17
@@ -633,7 +953,6 @@ func _build_anchor_rig() -> void:
 	stern_ring.rotation = Vector3(PI * 0.5, 0.0, 0.0)
 	_anchor_rig.add_child(stern_ring)
 
-	# 11 distinct interlocking 3D iron chain links (alternating 90° rotation) descending from stern to dropped anchor
 	var p_start: Vector3 = Vector3(0.0, 0.0, 0.08)
 	var p_end: Vector3 = Vector3(0.0, -0.52, 2.55)
 	var link_count: int = 11
@@ -643,7 +962,6 @@ func _build_anchor_rig() -> void:
 	for k: int in range(link_count):
 		var frac: float = (float(k) + 0.5) / float(link_count)
 		var pos_k: Vector3 = p_start.lerp(p_end, frac)
-		# Slight natural catenary sag in the taut dragging chain
 		pos_k.y -= sin(frac * PI) * 0.14
 		var lnk: MeshInstance3D = MeshInstance3D.new()
 		lnk.mesh = link_tm
@@ -653,40 +971,30 @@ func _build_anchor_rig() -> void:
 		lnk.rotation = Vector3(PI * 0.42, 0.0, 0.0 if (k % 2 == 0) else PI * 0.5)
 		_anchor_rig.add_child(lnk)
 
-	# Dropped 3D iron ship's anchor trailing half-submerged in the water at the end of the chain
 	var anchor_body: Node3D = Node3D.new()
 	anchor_body.name = "DroppedAnchor"
 	anchor_body.position = p_end
 	anchor_body.rotation = Vector3(0.58, 0.0, 0.0)
 	_anchor_rig.add_child(anchor_body)
 
-	# Top shackle ring
 	var shackle: MeshInstance3D = MeshInstance3D.new()
 	var sht: TorusMesh = TorusMesh.new()
 	sht.inner_radius = 0.11; sht.outer_radius = 0.21
 	shackle.mesh = sht
 	shackle.material_override = iron_hi
-	shackle.position = Vector3(0.0, 0.0, 0.0)
 	anchor_body.add_child(shackle)
 
-	# Vertical heavy metallic shank
 	_add(anchor_body, _cyl(0.09, 0.12, 1.25), iron, Vector3(0.0, -0.68, 0.0))
-	# Horizontal crossbar stock with rounded end caps
 	_add(anchor_body, _cyl(0.075, 0.075, 0.96), iron_hi, Vector3(0.0, -0.24, 0.0), Vector3(0.0, 0.0, PI * 0.5))
 	_add(anchor_body, _sphere(0.11), iron_hi, Vector3(-0.50, -0.24, 0.0))
 	_add(anchor_body, _sphere(0.11), iron_hi, Vector3(0.50, -0.24, 0.0))
-	# Bottom crown boss
 	_add(anchor_body, _sphere(0.16), iron, Vector3(0.0, -1.28, 0.0))
 
-	# Curved twin flukes with sharp pointed tips!
 	for side: float in [-1.0, 1.0]:
-		# Lower arm curving outward & upward
 		_add(anchor_body, _cyl(0.075, 0.095, 0.56), iron, Vector3(side * 0.25, -1.16, 0.0), Vector3(0.0, 0.0, side * 1.08))
 		_add(anchor_body, _cyl(0.06, 0.08, 0.46), iron, Vector3(side * 0.56, -0.92, 0.0), Vector3(0.0, 0.0, side * 0.48))
-		# Pointed spade fluke tip
 		_add(anchor_body, _cyl(0.015, 0.14, 0.34), iron_hi, Vector3(side * 0.68, -0.68, 0.0), Vector3(0.0, 0.0, side * 0.24))
 
-	# Churning whitewater drag-wake foam collar around the dragging anchor
 	var drag_wake: MeshInstance3D = MeshInstance3D.new()
 	var dwt: TorusMesh = TorusMesh.new()
 	dwt.inner_radius = 0.28; dwt.outer_radius = 0.62
@@ -697,7 +1005,7 @@ func _build_anchor_rig() -> void:
 	_anchor_rig.add_child(drag_wake)
 
 func _build_particles() -> void:
-	var pm: SphereMesh = _sphere(0.08)
+	var pm: SphereMesh = _sphere(0.08, 8)
 	var foam: StandardMaterial3D = _mat(Color(0.95, 0.98, 1.0, 0.85), 0.9)
 	foam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	foam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -808,15 +1116,12 @@ func _build_particles() -> void:
 	add_child(_dive_bubbles)
 
 # ------------------------------------------------------------------------------
-# v0.2.1 Pilot POV: per-racer head render layer
+# Pilot POV: per-racer head render layer (recursive across helmet + goggles)
 # ------------------------------------------------------------------------------
-## Render layer bit reserved for this racer's head (peer 1 -> layer 2, ... up to layer 20).
 static func head_layer_mask_for_peer(peer_id: int) -> int:
 	var bit: int = clampi(peer_id, 1, 19)
 	return 1 << bit
 
-## Puts this racer's head + helmet on its own render layer so only that racer's Pilot POV
-## camera can cull it, while every other camera still sees the head.
 func set_head_owner_peer(peer_id: int) -> void:
 	_head_peer_id = peer_id
 	_apply_head_layer()
@@ -825,53 +1130,90 @@ func _apply_head_layer() -> void:
 	if _head == null or _head_peer_id <= 0:
 		return
 	var mask: int = head_layer_mask_for_peer(_head_peer_id)
-	for c: Node in _head.get_children():
+	_apply_layer_recursive(_head, mask)
+
+static func _apply_layer_recursive(node: Node, mask: int) -> void:
+	for c: Node in node.get_children():
 		if c is VisualInstance3D:
 			(c as VisualInstance3D).layers = mask
+		_apply_layer_recursive(c, mask)
 
 func get_head_node() -> Node3D:
 	return _head
 
-## Seat height (local y) used to place the Pilot POV eye point.
 func get_rider_seat_height() -> float:
 	return _rider_seat.origin.y
 
 # ------------------------------------------------------------------------------
-# v0.2.1 Heavy Ram: reinforced 3D battering ram / spiked prow on the bow
+# Heavy Ram: reinforced 3D battering ram / spiked prow on the bow
 # ------------------------------------------------------------------------------
 func _build_ram_prow() -> void:
 	_ram_prow = Node3D.new()
 	_ram_prow.name = "HeavyRamProw"
 	_ram_prow.visible = false
 	_hull.add_child(_ram_prow)
-	var iron: StandardMaterial3D = _mat(Color(0.30, 0.32, 0.36), 0.35)
-	iron.metallic = 0.85
-	var brass: StandardMaterial3D = _mat(Color(0.95, 0.70, 0.18), 0.3)
-	brass.metallic = 0.8
+	var iron: StandardMaterial3D = _mat(Color(0.30, 0.32, 0.36), 0.35, 0.85)
+	var brass: StandardMaterial3D = _mat(Color(0.95, 0.70, 0.18), 0.30, 0.80)
 	brass.emission_enabled = true
 	brass.emission = Color(0.9, 0.55, 0.1) * 0.35
 	var bow_z: float = -2.3
 	var base_y: float = 0.55
 	if vessel_id == VesselRoster.RUBBER_DUCK:
 		bow_z = -2.15
-		base_y = 0.6
+		base_y = 0.60
 	elif vessel_id == VesselRoster.KAYAK:
 		bow_z = -2.45
-		base_y = 0.3
-	# Reinforced iron collar wrapped around the bow
+		base_y = 0.30
 	_add(_ram_prow, _box(Vector3(1.25, 0.42, 0.55)), iron, Vector3(0.0, base_y, bow_z + 0.55))
 	_add(_ram_prow, _box(Vector3(1.32, 0.10, 0.60)), brass, Vector3(0.0, base_y + 0.24, bow_z + 0.55))
-	# Main battering spike pointing forward (-Z)
 	_add(_ram_prow, _cyl(0.0, 0.26, 1.25), iron, Vector3(0.0, base_y, bow_z - 0.35), Vector3(-PI / 2.0, 0.0, 0.0))
-	# Two side spikes angled outward
 	for sx: float in [-1.0, 1.0]:
 		_add(_ram_prow, _cyl(0.0, 0.15, 0.85), brass, Vector3(sx * 0.48, base_y + 0.02, bow_z - 0.05), Vector3(-PI / 2.0, sx * 0.45, 0.0))
-	# Rivets
 	for sx2: float in [-0.45, 0.0, 0.45]:
-		_add(_ram_prow, _sphere(0.06), brass, Vector3(sx2, base_y + 0.05, bow_z + 0.26))
+		_add(_ram_prow, _sphere(0.06, 10), brass, Vector3(sx2, base_y + 0.05, bow_z + 0.26))
 
 func is_ram_prow_visible() -> bool:
 	return _ram_prow != null and _ram_prow.visible
+
+func _build_water_cannon() -> void:
+	_water_cannon = Node3D.new()
+	_water_cannon.name = "WaterCannonRig"
+	_water_cannon.visible = false
+	var bow_z: float = -1.78
+	var bow_y: float = 0.78
+	if vessel_id == VesselRoster.RUBBER_DUCK:
+		bow_z = -1.42
+		bow_y = 0.84
+	elif vessel_id == VesselRoster.KAYAK:
+		bow_z = -1.68
+		bow_y = 0.44
+	_water_cannon.position = Vector3(0.0, bow_y, bow_z)
+	_hull.add_child(_water_cannon)
+
+	var brass: StandardMaterial3D = _mat(Color(0.88, 0.68, 0.22), 0.26, 0.86)
+	var chrome: StandardMaterial3D = _mat(Color(0.82, 0.86, 0.90), 0.18, 0.92)
+	var hose_dark: StandardMaterial3D = _mat(Color(0.14, 0.16, 0.20), 0.55)
+	_add(_water_cannon, _cyl(0.13, 0.16, 0.14, 12), hose_dark, Vector3(0.0, 0.05, 0.0))
+	_add(_water_cannon, _sphere(0.12, 12), brass, Vector3(0.0, 0.18, 0.0))
+	_add(_water_cannon, _cyl(0.055, 0.095, 0.56, 12), brass, Vector3(0.0, 0.24, -0.26), Vector3(PI * 0.46, 0.0, 0.0))
+	_add(_water_cannon, _cyl(0.042, 0.068, 0.22, 12), chrome, Vector3(0.0, 0.28, -0.60), Vector3(PI * 0.46, 0.0, 0.0))
+	var nozzle_ring: TorusMesh = TorusMesh.new()
+	nozzle_ring.inner_radius = 0.042; nozzle_ring.outer_radius = 0.072
+	_add(_water_cannon, nozzle_ring, brass, Vector3(0.0, 0.29, -0.70), Vector3(PI * 0.5, 0.0, 0.0))
+
+	_water_jet = Node3D.new()
+	_water_jet.name = "WaterJetBeam"
+	_water_jet.position = Vector3(0.0, 0.29, -0.72)
+	_water_jet.visible = false
+	_water_cannon.add_child(_water_jet)
+	var jet_core: StandardMaterial3D = _mat(Color(0.88, 0.98, 1.0, 0.88), 0.15)
+	jet_core.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	jet_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var jet_outer: StandardMaterial3D = _mat(Color(0.28, 0.86, 1.0, 0.48), 0.20)
+	jet_outer.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	jet_outer.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_add(_water_jet, _cyl(0.06, 0.42, 24.0, 12), jet_core, Vector3(0.0, 0.0, -12.0), Vector3(PI * 0.5, 0.0, 0.0))
+	_add(_water_jet, _cyl(0.11, 0.88, 24.0, 12), jet_outer, Vector3(0.0, 0.0, -12.0), Vector3(PI * 0.5, 0.0, 0.0))
 
 func is_submerged_visual() -> bool:
 	return _was_submerged

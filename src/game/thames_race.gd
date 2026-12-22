@@ -97,6 +97,8 @@ var sfx_manager: SfxManager = null
 var _mute_btn: Button = null
 var _prev_sfx_state: VesselState = null
 var _paddle_sfx_cd: float = 0.0
+var _carve_splash_cd: float = 0.0
+var _pier_sfx_cd: float = 0.0
 var _boost_sfx_cd: float = 0.0
 var _whirlpool_sling_cd: float = 0.0
 var _shallow_sfx_cd: float = 0.0
@@ -342,7 +344,8 @@ func _on_bump_occurred(_tick: int, evs: Array[BumpEvent]) -> void:
 			_upset_popup_text = "UPSET BUMP!"
 		if sfx_manager != null and not played_bump and (ev.peer_id == local_id or ev.other_peer_id == local_id):
 			var heavy: bool = ev.is_upset or ev.impulse.length() > 4.5
-			sfx_manager.play("boat_ram" if heavy else "boat_bump", 1.22 if heavy else 1.06)
+			sfx_manager.play("boat_ram" if heavy else "boat_bump", 1.58 if heavy else 1.38)
+			sfx_manager.play("splash_medium" if heavy else "splash_small", 1.15 if heavy else 0.92, true)
 			played_bump = true
 
 func _on_net_peer_joined(peer_id: int) -> void:
@@ -723,6 +726,43 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 	root.add_child(uw_tint)
 	root.move_child(uw_tint, 0)
 
+	# v0.3.3: Soaking-wet Water Cannon blinding splash overlay (obscures view with dripping water!)
+	var wb_root: Control = Control.new()
+	wb_root.name = "WaterBlindOverlay"
+	wb_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wb_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wb_root.visible = false
+	var wb_wash: ColorRect = ColorRect.new()
+	wb_wash.name = "Wash"
+	wb_wash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wb_wash.color = Color(0.54, 0.88, 0.98, 0.78)
+	wb_wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wb_root.add_child(wb_wash)
+	for di: int in range(12):
+		var drop: ColorRect = ColorRect.new()
+		drop.name = "Drop_%d" % di
+		drop.color = Color(0.90, 0.98, 1.0, 0.84 if (di % 2 == 0) else 0.70)
+		drop.anchor_left = fmod(float(di) * 0.083 + 0.03, 0.92)
+		drop.anchor_right = drop.anchor_left + (0.075 if (di % 3 == 0) else 0.052)
+		drop.anchor_top = fmod(float(di) * 0.17, 0.55)
+		drop.anchor_bottom = drop.anchor_top + (0.34 if (di % 2 == 0) else 0.24)
+		drop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wb_root.add_child(drop)
+	var wb_lbl: Label = Label.new()
+	wb_lbl.text = "SOAKED! CAN'T SEE!"
+	wb_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wb_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	wb_lbl.set_anchors_preset(Control.PRESET_CENTER)
+	wb_lbl.offset_left = -260; wb_lbl.offset_right = 260
+	wb_lbl.offset_top = -36; wb_lbl.offset_bottom = 36
+	wb_lbl.add_theme_font_size_override(&"font_size", 38)
+	wb_lbl.add_theme_color_override(&"font_color", Color(1.0, 1.0, 1.0))
+	wb_lbl.add_theme_color_override(&"font_outline_color", Color(0.02, 0.24, 0.42))
+	wb_lbl.add_theme_constant_override(&"outline_size", 8)
+	wb_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wb_root.add_child(wb_lbl)
+	root.add_child(wb_root)
+
 	# v0.3.0: Crisp UNDERWATER (1.4s) HUD badge
 	var dive_panel: PanelContainer = PanelContainer.new()
 	dive_panel.anchor_left = 0.34
@@ -782,6 +822,7 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 		"cap_panel": cap_panel,
 		"cap_lbl": cap_lbl,
 		"uw_tint": uw_tint,
+		"water_blind": wb_root,
 		"dive_panel": dive_panel,
 		"dive_lbl": dive_lbl,
 		"clear_key": clear_key,
@@ -1007,6 +1048,14 @@ func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float
 			var mlat: float = float(mine["lat"])
 			if absf(mlat - target_lat) < 0.25:
 				target_lat = clampf(mlat + (0.35 if mlat <= 0.0 else -0.35), -0.65, 0.65)
+	# Steer cleanly through bridge arches (avoid hitting solid bridge piers!)
+	if river.has_method(&"get_bridge_piers"):
+		for pier: Dictionary in river.call(&"get_bridge_piers"):
+			var ps: float = float(pier["s"])
+			if ps > st.progress_s - 4.0 and ps - st.progress_s < 34.0:
+				var plat: float = float(pier["lat"])
+				if absf(plat - target_lat) < 0.24:
+					target_lat = 0.0 if absf(plat) > 0.30 else clampf(plat + (0.32 if plat <= 0.0 else -0.32), -0.60, 0.60)
 				break
 
 	var target: Vector3 = river.call(&"point_at", look_s, target_lat)
@@ -1018,7 +1067,11 @@ func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float
 	var lean: float = clampf(-st.roll * 1.8, -1.0, 1.0)
 	var use_boost: bool = (not st.exhausted) and st.stamina > 65.0 and absf(yaw_err) < 0.25
 	var use_item: bool = st.held_item != VesselState.ITEM_NONE and (tick % 30 == 0)
-	return VesselInput.create(tick, pace, steer, lean, use_boost, false, false, use_item, false)
+	var ai_pace: float = pace
+	if st.water_blind_timer > 0.0:
+		steer = clampf(steer + sin(float(tick) * 0.25 + float(st.peer_id)) * 0.85, -1.0, 1.0)
+		ai_pace *= 0.68
+	return VesselInput.create(tick, ai_pace, steer, lean, use_boost, false, false, use_item, false)
 
 # ==============================================================================
 # 60 Hz Simulation Step
@@ -1080,7 +1133,8 @@ func _step_local_tick() -> void:
 						_upset_popup_text = "UPSET BUMP!"
 					if sfx_manager != null and not local_bump_played and (ev.peer_id == 1 or ev.other_peer_id == 1):
 						var heavy: bool = ev.is_upset or ev.impulse.length() > 4.5
-						sfx_manager.play("boat_ram" if heavy else "boat_bump", 1.22 if heavy else 1.06)
+						sfx_manager.play("boat_ram" if heavy else "boat_bump", 1.58 if heavy else 1.38)
+						sfx_manager.play("splash_medium" if heavy else "splash_small", 1.15 if heavy else 0.92, true)
 						local_bump_played = true
 
 	sim_tick += 1
@@ -1471,6 +1525,23 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 	else:
 		fill.bg_color = Color(0.20, 0.85, 0.45, 1.0)
 
+	# v0.3.3 Soaking-wet Water Cannon blinding splash overlay
+	var wb_ov: Control = hud.get("water_blind", null)
+	if wb_ov != null:
+		var b_t: float = st.water_blind_timer
+		wb_ov.visible = b_t > 0.02 and not st.capsized
+		if wb_ov.visible:
+			var k_b: float = clampf(b_t / 3.5, 0.0, 1.0)
+			wb_ov.modulate.a = clampf(k_b * 1.15, 0.0, 0.94)
+			var drip_shift: float = (1.0 - k_b) * 0.42
+			for di: int in range(12):
+				var dr: ColorRect = wb_ov.get_node_or_null("Drop_%d" % di) as ColorRect
+				if dr != null:
+					var base_top: float = fmod(float(di) * 0.17, 0.55)
+					var h_drop: float = 0.34 if (di % 2 == 0) else 0.24
+					dr.anchor_top = base_top + drip_shift * (0.7 + 0.5 * float(di % 3))
+					dr.anchor_bottom = dr.anchor_top + h_drop
+
 	# v0.3.0 Underwater dive overlay tint & UNDERWATER badge
 	var uw_tint: ColorRect = hud["uw_tint"]
 	var dive_panel: PanelContainer = hud["dive_panel"]
@@ -1489,7 +1560,7 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 	var act_lbl: Label = hud["action_lbl"]
 	if st.dodge_popup_timer > 0.0 and st.dodge_popup_item != VesselState.ITEM_NONE:
 		act_panel.visible = true
-		var d_name: String = "Hook" if st.dodge_popup_item == VesselState.ITEM_HOOK else "Anchor"
+		var d_name: String = "Water Cannon" if st.dodge_popup_item == VesselState.ITEM_WATER_CANNON else ("Hook" if st.dodge_popup_item == VesselState.ITEM_HOOK else "Anchor")
 		act_lbl.text = "DIVE DODGE!  Dodged %s!" % d_name
 		act_lbl.add_theme_color_override(&"font_color", Color(0.35, 0.98, 1.0))
 	elif st.air_height > VesselSimulation.TRICK_MIN_HEIGHT and not st.capsized:
@@ -1772,7 +1843,7 @@ func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
 		var rs_sh: RiverSample = river.sample_at(cur.position)
 		if rs_sh.in_river and rs_sh.shallow_factor > 0.18:
 			if _shallow_sfx_cd <= 0.0 and cur.speed > 1.2:
-				sfx_manager.play("shallow_scrape", 0.56, true)
+				sfx_manager.play("shallow_scrape", 0.92, true)
 				_shallow_sfx_cd = 0.52
 			if _shallow_toast_cd <= 0.0:
 				_show_view_toast(1, "SHALLOWS! Hull dragging")
@@ -1787,6 +1858,8 @@ func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
 				_bridge_announced[bi] = true
 				_show_view_toast(1, b_labels[bi])
 	_whirlpool_sling_cd = maxf(_whirlpool_sling_cd - dt, 0.0)
+	_carve_splash_cd = maxf(_carve_splash_cd - dt, 0.0)
+	_pier_sfx_cd = maxf(_pier_sfx_cd - dt, 0.0)
 
 	# Whirlpool outer-rim slingshot HUD callout + whoosh SFX
 	if _whirlpool_sling_cd <= 0.0 and not cur.capsized and river != null and river.has_method(&"sample_whirlpool_zone"):
@@ -1800,7 +1873,7 @@ func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
 	# Continuous paddling stroke cadence synced to boat paddling state
 	if cur.is_paddling and not cur.capsized and not cur.submerged and cur.air_height <= 0.12:
 		if _paddle_sfx_cd <= 0.0:
-			sfx_manager.play_paddle_stroke(0.56)
+			sfx_manager.play_paddle_stroke(1.24)
 			var fast_pad: bool = cur.landing_boost_timer > 0.0 or cur.active_boost_type == VesselState.ITEM_BOOST_SPEED
 			_paddle_sfx_cd = 0.30 if fast_pad else 0.44
 
@@ -1810,34 +1883,65 @@ func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
 
 	var prev: VesselState = _prev_sfx_state
 
-	# Jump / hop launch
+	# Hard steering / carving bow-spray splish-splash!
+	if not cur.capsized and not cur.submerged and cur.air_height <= 0.10 and cur.speed > 6.5 and absf(cur.yaw_rate) > 1.15:
+		if _carve_splash_cd <= 0.0:
+			sfx_manager.play("splash_small", 0.82, true)
+			_carve_splash_cd = 0.55
+
+	# Bridge pier standstill bounce impact + big wet splash!
+	if _pier_sfx_cd <= 0.0 and prev.speed - cur.speed > 4.2 and river != null and river.has_method(&"get_bridge_piers"):
+		for pier: Dictionary in river.call(&"get_bridge_piers"):
+			if cur.position.distance_to(pier["pos"]) < 12.0:
+				sfx_manager.play("boat_bump", 1.48, true)
+				sfx_manager.play("splash_medium", 1.24, true)
+				if visuals.has(1):
+					(visuals[1] as VesselVisual).trigger_splash(1.25)
+				_pier_sfx_cd = 0.65
+				break
+
+	# Jump / hop launch (crisp water-lift splash!)
 	if prev.air_height <= 0.10 and cur.air_height > 0.14 and cur.air_vel_y > 2.2:
-		sfx_manager.play("jump_hop", 0.70, true)
+		sfx_manager.play("jump_hop", 1.08, true)
+		sfx_manager.play("splash_small", 0.88, true)
 
 	# Splash landing (small hop vs ramp vs huge 9-11 m waterfall plunge!)
-	if prev.air_height > 0.25 and cur.air_height <= 0.08:
+	var landed_now: bool = (prev.air_height > 0.22 and cur.air_height <= 0.10) or (prev.air_height > 1.8 and not prev.submerged and cur.submerged)
+	if landed_now:
 		var peak_h: float = maxf(prev.peak_air_height, prev.air_height)
-		sfx_manager.play_splash_for_landing(peak_h, absf(prev.air_vel_y))
+		if peak_h >= 3.2 or absf(prev.air_vel_y) >= 9.0:
+			sfx_manager.play("splash_big", 1.65, true)
+		else:
+			sfx_manager.play_splash_for_landing(peak_h, absf(prev.air_vel_y))
 
 	# Underwater dive plunge & resurfacing
 	if not prev.submerged and cur.submerged:
-		sfx_manager.play("dive_plunge", 0.85, true)
+		sfx_manager.play("dive_plunge", 1.24, true)
 	elif prev.submerged and not cur.submerged:
-		sfx_manager.play("dive_surface", 0.82, true)
+		sfx_manager.play("dive_surface", 1.18, true)
 
 	# Capsize & climb-back recovery
 	if not prev.capsized and cur.capsized:
-		sfx_manager.play("capsize", 0.94, true)
+		sfx_manager.play("capsize", 1.36, true)
 	elif prev.capsized and not cur.capsized:
-		sfx_manager.play("climb_back", 0.80, true)
+		sfx_manager.play("climb_back", 1.14, true)
 
 	# Floating river mine explosion!
 	if cur.mine_hit_timer > prev.mine_hit_timer + 0.25:
-		sfx_manager.play("mine_explode", 1.0, true)
+		sfx_manager.play("mine_explode", 1.42, true)
+
+	# Water Cannon fired & soaked/blinded SFX!
+	if prev.water_cannon_timer <= 0.0 and cur.water_cannon_timer > 0.0:
+		sfx_manager.play("boost_whoosh", 1.25, true)
+		sfx_manager.play("splash_medium", 1.32, true)
+	if prev.water_blind_timer <= 0.0 and cur.water_blind_timer > 0.0:
+		sfx_manager.play("splash_big", 1.55, true)
+		if visuals.has(1):
+			(visuals[1] as VesselVisual).trigger_splash(1.4)
 
 	# Power-up buoy collected — crisp celebratory ascending success chime!
 	if cur.held_item != VesselState.ITEM_NONE and cur.held_item != prev.held_item:
-		sfx_manager.play("powerup_pickup", 1.05, false)
+		sfx_manager.play("powerup_pickup", 1.30, false)
 
 	# Boost / Speed Surge / Clean Landing Boost whoosh
 	var speed_boost_started: bool = (prev.active_boost_timer <= 0.05 and cur.active_boost_timer > 0.2) 		or (prev.landing_boost_timer <= 0.05 and cur.landing_boost_timer > 0.2) 		or (not cur.exhausted and prev.stamina - cur.stamina > 0.45 and _boost_sfx_cd <= 0.0)

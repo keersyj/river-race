@@ -134,15 +134,15 @@ const RAMP_SPECS: Array = [
 ## 12 Floating Power-Up Buoys: [s, signed_lat, radius_m, item_id]
 const BUOY_SPECS: Array = [
 	[105.0, -0.28, 2.2, VesselState.ITEM_BOOST_SPEED],
-	[235.0, 0.30, 2.2, VesselState.ITEM_HOOK],
+	[235.0, 0.30, 2.2, VesselState.ITEM_WATER_CANNON],
 	[375.0, -0.22, 2.2, VesselState.ITEM_ANCHOR],
 	[475.0, 0.18, 2.2, VesselState.ITEM_BOOST_MANOEUVRE],
 	[615.0, -0.25, 2.2, VesselState.ITEM_BOOST_MASS],
-	[745.0, 0.32, 2.2, VesselState.ITEM_HOOK],
+	[745.0, 0.32, 2.2, VesselState.ITEM_WATER_CANNON],
 	[885.0, -0.18, 2.2, VesselState.ITEM_ANCHOR],
 	[1095.0, 0.24, 2.2, VesselState.ITEM_BOOST_SPEED],
 	[1175.0, -0.15, 2.2, VesselState.ITEM_BOOST_MANOEUVRE],
-	[1325.0, 0.22, 2.2, VesselState.ITEM_HOOK],
+	[1325.0, 0.22, 2.2, VesselState.ITEM_WATER_CANNON],
 	[1465.0, -0.28, 2.2, VesselState.ITEM_BOOST_MASS],
 	[1610.0, 0.20, 2.2, VesselState.ITEM_ANCHOR],
 ]
