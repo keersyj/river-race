@@ -1,0 +1,528 @@
+## Keersy River Race: deterministic Thames (London) river flow field (Workstream 1, src/river/).
+##
+## Implements the RiverFlowField contract (src/core/river_flow_field.gd):
+##   - Point-to-point centreline (~1,800 m) in 3 timed sections of ~600 m (Greg, 22 Dec 2026).
+##   - Wide sweeping bends inspired by the Isle of Dogs and Barnes bends, plus long straightaways
+##     and bridge narrows.
+##   - Bend current physics: outer-bend flow up to ~1.45x base, inner-bend slack water / eddy
+##     down to ~0.55x base, with a gentle upstream eddy on the tightest inner bends.
+##   - Subtle deterministic ripples (water_height) and turbulence near bends and bridge narrows.
+##
+## Geometry: control points -> centripetal Catmull-Rom spline, resampled at a fixed arc-length
+## spacing (~1 m). Curvature is derived from the SAME polyline as the tangents (the heading change
+## per metre of the smooth chord tangents), and smoothed with fixed kernels, so it is smooth,
+## signed (positive = turning left) and consistent with the geometry.
+##
+## Determinism: every constant is a literal; the only maths used is +, -, *, /, sqrt and
+## (for the animated ripple phase only) sin. No frame time, no random numbers. Newton's method
+## for closest points uses a fixed iteration count. The static part of sample_at() depends only
+## on position; sample_at_tick() additionally animates the decorative ripple height with the tick.
+class_name ThamesRiverFlowField
+extends RiverFlowField
+
+## Course identity mixed into course_hash().
+const COURSE_ID: String = "thames"
+## Version of the course data/algorithm; bump if the river shape or flow rules change.
+const COURSE_DATA_VERSION: int = 1
+
+## Centreline control points (x, z), world metres. +X is world right at the start,
+## the river flows toward -Z at the start (Godot forward).
+const CONTROL_POINTS: Array[Vector2] = [
+	Vector2(0.0, 0.0),        # Start: Putney straight
+	Vector2(0.0, -77.4),
+	Vector2(2.1, -149.7),
+	Vector2(36.1, -221.9),    # Barnes-style bend, turning left
+	Vector2(100.6, -273.5),
+	Vector2(178.0, -289.0),
+	Vector2(252.9, -273.5),   # Barnes-style bend, turning right (S-bend)
+	Vector2(309.6, -227.1),
+	Vector2(343.2, -160.0),
+	Vector2(356.1, -82.6),   # Hammersmith-style straightaway
+	Vector2(361.3, -5.2),
+	Vector2(369.0, 61.9),    # bridge narrows
+	Vector2(397.4, 126.4),    # Isle of Dogs-style bend, turning left
+	Vector2(454.1, 170.3),
+	Vector2(523.8, 180.6),
+	Vector2(588.3, 157.4),   # Isle of Dogs-style bend, turning right
+	Vector2(632.2, 105.8),
+	Vector2(650.3, 38.7),
+	Vector2(655.4, -36.1),   # Greenwich-style straightaway
+	Vector2(663.2, -113.5),
+	Vector2(686.4, -178.0),  # bridge narrows
+	Vector2(732.8, -224.5),  # final sweeping bend, turning left
+	Vector2(794.8, -242.6),
+	Vector2(856.7, -232.2),
+	Vector2(905.7, -198.7),  # Finish straight
+	Vector2(944.4, -154.8),
+]
+
+## Thames greybox layout: normal half-width, and narrows under bridges
+## (bridge centre as a fraction of course length, half-length in metres).
+const HALF_WIDTH_NORMAL: float = 28.0
+const HALF_WIDTH_BRIDGE: float = 19.0
+const BRIDGE_FRACTIONS: Array[float] = [0.535, 0.835]
+const BRIDGE_HALF_LENGTH: float = 30.0
+
+## Spline resampling spacing (m).
+const SAMPLE_SPACING: float = 1.0
+## Curvature smoothing half-window (samples) and its passes.
+const CURVATURE_SMOOTH_RADIUS: int = 6
+## Lateral shaping: current multipliers reach their extremes at this |signed_lateral|.
+const BEND_EDGE_LATERAL: float = 0.85
+
+## Base downstream current (m/s) on a straight, wide reach.
+const BASE_FLOW: float = 2.4
+## Maximum outer-bend speed-up and inner-bend slow-down at |bend_strength| = 1.
+const OUTER_GAIN: float = 0.45
+const INNER_LOSS: float = 0.45
+## Bend strength = clamp(curvature * BEND_CURVATURE_SCALE); tuned so sweeping Thames bends
+## (radius ~110-150 m) reach full strength.
+const BEND_CURVATURE_SCALE: float = 150.0
+## Inner-bend slack/eddy: where the inner current is slower than this fraction, a small
+## upstream component appears, strongest near the inner bank.
+const EDDY_THRESHOLD: float = 0.65
+const EDDY_MAX_UPSTREAM: float = 0.06
+## Narrows speed-up: continuity, flow speeds up as the channel narrows.
+const NARROW_GAIN: float = 0.35
+
+## Ripples (visual/subtle): amplitude (m) and spatial frequencies.
+const RIPPLE_AMPLITUDE: float = 0.06
+const RIPPLE_TICK_AMPLITUDE: float = 0.035
+
+## Turbulence levels.
+const TURB_BASE: float = 0.05
+const TURB_BEND: float = 0.25
+const TURB_BRIDGE: float = 0.35
+const TURB_EDDY: float = 0.15
+
+## Centreline polyline (world space, y = 0).
+var _pts: PackedVector3Array = PackedVector3Array()
+## Arc length at each polyline point.
+var _s: PackedFloat32Array = PackedFloat32Array()
+## Unit downstream tangent at each polyline point (chord tangent).
+var _tan: PackedVector3Array = PackedVector3Array()
+## Signed smoothed curvature at each polyline point (1/m, positive = turning left).
+var _curv: PackedFloat32Array = PackedFloat32Array()
+## Half-width at each polyline point (m).
+var _half_w: PackedFloat32Array = PackedFloat32Array()
+var _length: float = 0.0
+var _hash: int = 0
+## Spatial hint grid: cell key -> packed point indices (accelerates closest-point search).
+var _grid: Dictionary = {}
+const GRID_CELL: float = 16.0
+## Cell radius searched around the query cell (covers the widest channel plus margin).
+const GRID_SEARCH_RADIUS_CELLS: int = 3
+## If the best candidate is farther than this from the query, fall back to brute force.
+const GRID_TRUST_DISTANCE: float = GRID_CELL * float(GRID_SEARCH_RADIUS_CELLS)
+
+func _init() -> void:
+	_build()
+
+# ---------------------------------------------------------------------------------------------
+# Build
+# ---------------------------------------------------------------------------------------------
+
+func _build() -> void:
+	var dense: PackedVector2Array = _sample_catmull_rom(CONTROL_POINTS, 24)
+	var resampled: PackedVector2Array = _resample_by_arclength(dense, SAMPLE_SPACING)
+	var n: int = resampled.size()
+	_pts.resize(n)
+	_s.resize(n)
+	for i: int in n:
+		_pts[i] = Vector3(resampled[i].x, 0.0, resampled[i].y)
+		_s[i] = 0.0 if i == 0 else _s[i - 1] + _flat_dist(_pts[i - 1], _pts[i])
+	_length = _s[n - 1]
+
+	# Chord tangents.
+	_tan.resize(n)
+	for i: int in n:
+		var a: Vector3 = _pts[maxi(i - 1, 0)]
+		var b: Vector3 = _pts[mini(i + 1, n - 1)]
+		var d: Vector3 = Vector3(b.x - a.x, 0.0, b.z - a.z)
+		_tan[i] = d.normalized() if d.length_squared() > 0.0 else Vector3.FORWARD
+
+	# Raw signed curvature: heading change over arc length, heading measured so that
+	# increasing heading = turning left (left = -right; right = UP x tangent).
+	var raw: PackedFloat32Array = PackedFloat32Array()
+	raw.resize(n)
+	for i: int in n:
+		var ia: int = maxi(i - 1, 0)
+		var ib: int = mini(i + 1, n - 1)
+		var ha: float = _left_heading(_tan[ia])
+		var hb: float = _left_heading(_tan[ib])
+		var dh: float = wrapf(hb - ha, -PI, PI)
+		var ds: float = _s[ib] - _s[ia]
+		raw[i] = dh / ds if ds > 0.0 else 0.0
+	var sm: PackedFloat32Array = _smooth(raw, CURVATURE_SMOOTH_RADIUS)
+	sm = _smooth(sm, CURVATURE_SMOOTH_RADIUS)
+	sm = _smooth(sm, CURVATURE_SMOOTH_RADIUS)
+	_curv = sm
+
+	# Half-widths with bridge narrows.
+	_half_w.resize(n)
+	for i: int in n:
+		_half_w[i] = _width_profile(_s[i])
+
+	_build_grid()
+	_hash = _compute_hash()
+
+func _sample_catmull_rom(ctrl: Array[Vector2], per_segment: int) -> PackedVector2Array:
+	# Centripetal Catmull-Rom (alpha = 0.5) via Barry-Goldman pyramidal formulation.
+	var out: PackedVector2Array = PackedVector2Array()
+	var m: int = ctrl.size()
+	for seg: int in m - 1:
+		var p0: Vector2 = ctrl[maxi(seg - 1, 0)]
+		var p1: Vector2 = ctrl[seg]
+		var p2: Vector2 = ctrl[seg + 1]
+		var p3: Vector2 = ctrl[mini(seg + 2, m - 1)]
+		if seg == 0:
+			p0 = p1 + (p1 - p2)  # mirror for a straight start tangent
+		if seg == m - 2:
+			p3 = p2 + (p2 - p1)
+		var t0: float = 0.0
+		var t1: float = t0 + sqrt(maxf(p0.distance_to(p1), 1e-6))
+		var t2: float = t1 + sqrt(maxf(p1.distance_to(p2), 1e-6))
+		var t3: float = t2 + sqrt(maxf(p2.distance_to(p3), 1e-6))
+		for k: int in per_segment:
+			var t: float = lerpf(t1, t2, float(k) / float(per_segment))
+			var a1: Vector2 = _lerp2(p0, p1, t0, t1, t)
+			var a2: Vector2 = _lerp2(p1, p2, t1, t2, t)
+			var a3: Vector2 = _lerp2(p2, p3, t2, t3, t)
+			var b1: Vector2 = _lerp2(a1, a2, t0, t2, t)
+			var b2: Vector2 = _lerp2(a2, a3, t1, t3, t)
+			out.append(_lerp2(b1, b2, t1, t2, t))
+	out.append(ctrl[m - 1])
+	return out
+
+static func _lerp2(a: Vector2, b: Vector2, ta: float, tb: float, t: float) -> Vector2:
+	if tb - ta <= 0.0:
+		return a
+	var u: float = (t - ta) / (tb - ta)
+	return a + (b - a) * u
+
+func _resample_by_arclength(pts: PackedVector2Array, spacing: float) -> PackedVector2Array:
+	var cum: PackedFloat32Array = PackedFloat32Array()
+	cum.resize(pts.size())
+	cum[0] = 0.0
+	for i: int in range(1, pts.size()):
+		cum[i] = cum[i - 1] + pts[i - 1].distance_to(pts[i])
+	var total: float = cum[cum.size() - 1]
+	var count: int = int(floor(total / spacing))
+	var out: PackedVector2Array = PackedVector2Array()
+	var j: int = 0
+	for k: int in count + 1:
+		var target: float = minf(float(k) * spacing, total)
+		while j < pts.size() - 2 and cum[j + 1] < target:
+			j += 1
+		var seg_len: float = cum[j + 1] - cum[j]
+		var u: float = 0.0 if seg_len <= 0.0 else clampf((target - cum[j]) / seg_len, 0.0, 1.0)
+		out.append(pts[j].lerp(pts[j + 1], u))
+	if out[out.size() - 1].distance_to(pts[pts.size() - 1]) > 0.01:
+		out.append(pts[pts.size() - 1])
+	return out
+
+static func _flat_dist(a: Vector3, b: Vector3) -> float:
+	return sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z))
+
+## Heading angle that increases when turning left.
+static func _left_heading(t: Vector3) -> float:
+	return atan2(t.x, -t.z)
+
+func _smooth(src: PackedFloat32Array, radius: int) -> PackedFloat32Array:
+	var n: int = src.size()
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(n)
+	for i: int in n:
+		var acc: float = 0.0
+		var wsum: float = 0.0
+		for k: int in range(-radius, radius + 1):
+			var j: int = clampi(i + k, 0, n - 1)
+			var w: float = float(radius + 1 - absi(k))
+			acc += src[j] * w
+			wsum += w
+		out[i] = acc / wsum
+	return out
+
+func _width_profile(s: float) -> float:
+	var narrow: float = 0.0
+	for f: float in BRIDGE_FRACTIONS:
+		var c: float = f * _length
+		var d: float = absf(s - c) / BRIDGE_HALF_LENGTH
+		if d < 1.0:
+			# Smooth cosine bump.
+			narrow = maxf(narrow, 0.5 + 0.5 * cos(PI * d))
+	return lerpf(HALF_WIDTH_NORMAL, HALF_WIDTH_BRIDGE, narrow)
+
+func _cell_key(x: float, z: float) -> int:
+	var cx: int = int(floor(x / GRID_CELL))
+	var cz: int = int(floor(z / GRID_CELL))
+	return (cx + 100000) * 1000000 + (cz + 100000)
+
+func _build_grid() -> void:
+	# Register every polyline point in the cells within GRID_CELL of it, so a query only needs
+	# to look in its own cell to find candidate segments.
+	for i: int in _pts.size():
+		for ox: int in [-1, 0, 1]:
+			for oz: int in [-1, 0, 1]:
+				var key: int = _cell_key(_pts[i].x + float(ox) * GRID_CELL, _pts[i].z + float(oz) * GRID_CELL)
+				if not _grid.has(key):
+					_grid[key] = PackedInt32Array()
+				var arr: PackedInt32Array = _grid[key]
+				arr.append(i)
+				_grid[key] = arr
+
+# ---------------------------------------------------------------------------------------------
+# RiverFlowField contract
+# ---------------------------------------------------------------------------------------------
+
+func sample_at(pos: Vector3) -> RiverSample:
+	return _sample(pos, -1)
+
+func sample_at_tick(pos: Vector3, tick: int) -> RiverSample:
+	return _sample(pos, tick)
+
+func get_length() -> float:
+	return _length
+
+func is_loop() -> bool:
+	return false
+
+func course_hash() -> int:
+	return _hash
+
+# ---------------------------------------------------------------------------------------------
+# Sampling
+# ---------------------------------------------------------------------------------------------
+
+## Closest-point result: [segment index, u along segment, clamped flag]
+func _closest(pos: Vector3) -> Vector3:
+	var n: int = _pts.size()
+	var candidates: PackedInt32Array = PackedInt32Array()
+	var cx: int = int(floor(pos.x / GRID_CELL))
+	var cz: int = int(floor(pos.z / GRID_CELL))
+	for ox: int in range(-GRID_SEARCH_RADIUS_CELLS, GRID_SEARCH_RADIUS_CELLS + 1):
+		for oz: int in range(-GRID_SEARCH_RADIUS_CELLS, GRID_SEARCH_RADIUS_CELLS + 1):
+			var key: int = (cx + ox + 100000) * 1000000 + (cz + oz + 100000)
+			if _grid.has(key):
+				candidates.append_array(_grid[key])
+	var res: Vector3 = Vector3(-1.0, 0.0, INF)
+	if not candidates.is_empty():
+		res = _search(pos, candidates)
+	if res.x < 0.0 or sqrt(res.z) > GRID_TRUST_DISTANCE:
+		# Far from the river (or nothing registered nearby): exact brute force.
+		var all: PackedInt32Array = PackedInt32Array()
+		all.resize(n)
+		for i: int in n:
+			all[i] = i
+		res = _search(pos, all)
+	return Vector3(res.x, res.y, sqrt(res.z))
+
+## Searches segments adjacent to the candidate points. Returns (best_seg, best_u, best_d2).
+func _search(pos: Vector3, candidates: PackedInt32Array) -> Vector3:
+	var n: int = _pts.size()
+	var best_seg: int = -1
+	var best_u: float = 0.0
+	var best_d2: float = INF
+	for idx: int in candidates:
+		for seg: int in [idx - 1, idx]:
+			if seg < 0 or seg >= n - 1:
+				continue
+			var a: Vector3 = _pts[seg]
+			var b: Vector3 = _pts[seg + 1]
+			var abx: float = b.x - a.x
+			var abz: float = b.z - a.z
+			var len2: float = abx * abx + abz * abz
+			var u: float = 0.0 if len2 <= 0.0 else clampf(((pos.x - a.x) * abx + (pos.z - a.z) * abz) / len2, 0.0, 1.0)
+			var qx: float = a.x + abx * u
+			var qz: float = a.z + abz * u
+			var dd: float = (pos.x - qx) * (pos.x - qx) + (pos.z - qz) * (pos.z - qz)
+			if dd < best_d2 - 1e-9 or (absf(dd - best_d2) <= 1e-9 and (best_seg < 0 or seg < best_seg)):
+				best_d2 = dd
+				best_seg = seg
+				best_u = u
+	return Vector3(float(best_seg), best_u, best_d2)
+
+static func _dist2(a: Vector3, b: Vector3) -> float:
+	return (b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)
+
+func _sample(pos: Vector3, tick: int) -> RiverSample:
+	var r: RiverSample = RiverSample.new()
+	var c: Vector3 = _closest(pos)
+	var seg: int = int(c.x)
+	var u: float = c.y
+	var n: int = _pts.size()
+
+	var a: Vector3 = _pts[seg]
+	var b: Vector3 = _pts[seg + 1]
+	var center: Vector3 = a.lerp(b, u)
+	var s: float = lerpf(_s[seg], _s[seg + 1], u)
+	var tangent: Vector3 = _tan[seg].lerp(_tan[seg + 1], u)
+	tangent.y = 0.0
+	tangent = tangent.normalized() if tangent.length_squared() > 1e-12 else _tan[seg]
+	var curv: float = lerpf(_curv[seg], _curv[seg + 1], u)
+	var half_w: float = lerpf(_half_w[seg], _half_w[seg + 1], u)
+
+	# Beyond the start / finish, extend along the end tangent so progress keeps going.
+	var dx: float = pos.x - center.x
+	var dz: float = pos.z - center.z
+	if seg == 0 and u <= 0.0:
+		var along: float = dx * tangent.x + dz * tangent.z
+		if along < 0.0:
+			s = along
+			center = Vector3(a.x + tangent.x * along, 0.0, a.z + tangent.z * along)
+			dx = pos.x - center.x
+			dz = pos.z - center.z
+	elif seg == n - 2 and u >= 1.0:
+		var along_e: float = dx * tangent.x + dz * tangent.z
+		if along_e > 0.0:
+			s = _length + along_e
+			center = Vector3(b.x + tangent.x * along_e, 0.0, b.z + tangent.z * along_e)
+			dx = pos.x - center.x
+			dz = pos.z - center.z
+
+	var right: Vector3 = Vector3.UP.cross(tangent).normalized()
+	var lat_m: float = dx * right.x + dz * right.z
+	var lat: float = lat_m / half_w
+
+	r.nearest_center = Vector3(center.x, 0.0, center.z)
+	r.tangent = tangent
+	r.progress_s = s
+	r.curvature = curv
+	r.signed_lateral = lat
+	r.bank_distance = half_w - absf(lat_m)
+	r.in_river = absf(lat_m) <= half_w
+
+	# --- Bend current physics ---
+	var bend: float = clampf(curv * BEND_CURVATURE_SCALE, -1.0, 1.0)
+	# Positive curvature = turning left => outer bank is on the right (+lateral).
+	var outer_coord: float = bend * lat
+	var shape: float = clampf(outer_coord / BEND_EDGE_LATERAL, -1.0, 1.0)
+	# Smooth the lateral profile (slightly flatter near the centre).
+	shape = shape * (0.75 + 0.25 * absf(shape))
+	var bend_mult: float = 1.0 + (OUTER_GAIN * shape if shape >= 0.0 else INNER_LOSS * shape)
+	var narrow_mult: float = 1.0 + NARROW_GAIN * (HALF_WIDTH_NORMAL / half_w - 1.0) / (HALF_WIDTH_NORMAL / HALF_WIDTH_BRIDGE - 1.0)
+	var speed: float = BASE_FLOW * bend_mult * narrow_mult
+	var flow: Vector3 = tangent * speed
+
+	# Inner-bend slack water / gentle upstream eddy near the inner bank.
+	var eddy: float = 0.0
+	if bend_mult < EDDY_THRESHOLD and lat * bend < 0.0:
+		var inner_amt: float = clampf((EDDY_THRESHOLD - bend_mult) / (EDDY_THRESHOLD - (1.0 - INNER_LOSS)), 0.0, 1.0)
+		var bank_amt: float = clampf((absf(lat) - 0.45) / 0.55, 0.0, 1.0)
+		eddy = EDDY_MAX_UPSTREAM * inner_amt * bank_amt
+		flow -= tangent * eddy * BASE_FLOW
+	r.flow_velocity = flow
+
+	# --- Turbulence ---
+	var bridge_amt: float = clampf((HALF_WIDTH_NORMAL - half_w) / (HALF_WIDTH_NORMAL - HALF_WIDTH_BRIDGE), 0.0, 1.0)
+	var turb: float = TURB_BASE + TURB_BEND * absf(bend) * (0.5 + 0.5 * absf(lat)) + TURB_BRIDGE * bridge_amt + TURB_EDDY * (eddy / EDDY_MAX_UPSTREAM)
+	r.turbulence = clampf(turb, 0.0, 1.0)
+
+	# --- Water height: subtle deterministic ripples ---
+	var h: float = RIPPLE_AMPLITUDE * (
+		0.55 * sin(s * 0.21 + lat_m * 0.37)
+		+ 0.30 * sin(s * 0.53 - lat_m * 0.19 + 1.3)
+		+ 0.15 * sin(lat_m * 0.9 + s * 0.07))
+	h *= 1.0 + 0.8 * r.turbulence
+	if tick >= 0:
+		var t: float = float(tick) * GameConfig.TICK_DT
+		h += RIPPLE_TICK_AMPLITUDE * sin(s * 0.35 - t * 2.2 + lat_m * 0.25)
+	r.water_height = h
+	r.nearest_center.y = 0.0
+	return r
+
+func _compute_hash() -> int:
+	# Quantise to millimetres and mix with an FNV-1a style 32-bit hash plus the seed.
+	var hsh: int = 0x811C9DC5
+	var vals: Array[int] = [GameConfig.COURSE_HASH_SEED, COURSE_DATA_VERSION, _pts.size()]
+	for p: Vector2 in CONTROL_POINTS:
+		vals.append(int(round(p.x * 1000.0)))
+		vals.append(int(round(p.y * 1000.0)))
+	vals.append(int(round(_length * 1000.0)))
+	for v: int in vals:
+		var x: int = v & 0xFFFFFFFF
+		for byte_i: int in 4:
+			hsh = hsh ^ ((x >> (byte_i * 8)) & 0xFF)
+			hsh = (hsh * 0x01000193) & 0xFFFFFFFF
+	for ch: int in COURSE_ID.to_utf8_buffer():
+		hsh = hsh ^ ch
+		hsh = (hsh * 0x01000193) & 0xFFFFFFFF
+	return hsh
+
+# ---------------------------------------------------------------------------------------------
+# Helpers for mesh building / tests / courses (read-only course data)
+# ---------------------------------------------------------------------------------------------
+
+## Number of centreline polyline points.
+func get_point_count() -> int:
+	return _pts.size()
+
+## Centreline polyline point i (world, y = 0).
+func get_point(i: int) -> Vector3:
+	return _pts[i]
+
+## Arc length at polyline point i.
+func get_point_s(i: int) -> float:
+	return _s[i]
+
+## Unit downstream tangent at polyline point i.
+func get_point_tangent(i: int) -> Vector3:
+	return _tan[i]
+
+## Signed curvature at polyline point i.
+func get_point_curvature(i: int) -> float:
+	return _curv[i]
+
+## Half-width at polyline point i.
+func get_point_half_width(i: int) -> float:
+	return _half_w[i]
+
+## Centreline distances (m) of the bridge narrows.
+func get_bridge_positions_s() -> PackedFloat32Array:
+	var out: PackedFloat32Array = PackedFloat32Array()
+	for f: float in BRIDGE_FRACTIONS:
+		out.append(f * _length)
+	return out
+
+## World position at centreline distance s and signed lateral (-1..1), on the flat water plane.
+func point_at(s: float, signed_lat: float) -> Vector3:
+	var n: int = _pts.size()
+	var sc: float = clampf(s, 0.0, _length)
+	var i: int = clampi(int(floor(sc / SAMPLE_SPACING)), 0, n - 2)
+	var seg_len: float = _s[i + 1] - _s[i]
+	var u: float = 0.0 if seg_len <= 0.0 else clampf((sc - _s[i]) / seg_len, 0.0, 1.0)
+	var c: Vector3 = _pts[i].lerp(_pts[i + 1], u)
+	var t: Vector3 = _tan[i].lerp(_tan[i + 1], u).normalized()
+	var right: Vector3 = Vector3.UP.cross(t).normalized()
+	var hw: float = lerpf(_half_w[i], _half_w[i + 1], u)
+	var p: Vector3 = c + right * (signed_lat * hw)
+	var extra: float = s - sc
+	if extra != 0.0:
+		p += t * extra
+	return p
+
+## Unit downstream tangent at centreline distance s.
+func tangent_at_s(s: float) -> Vector3:
+	var n: int = _pts.size()
+	var sc: float = clampf(s, 0.0, _length)
+	var i: int = clampi(int(floor(sc / SAMPLE_SPACING)), 0, n - 2)
+	var seg_len: float = _s[i + 1] - _s[i]
+	var u: float = 0.0 if seg_len <= 0.0 else clampf((sc - _s[i]) / seg_len, 0.0, 1.0)
+	return _tan[i].lerp(_tan[i + 1], u).normalized()
+
+## Half-width (m) at centreline distance s.
+func half_width_at_s(s: float) -> float:
+	var n: int = _pts.size()
+	var sc: float = clampf(s, 0.0, _length)
+	var i: int = clampi(int(floor(sc / SAMPLE_SPACING)), 0, n - 2)
+	var seg_len: float = _s[i + 1] - _s[i]
+	var u: float = 0.0 if seg_len <= 0.0 else clampf((sc - _s[i]) / seg_len, 0.0, 1.0)
+	return lerpf(_half_w[i], _half_w[i + 1], u)
+
+## CourseConfig for this river: point-to-point, 3 equal timed sections.
+func make_course_config() -> CourseConfig:
+	var c: CourseConfig = CourseConfig.thames_greybox()
+	c.course_length_m = _length
+	c.is_loop = false
+	c.section_count = GameConfig.DEFAULT_SECTION_COUNT
+	return c

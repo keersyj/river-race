@@ -1,0 +1,372 @@
+## Keersy River Race: procedural 3D Thames course scenery (Workstream 1, src/river/).
+##
+## Builds, from a ThamesRiverFlowField:
+##   - the water ribbon (UV.y = metres along the river, UV.x = signed lateral -1..1,
+##     COLOR.r = local current speed / base flow, COLOR.g = turbulence) with river_water.gdshader,
+##   - sloped grassy embankments with stone Thames walls along both banks,
+##   - London-style stone bridges with arches at the bridge narrows,
+##   - colourful Section 1 / Section 2 timing arches (point-to-point, 3 timed sections),
+##   - a checkered Finish banner.
+## Visual only: nothing here feeds gameplay or determinism.
+class_name ThamesRiverMesh
+extends Node3D
+
+const WATER_SHADER_PATH: String = "res://shaders/river_water.gdshader"
+
+## Longitudinal spacing of mesh rows (m).
+@export var row_spacing: float = 2.0
+## Lateral subdivisions of the water ribbon.
+@export var water_columns: int = 16
+## How far past the start / finish the scenery extends (m).
+@export var margin_m: float = 25.0
+
+var flow_field: ThamesRiverFlowField = null
+var water_material: ShaderMaterial = null
+
+var water_instance: MeshInstance3D = null
+var banks_instance: MeshInstance3D = null
+var walls_instance: MeshInstance3D = null
+
+const BANK_SLOPE_WIDTH: float = 7.0
+const BANK_TOP_HEIGHT: float = 2.2
+const WALL_HEIGHT: float = 1.1
+const WATER_EDGE_EXTEND: float = 1.0
+## Vertex colours are 8-bit (0..1), so the speed ratio is stored divided by this
+## (decoded in river_water.gdshader as COLOR.r * 2.0).
+const SPEED_COLOR_SCALE: float = 2.0
+
+func _ready() -> void:
+	if get_child_count() == 0:
+		build(null)
+
+## Builds (or rebuilds) the whole course. Pass null to create the default Thames field.
+func build(field: ThamesRiverFlowField) -> void:
+	for c: Node in get_children():
+		remove_child(c)
+		c.queue_free()
+	flow_field = field if field != null else ThamesRiverFlowField.new()
+	_st_count_bank = 0
+	_st_count_wall = 0
+	_build_water()
+	_build_banks_and_walls()
+	_build_bridges()
+	_build_section_arches()
+	_build_finish()
+	apply_quality_detail()
+
+## Sets the material water_detail from the current QualitySettings preset (0 Low, 1 Medium, 2 High).
+## If the integrator declares the global shader parameter "water_detail" and drives it via
+## QualitySettings.apply_preset(), call set_water_detail() with that value, or switch the shader
+## to read the global directly.
+func apply_quality_detail() -> void:
+	if water_material == null:
+		return
+	var detail: float = float(QualitySettings.current_preset)
+	water_material.set_shader_parameter(&"water_detail", detail)
+
+func set_water_detail(detail: float) -> void:
+	if water_material != null:
+		water_material.set_shader_parameter(&"water_detail", clampf(detail, 0.0, 2.0))
+
+# ---------------------------------------------------------------------------------------------
+
+func _rows() -> PackedFloat32Array:
+	var out: PackedFloat32Array = PackedFloat32Array()
+	var s: float = -margin_m
+	var end: float = flow_field.get_length() + margin_m
+	while s < end:
+		out.append(s)
+		s += row_spacing
+	out.append(end)
+	return out
+
+func _frame(s: float) -> Array:
+	var c: Vector3 = flow_field.point_at(s, 0.0)
+	var t: Vector3 = flow_field.tangent_at_s(s)
+	var right: Vector3 = Vector3.UP.cross(t).normalized()
+	var hw: float = flow_field.half_width_at_s(s)
+	return [c, t, right, hw]
+
+static func _mat(color: Color, roughness: float = 0.85) -> StandardMaterial3D:
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = roughness
+	return m
+
+func _add_mesh(mesh_name: String, mesh: Mesh, mat: Material) -> MeshInstance3D:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.name = mesh_name
+	mi.mesh = mesh
+	if mat != null:
+		mi.material_override = mat
+	add_child(mi)
+	return mi
+
+func _build_water() -> void:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows: PackedFloat32Array = _rows()
+	var cols: int = maxi(water_columns, 2)
+	var base: float = ThamesRiverFlowField.BASE_FLOW
+	for r: int in rows.size():
+		var s: float = rows[r]
+		var f: Array = _frame(s)
+		var c: Vector3 = f[0]
+		var right: Vector3 = f[2]
+		var hw: float = f[3]
+		for j: int in cols + 1:
+			var lat: float = lerpf(-1.0, 1.0, float(j) / float(cols))
+			var ext: float = WATER_EDGE_EXTEND / hw
+			var p: Vector3 = c + right * (lat * (hw + WATER_EDGE_EXTEND))
+			var smp: RiverSample = flow_field.sample_at(c + right * (lat * hw))
+			p.y = smp.water_height - 0.02
+			st.set_uv(Vector2(lat * (1.0 + ext), s))
+			st.set_color(Color(smp.flow_velocity.length() / base / SPEED_COLOR_SCALE, smp.turbulence, absf(lat), 1.0))
+			st.set_normal(Vector3.UP)
+			st.add_vertex(p)
+	var stride: int = cols + 1
+	for r: int in rows.size() - 1:
+		for j: int in cols:
+			var a: int = r * stride + j
+			var b: int = a + 1
+			var cc: int = a + stride
+			var d: int = cc + 1
+			st.add_index(a)
+			st.add_index(cc)
+			st.add_index(b)
+			st.add_index(b)
+			st.add_index(cc)
+			st.add_index(d)
+	var mesh: ArrayMesh = st.commit()
+	water_material = ShaderMaterial.new()
+	var shader: Shader = load(WATER_SHADER_PATH) as Shader
+	if shader != null:
+		water_material.shader = shader
+	mesh.surface_set_material(0, water_material)
+	water_instance = _add_mesh("Water", mesh, null)
+
+func _build_banks_and_walls() -> void:
+	var rows: PackedFloat32Array = _rows()
+	var bank_st: SurfaceTool = SurfaceTool.new()
+	bank_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wall_st: SurfaceTool = SurfaceTool.new()
+	wall_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Cross-section offsets from the bank edge (outward, height):
+	# wall: inner face from water up, top, outer face down to bank.
+	for side: float in [-1.0, 1.0]:
+		var bank_verts_before: int = _st_count_bank
+		var wall_verts_before: int = _st_count_wall
+		var bank_profile: Array[Vector2] = [
+			Vector2(0.6, WALL_HEIGHT - 0.2),
+			Vector2(1.2, BANK_TOP_HEIGHT),
+			Vector2(BANK_SLOPE_WIDTH, BANK_TOP_HEIGHT + 0.6),
+			Vector2(BANK_SLOPE_WIDTH + 14.0, BANK_TOP_HEIGHT + 0.9),
+		]
+		var wall_profile: Array[Vector2] = [
+			Vector2(-0.3, -0.8),
+			Vector2(-0.3, WALL_HEIGHT),
+			Vector2(0.6, WALL_HEIGHT),
+			Vector2(0.6, WALL_HEIGHT - 0.25),
+		]
+		for r: int in rows.size():
+			var s: float = rows[r]
+			var f: Array = _frame(s)
+			var c: Vector3 = f[0]
+			var right: Vector3 = f[2]
+			var hw: float = f[3]
+			for k: int in bank_profile.size():
+				var off: Vector2 = bank_profile[k]
+				var p: Vector3 = c + right * (side * (hw + off.x))
+				p.y = off.y
+				bank_st.set_uv(Vector2(off.x * 0.1, s * 0.1))
+				bank_st.add_vertex(p)
+			for k: int in wall_profile.size():
+				var off2: Vector2 = wall_profile[k]
+				var p2: Vector3 = c + right * (side * (hw + off2.x))
+				p2.y = off2.y
+				wall_st.set_uv(Vector2(off2.x, s * 0.25))
+				wall_st.add_vertex(p2)
+		_strip_indices(bank_st, bank_verts_before, rows.size(), bank_profile.size(), side > 0.0)
+		_strip_indices(wall_st, wall_verts_before, rows.size(), wall_profile.size(), side > 0.0)
+		_st_count_bank += rows.size() * bank_profile.size()
+		_st_count_wall += rows.size() * wall_profile.size()
+	bank_st.generate_normals()
+	wall_st.generate_normals()
+	banks_instance = _add_mesh("Embankments", bank_st.commit(), _mat(Color(0.36, 0.64, 0.26)))
+	walls_instance = _add_mesh("ThamesWalls", wall_st.commit(), _mat(Color(0.66, 0.63, 0.56), 0.9))
+
+var _st_count_bank: int = 0
+var _st_count_wall: int = 0
+
+func _strip_indices(st: SurfaceTool, base: int, row_count: int, prof: int, flip: bool) -> void:
+	for r: int in row_count - 1:
+		for k: int in prof - 1:
+			var a: int = base + r * prof + k
+			var b: int = a + 1
+			var c: int = a + prof
+			var d: int = c + 1
+			if flip:
+				st.add_index(a)
+				st.add_index(b)
+				st.add_index(c)
+				st.add_index(b)
+				st.add_index(d)
+				st.add_index(c)
+			else:
+				st.add_index(a)
+				st.add_index(c)
+				st.add_index(b)
+				st.add_index(b)
+				st.add_index(c)
+				st.add_index(d)
+
+func _place(node: Node3D, s: float, lat_m: float, y: float) -> void:
+	var c: Vector3 = flow_field.point_at(s, 0.0)
+	var t: Vector3 = flow_field.tangent_at_s(s)
+	var right: Vector3 = Vector3.UP.cross(t).normalized()
+	node.position = c + right * lat_m + Vector3(0.0, y, 0.0)
+	# Local -Z faces downstream.
+	node.rotation = Vector3(0.0, atan2(-t.x, -t.z), 0.0)
+
+func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var bm: BoxMesh = BoxMesh.new()
+	bm.size = size
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+func _build_bridges() -> void:
+	var stone: StandardMaterial3D = _mat(Color(0.72, 0.68, 0.60), 0.9)
+	var stone_dark: StandardMaterial3D = _mat(Color(0.55, 0.52, 0.47), 0.9)
+	var idx: int = 0
+	for bs: float in flow_field.get_bridge_positions_s():
+		idx += 1
+		var bridge: Node3D = Node3D.new()
+		bridge.name = "Bridge%d" % idx
+		add_child(bridge)
+		_place(bridge, bs, 0.0, 0.0)
+		var hw: float = flow_field.half_width_at_s(bs)
+		var span: float = (hw + BANK_SLOPE_WIDTH + 4.0) * 2.0
+		var deck_y: float = 7.0
+		var depth: float = 9.0
+		# Deck.
+		_box(bridge, Vector3(span, 1.0, depth), Vector3(0.0, deck_y, 0.0), stone)
+		# Parapets.
+		for z: float in [-depth * 0.5 + 0.3, depth * 0.5 - 0.3]:
+			_box(bridge, Vector3(span, 1.1, 0.5), Vector3(0.0, deck_y + 1.05, z), stone_dark)
+		# Piers in the river and abutments on the banks.
+		var pier_x: Array[float] = [-hw - 1.5, -hw * 0.36, hw * 0.36, hw + 1.5]
+		for px: float in pier_x:
+			_box(bridge, Vector3(3.0, deck_y, depth + 1.0), Vector3(px, deck_y * 0.5 - 0.5, 0.0), stone_dark)
+			# Cutwater noses.
+			_box(bridge, Vector3(1.6, deck_y - 1.0, depth + 3.0), Vector3(px, (deck_y - 1.0) * 0.5 - 0.5, 0.0), stone_dark)
+		# Arches: half-torus segments between piers.
+		for a: int in pier_x.size() - 1:
+			var x0: float = pier_x[a] + 1.5
+			var x1: float = pier_x[a + 1] - 1.5
+			var radius: float = (x1 - x0) * 0.5
+			var cx: float = (x0 + x1) * 0.5
+			var arch: MeshInstance3D = MeshInstance3D.new()
+			var tm: TorusMesh = TorusMesh.new()
+			tm.inner_radius = maxf(radius - 1.0, 0.2)
+			tm.outer_radius = radius
+			tm.rings = 24
+			tm.ring_segments = 8
+			arch.mesh = tm
+			arch.material_override = stone
+			# Torus lies in XZ by default; stand it up in the XY plane.
+			arch.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+			arch.scale = Vector3(1.0, depth / maxf(radius, 0.1) * 0.5, 0.55)
+			arch.position = Vector3(cx, deck_y - 0.5 - radius * 0.55, 0.0)
+			bridge.add_child(arch)
+		# Lamp posts on the parapets.
+		var lamp: StandardMaterial3D = _mat(Color(0.12, 0.14, 0.16), 0.5)
+		for lx: float in [-hw * 0.7, 0.0, hw * 0.7]:
+			_box(bridge, Vector3(0.25, 3.2, 0.25), Vector3(lx, deck_y + 3.1, 0.0), lamp)
+			var bulb: MeshInstance3D = MeshInstance3D.new()
+			var sm: SphereMesh = SphereMesh.new()
+			sm.radius = 0.4
+			sm.height = 0.8
+			bulb.mesh = sm
+			var glow: StandardMaterial3D = _mat(Color(1.0, 0.92, 0.6), 0.3)
+			glow.emission_enabled = true
+			glow.emission = Color(1.0, 0.88, 0.5)
+			bulb.material_override = glow
+			bulb.position = Vector3(lx, deck_y + 4.9, 0.0)
+			bridge.add_child(bulb)
+
+func _arch_gate(gate_name: String, s: float, color: Color, label_color: Color) -> Node3D:
+	var gate: Node3D = Node3D.new()
+	gate.name = gate_name
+	add_child(gate)
+	_place(gate, s, 0.0, 0.0)
+	var hw: float = flow_field.half_width_at_s(s)
+	var post_mat: StandardMaterial3D = _mat(Color(0.95, 0.95, 0.95), 0.5)
+	var banner_mat: StandardMaterial3D = _mat(color, 0.5)
+	banner_mat.emission_enabled = true
+	banner_mat.emission = color * 0.35
+	var top: float = 9.0
+	for side: float in [-1.0, 1.0]:
+		_box(gate, Vector3(1.0, top, 1.0), Vector3(side * (hw + 1.6), top * 0.5, 0.0), post_mat)
+		_box(gate, Vector3(1.4, 0.6, 1.4), Vector3(side * (hw + 1.6), top + 0.3, 0.0), banner_mat)
+	var span: float = (hw + 1.6) * 2.0
+	_box(gate, Vector3(span, 1.8, 0.4), Vector3(0.0, top - 0.9, 0.0), banner_mat)
+	# Stripes for a cheerful look.
+	var stripe: StandardMaterial3D = _mat(label_color, 0.5)
+	for i: int in 5:
+		var x: float = lerpf(-span * 0.4, span * 0.4, float(i) / 4.0)
+		_box(gate, Vector3(span / 12.0, 1.8, 0.45), Vector3(x, top - 0.9, 0.0), stripe)
+	return gate
+
+func _build_section_arches() -> void:
+	var cfg: CourseConfig = flow_field.make_course_config()
+	var length: float = cfg.course_length_m
+	var b1: float = length / 3.0
+	var b2: float = length * 2.0 / 3.0
+	if cfg.section_boundaries_s.size() == 2:
+		b1 = cfg.section_boundaries_s[0]
+		b2 = cfg.section_boundaries_s[1]
+	_arch_gate("Section2Arch", b1, Color(1.0, 0.55, 0.1), Color(1.0, 0.95, 0.3))
+	_arch_gate("Section3Arch", b2, Color(0.55, 0.25, 0.9), Color(0.4, 0.95, 1.0))
+
+func _checkered_texture() -> ImageTexture:
+	var img: Image = Image.create(8, 2, false, Image.FORMAT_RGB8)
+	for y: int in 2:
+		for x: int in 8:
+			var black: bool = (x + y) % 2 == 0
+			img.set_pixel(x, y, Color(0.05, 0.05, 0.05) if black else Color(0.98, 0.98, 0.98))
+	return ImageTexture.create_from_image(img)
+
+func _build_finish() -> void:
+	var length: float = flow_field.get_length()
+	var gate: Node3D = Node3D.new()
+	gate.name = "FinishBanner"
+	add_child(gate)
+	_place(gate, length, 0.0, 0.0)
+	var hw: float = flow_field.half_width_at_s(length)
+	var post_mat: StandardMaterial3D = _mat(Color(0.15, 0.15, 0.18), 0.6)
+	var top: float = 9.5
+	for side: float in [-1.0, 1.0]:
+		_box(gate, Vector3(1.1, top, 1.1), Vector3(side * (hw + 1.6), top * 0.5, 0.0), post_mat)
+	var banner: StandardMaterial3D = StandardMaterial3D.new()
+	banner.albedo_texture = _checkered_texture()
+	banner.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	banner.uv1_scale = Vector3(6.0, 1.0, 1.0)
+	banner.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_box(gate, Vector3((hw + 1.6) * 2.0, 2.2, 0.3), Vector3(0.0, top - 1.1, 0.0), banner)
+	# Checkered strip on the water line: floating finish-line buoys.
+	var buoy_a: StandardMaterial3D = _mat(Color(0.05, 0.05, 0.05))
+	var buoy_b: StandardMaterial3D = _mat(Color(0.98, 0.98, 0.98))
+	for i: int in 12:
+		var x: float = lerpf(-hw + 1.0, hw - 1.0, float(i) / 11.0)
+		var bm: MeshInstance3D = MeshInstance3D.new()
+		var sph: SphereMesh = SphereMesh.new()
+		sph.radius = 0.45
+		sph.height = 0.9
+		bm.mesh = sph
+		bm.material_override = buoy_a if i % 2 == 0 else buoy_b
+		bm.position = Vector3(x, 0.2, 0.0)
+		gate.add_child(bm)
