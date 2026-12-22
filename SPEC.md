@@ -209,6 +209,7 @@ Each stat is rated **1–5** (5 = best). Stats are a starting point for tuning d
 | **Differing currents around bends** *(Greg)* | Outer bend current is faster; inner bend has slower water and eddies. | Choose apex vs flow depending on vessel, position and items. |
 | **Shark attacks** *(Greg)* | A **fin** appears and circles, telegraphing for ~1.5 s with music sting and a fin trail. Then the shark **lunges/chomps**: chucks the racer into the air (losing speed and possibly the held item) or **steals the held power-up**. | Dodge by hopping or carving aside when the fin dives; counter with a paddle bash, a hop onto its back (bonus!), or scare it off with a Life Preserver Shield. Sharks can be **lured** towards rivals with Shark Bait. Cartoon, not scary-gory: the shark is a cheeky character. |
 | **Slalom poles** *(Greg)* | Gates of poles suspended over the river: **downstream gates** (green) and **upstream gates** (red, must be passed in reverse direction, whitewater-slalom style). Optional gates give bonuses; some courses have mandatory gates. | Thread cleanly to build a **combo / boost meter**; clipping a pole slows or spins you and breaks the combo. Perfect combos give a big boost. |
+| **Icebergs** *(Greg)* | **Drifting icebergs** float slowly with the current, changing the racing line each lap. **Calving icebergs** crack (with a loud crack and falling chunks as a warning), then break apart and drop ice into the river, sending out a sudden **wave surge** in a ring. **Partly submerged ice shelves** sit just under the surface as pale blue patches. | **Collisions depend on weight:** heavy, stable craft (Log Flume, Whitewater Raft) can glance off an iceberg or chip off small **bergy bits**, while lighter craft (Surfboard, Barrel, Flamingo) spin out or bounce off. Partly submerged shelves slow and bump boats that ride over them; light, shallow-draft craft skim over more easily. Time your approach to a calving and **surf the surge wave** for a boost, or hop over it. Icebergs drift on the shared flow field, and calving happens on server-scheduled ticks, so every player sees the same ice at the same time. |
 
 ### 5.2 Additional obstacles & track features
 | Feature | Behaviour | Skill / counter |
@@ -295,7 +296,7 @@ Each stat is rated **1–5** (5 = best). Stats are a starting point for tuning d
 | **Wild River Cup** | **Shark Reef Run** | Tropical reef river | Shark lagoon, crocs, coral shortcuts |
 | | **Hippo Lagoon** | African river / delta | Hippos, papyrus channels, crocs, sunset lighting |
 | | **Lock & Weir Canal** | Historic canal meets river | Lock gates, weir spillways, narrow channels, tourist boats |
-| | **Glacier Rapids** | Alpine / icy river | Ice floes, slippery banks, freezing spray, big waterfall finale |
+| | **Glacier Rapids** | Alpine / icy river | **Icebergs** *(Greg)*: drifting icebergs, partly submerged ice shelves and calving icebergs whose wave surge can be surfed; ice floes, slippery banks, freezing spray, big waterfall finale |
 
 Later cups could add: **Jungle Falls** (night course with glowing water), **Volcano River** (lava-warmed steam vents), **City River Festival** (fireworks, cheering crowds), **Haunted Swamp** (ghost boats, fog).
 
@@ -564,7 +565,7 @@ Client:  ◄──────────────────────�
 | Multiplayer river race like *Mario Kart*, racing down rivers on vessels | Greg (22 Dec 2026) |
 | Vessels: Log Flume, Giant SUP, Kayak, Surfboard | Greg |
 | Whirlpools, rapids, differing currents around bends | Greg |
-| Shark attacks, slalom poles | Greg |
+| Shark attacks, slalom poles, icebergs | Greg |
 | Outboard Motor, Paddles, Paddle Team, Hook onto another boat, Anchor for an opponent, Wind Gust in favour or against, Bore Wave to ride | Greg |
 | No lags in multiplayer, nice and smooth; no platform or engine that compromises performance or graphics quality | Greg |
 | Extra vessels, obstacles, power-ups, courses, modes and technical design | Added in this draft for Greg & Jasper to review |

@@ -40,6 +40,7 @@ Goal: varied rivers full of river-reading challenges.
 - [ ] Obstacles: whirlpools with slingshot boost, rapids, differing currents around bends. *(Greg)*
 - [ ] **Shark attacks:** fin telegraph, lunge/chomp, dodge and counter. *(Greg)*
 - [ ] **Slalom poles:** downstream/upstream gates, combo boost meter, clipping penalty. *(Greg)*
+- [ ] **Icebergs:** drifting icebergs, partly submerged ice shelves, weight-based collisions (heavy craft glance off, light craft spin out), calving wave surge you can surf; featured on Glacier Rapids. *(Greg)*
 - [ ] Extra obstacles: waterfalls and plunge drops with air tricks, submerged boulders, strainers, beaver dams, split channels.
 - [ ] Power-ups: Wind Gust in favour or against, Bore Wave to ride, plus Life Preserver Shield, Buoy Mine and Shark Bait. *(Greg + extras)*
 - [ ] 4 courses of the Flume Cup: Timber Gulch Flume, Slalom Canyon, Whirlpool Gorge, Harbour Estuary.
@@ -76,6 +77,7 @@ Goal: a beautiful, smooth beta ready for friends and family.
 | Whirlpools, rapids, differing currents around bends | Greg (22 Dec 2026) | Spec drafted, Phase 2 |
 | Outboard Motor, Paddles, Paddle Team, Hook, Anchor, Wind Gust, Bore Wave | Greg (22 Dec 2026) | Spec drafted, Phases 1–2 |
 | Shark attacks, slalom poles | Greg (22 Dec 2026) | Spec drafted, Phase 2 |
+| Icebergs | Greg (22 Dec 2026) | Spec drafted, Phase 2 |
 | No lags in multiplayer, smooth, no engine/platform that compromises performance or graphics | Greg (22 Dec 2026) | Core requirement for every phase |
 
 ## Open decisions
