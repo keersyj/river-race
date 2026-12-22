@@ -9,7 +9,7 @@
 ## Contents
 1. [Vision & Design Pillars](#1-vision--design-pillars)
 2. [Core Gameplay Loop & Controls](#2-core-gameplay-loop--controls)
-3. [River Physics & Flow-Field Model](#3-river-physics--flow-field-model)
+3. [River Physics & Flow-Field Model](#3-river-physics--flow-field-model) (incl. [3.5 Capsizing](#35-capsizing-the-main-delay-risk))
 4. [Vessels Roster](#4-vessels-roster)
 5. [Obstacles & Track Mechanics](#5-obstacles--track-mechanics)
 6. [Power-Ups & Item Balance](#6-power-ups--item-balance)
@@ -72,12 +72,15 @@ The repo stays \`log-flume-race\` whichever title is chosen.
         │
         ▼
   Attack / defend ──► Dodge sharks & obstacles ──► Reach the next checkpoint / finish
+        │
+        └──► Hit hard / lose balance ──► CAPSIZE ──► climb back on board (~2–3 s) ──┘
 \`\`\`
 
 ### 2.2 Race structure
 - A race is **3 laps** of a looping river circuit by default, or a **point-to-point descent** from a mountain source to a lake/sea finish (some courses).
 - **Checkpoints** along the river stop players cutting across land or going backwards for long.
-- **Respawn buoys:** falling off a waterfall into a cave, capsizing badly or getting stuck respawns you at the last checkpoint after ~1.5 s, with a short speed boost.
+- **Capsizing is the main delay risk** *(Greg)*: mistakes, hard hits and lost balance tip you over, and you must watch your racer climb back on board before racing on (see [3.5](#35-capsizing-the-main-delay-risk)).
+- **Respawn buoys:** only for leaving the river entirely (e.g. falling off a waterfall into a cave or out of bounds) or getting stuck; you respawn at the last checkpoint after ~1.5 s, with a short speed boost. Ordinary capsizes are handled by the climb-back-on-board recovery, not a respawn.
 
 ### 2.3 Controls (default gamepad layout)
 | Action | Gamepad | Keyboard |
@@ -88,7 +91,7 @@ The repo stays \`log-flume-race\` whichever title is chosen.
 | **Carve (drift)** | LB / RB (hold while turning) | Shift / Space |
 | Hop (small jump to start a carve or dodge a low obstacle) | A | Space (if Shift is drift) or Ctrl |
 | Use item (tap forward / hold back to trail behind) | X (forward), B (backward) | E / Q |
-| Lean / balance (SUP, surfboard, barrel) | Right stick left/right | Z / C |
+| Lean / balance (SUP, surfboard, barrel) and **counter-lean to save a capsize** | Right stick left/right | Z / C |
 | Look back | Y | R |
 | Trick (in air off waterfalls / ramps) | Flick right stick | Arrow keys in air |
 | Horn / emote | D-pad | 1–4 |
@@ -108,6 +111,7 @@ The repo stays \`log-flume-race\` whichever title is chosen.
 | **Paddle rhythm** | Tap paddle in time with the stroke animation (optional rhythm assist) | Small speed bonus |
 | **Drafting** | Sit in another racer's wake / slipstream | Pull forward, then slingshot past |
 | **Start boost** | Paddle at the right moment during the countdown | Rocket start (too early = stall) |
+| **Brace / save** *(Greg's capsizing)* | When your vessel tilts and wobbles, lean or counter-steer against the tilt | Avoid a capsize and the ~2–3 s climb back on board |
 
 ---
 
@@ -157,7 +161,69 @@ Each vessel is a lightweight rigid body with arcade handling, stepped at a **fix
 
 **Determinism rules:** fixed timestep; same tick order for all vessels; seeded randomness only; no dependence on frame rate; physics written in engine-independent, deterministic code (or a fixed-point / locked-float setup if needed). This lets the client re-simulate ("replay") its own inputs during reconciliation ([11.5](#115-client-side-prediction--server-reconciliation)).
 
-### 3.5 Visual water vs gameplay water
+### 3.5 Capsizing: the main delay risk
+
+**Greg's direction:** *"Capsizing should be the main delay risk. Some vessels will be much more stable than others. If a player capsizes they have to watch the animation of the player getting back on board before proceeding."* *(Greg, 22 Dec 2026)*
+
+Capsizing is the **primary penalty** in Keersy River Race. Other mistakes (clipping a slalom pole, brushing a rock, driving through a sewage slick) cost a little speed, but losing your balance and tipping over costs the most time, because you have to watch your racer get back on board.
+
+#### 3.5.1 Stability sets the capsize threshold
+Each vessel tracks a **balance / tilt value** (how far it is leaning, plus how fast the lean is changing). When the tilt passes the vessel's **capsize threshold**, it flips. The threshold comes directly from the **Stability** stat: higher Stability means a higher threshold, so the vessel can take bigger hits, steeper waves and sharper cross-currents before tipping.
+
+| Stability | Capsize threshold | Vessels | Feel |
+|---|---|---|---|
+| **5** | Very high | Log Flume, Whitewater Raft | Very hard to flip; only the biggest hits, drops or whirlpool centres tip them |
+| **4** | High | Lilo, Outrigger Canoe | Hard to flip; forgiving in rapids |
+| **3** | Medium | Rubber Duck, Jet Ski, Airboat | Balanced |
+| **2** | Low | Giant SUP, Rubber Ring, Inflatable Flamingo Float | Tippy; needs care in heavy water |
+| **1** | Very low | Kayak\*, Surfboard, Barrel / Tin Tub | Tips easily; high skill ceiling |
+
+*Kayak is rated Stability 3 today but is listed as tippy here, following the brief for this mechanic. See the open question in [13.2](#132-open-decisions-for-greg--jasper). Likewise, Giant SUP is rated Stability 2 (tippy) in [4.2](#42-the-fleet) but listed as very stable in the brief. Until Greg decides, the table above follows the brief's grouping for capsizing, and the Stability numbers in 4.2 stay as they are.
+
+What pushes a vessel towards capsizing:
+- **Heavy rapids** and **holes (stoppers)** that grab the bow.
+- **Sharp cross-currents**, such as eddy lines at the edge of fast outer-bend flow.
+- **Whirlpool rims** and centres.
+- **Obstacle impacts:** submerged boulders, strainers, icebergs and ice shelves, hippos, bridge piers, bank hits at speed.
+- **Shark nudges** and lunges.
+- **Sideways wakes** and wave faces hit at an angle; bore-wave and calving surges landing badly.
+- **Attacks:** hooks yanking you off-line, anchors, buoy mines, River Monster dunks.
+- **Botched landings** after waterfall drops or jumps.
+
+#### 3.5.2 Tilt telegraphing: save it before you flip
+- Before a capsize, the vessel **visibly tilts and wobbles**: it leans further, the rider flails their arms for balance, and the water starts to wash over the low side.
+- Warnings grow with the tilt: a slight lean, then a strong lean with a wobble sound and creaking, then a "point of no return" just before the flip.
+- **Skilled players can save it** by **counter-leaning** (lean / balance control) or **counter-steering** into the tilt, or by easing off the throttle. Bracing works best early; once past the point of no return, the capsize happens.
+- An optional HUD tilt indicator and the auto-balance assist help younger players.
+
+#### 3.5.3 The capsize and climb-back-on-board recovery
+1. **Flip:** the vessel turns over and the racer splashes into the water (comic splash, no harm).
+2. **Recovery animation (must be watched):** the racer swims to the vessel, **rights it** and **hauls themselves back on board**, with cheeky, readable variations per vessel and character (e.g. a clumsy scramble onto the Log Flume, a graceful roll-and-mount on the Kayak, a belly-flop onto the Lilo, the Rubber Duck squeaking as its rider climbs back).
+3. **Duration:** about **2–3 seconds**, depending on vessel size: small, light vessels ~2.0 s; medium ~2.5 s; big, heavy vessels ~3.0 s (they rarely flip, but take longer to right).
+4. **Drifting:** while recovering, the vessel and racer **drift slowly with the current**, so you usually lose a little ground rather than stopping dead.
+5. **No control:** throttle, steering and items are disabled until the animation finishes. The player cannot skip it.
+6. **Post-recovery protection:** about **1.5 s of brief invulnerability** after getting back on board (shown by a shimmer), so a racer cannot be instantly chain-flipped by another hit, shark or item.
+7. **Items:** a capsize may drop the held item into the water (tunable); the Life Preserver Shield prevents a capsize from one hit.
+
+#### 3.5.4 Capsizing and obstacles / attacks
+| Cause | Effect on balance |
+|---|---|
+| Rapids | Repeated small tilts; holes can flip tippy vessels |
+| Whirlpools | Spinning on the rim adds tilt; the centre flips most vessels |
+| Sharks | A nudge adds a big tilt; a direct lunge capsizes unless dodged or countered |
+| Icebergs | Light craft that hit an iceberg can be tipped; heavy craft glance off; calving surges can flip boats that meet them side-on |
+| Submerged boulders | A hard bump adds tilt, more at speed |
+| Hooks / anchors | A hook yank or anchor drag adds tilt and can capsize tippy vessels |
+| Sideways wakes, bore waves, surges | Hitting a wave face side-on adds tilt; riding it straight is safe |
+
+#### 3.5.5 Capsizing in multiplayer
+- The **server decides** every capsize: it simulates each vessel's tilt and threshold on the fixed 60 Hz tick.
+- A capsize is a **tick-stamped server event** with a **recovery end tick**. Every client plays the same climb-back animation over the same ticks, so nobody can skip it or finish it early.
+- The capsized state and remaining recovery ticks are part of snapshots, so late joiners, reconnecting players and remote views show the correct recovery.
+- The local client predicts the tilt and telegraph immediately for responsive feel; if the server disagrees about a capsize, reconciliation ([11.5](#115-client-side-prediction--server-reconciliation)) corrects it. Remote racers' capsizes are shown through interpolated snapshots.
+- Bots follow the same capsize rules and recovery times.
+
+### 3.6 Visual water vs gameplay water
 - **Gameplay** uses the shared, deterministic flow field above.
 - **Visuals** can add purely cosmetic detail on top: GPU ripples, foam particles, spray, reflections, wakes from each boat. Cosmetic detail never affects gameplay, so it can be scaled down on weaker PCs without changing the race.
 
@@ -173,7 +239,7 @@ Each stat is rated **1–5** (5 = best). Stats are a starting point for tuning d
 | **Top Speed** | Maximum speed on flat water |
 | **Acceleration** | How quickly the vessel reaches speed (and recovers after a hit) |
 | **Carving / Turn Rate** | How sharply it turns and how well it drifts |
-| **Stability / Weight** | Resistance to being spun, tipped, pushed or knocked off line (heavy = stable) |
+| **Stability / Weight** | Resistance to being spun, tipped, pushed or knocked off line (heavy = stable). Directly sets the **capsize threshold** ([3.5](#35-capsizing-the-main-delay-risk)) |
 | **Wave-Riding Bonus** | Extra speed and control when surfing waves, wakes and bore waves |
 | **Draft / Current Sensitivity** | How strongly the current carries it (high = gains more from fast currents, but is pushed around more by whirlpools and eddies) |
 
@@ -198,6 +264,7 @@ Each stat is rated **1–5** (5 = best). Stats are a starting point for tuning d
 - **Basic starter vessels** *(Greg, 22 Dec 2026)*: **Rubber Duck**, **Lilo** and **Rubber Ring** are simple, friendly inflatables that are available from the start, alongside Greg's four original vessels. Their stats are deliberately middle-of-the-road to forgiving (stat totals 18–21, in line with the rest of the fleet), so beginners can jump in without being at a big disadvantage, while skilled players still get more out of the specialist vessels.
 - No vessel should be best at everything. Speed boats (Jet Ski, Airboat) pay with carving or wave-riding; nimble boats (Kayak, Barrel) pay with stability or top speed.
 - **Weight classes** (light / medium / heavy) decide who gets bumped in collisions: heavy pushes light.
+- **Stability and capsizing** *(Greg)*: Stability decides how easily a vessel capsizes, and capsizing is the main delay risk. Stable vessels are forgiving; tippy vessels are often faster or more agile but punish mistakes with the climb-back-on-board animation ([3.5](#35-capsizing-the-main-delay-risk)).
 - Vessels can be **customised** later: colours, stickers, flags, crew characters (could reuse Whiteboard World's custom character portrait idea).
 - Unlockables: win cups to unlock new vessels and liveries. The basic starter vessels (Rubber Duck, Lilo, Rubber Ring) and Greg's four original vessels are unlocked from the start.
 
@@ -564,6 +631,7 @@ Client:  ◄──────────────────────�
 6. **Art style:** cartoon animals and paddlers, or human racers?
 7. **Tone of sharks:** cheeky cartoon sharks (proposed) — confirm it's fun rather than frightening for younger players.
 8. **GitHub home:** push to Jasper's account (**keersyj**) once signed in, or create under Greg's account and transfer.
+9. **Stability vs capsizing for Kayak and Giant SUP:** the vessel table ([4.2](#42-the-fleet)) rates Kayak Stability 3 and Giant SUP Stability 2 (described as tippy), but the capsizing brief lists the Kayak as tipping easily and the Giant SUP as very hard to flip. Which should win? Options: keep the current ratings, or change Kayak to Stability 1–2 and Giant SUP to 4–5 (and rebalance their other stats).
 
 ---
 
@@ -578,6 +646,7 @@ Client:  ◄──────────────────────�
 | Shark attacks, slalom poles, icebergs | Greg |
 | Courses loosely based on real rivers: Thames (slow, with current differences around the big London bends), Orange River (SA), Zambezi, Colorado River | Greg (22 Dec 2026) |
 | The Thames should include poop and sewerage obstacles | Greg (22 Dec 2026) |
+| Capsizing should be the main delay risk; some vessels much more stable than others; a capsized player must watch the animation of getting back on board before proceeding | Greg (22 Dec 2026) |
 | Outboard Motor, Paddles, Paddle Team, Hook onto another boat, Anchor for an opponent, Wind Gust in favour or against, Bore Wave to ride | Greg |
 | No lags in multiplayer, nice and smooth; no platform or engine that compromises performance or graphics quality | Greg |
 | Extra vessels, obstacles, power-ups, courses, modes and technical design | Added in this draft for Greg & Jasper to review |

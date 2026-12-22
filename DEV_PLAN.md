@@ -89,7 +89,7 @@ Owned by the **lead/integrator agent** (Workstream 4 coordinates):
 - Flow-field debug overlay (current arrows) and a course-data hash for version checks when joining.
 - **Stylised 3D water shader**: depth colour, animated flow normals, shoreline/rapid foam, refraction, Fresnel, reflections per preset, per-vessel wakes and bow waves, spray/mist particles.
 - Quality presets Low / Medium / High / Ultra for water and effects, plus shader pre-caching to avoid first-race hitches.
-- Cosmetic water only reacts to gameplay; it never drives it (SPEC §3.5).
+- Cosmetic water only reacts to gameplay; it never drives it (SPEC §3.6).
 
 ### 2.2 Workstream 2: Zero-Lag Authoritative UDP Netcode
 **Folder:** `src/net/`
@@ -99,6 +99,7 @@ Owned by the **lead/integrator agent** (Workstream 4 coordinates):
 - **Remote vessel interpolation** (≈2 snapshot intervals delay, brief extrapolation ≤100 ms).
 - **Lag-compensated** hooks, anchors and item hits (server rewind ≤200 ms, fairness cap above 250 ms ping).
 - **Server-scheduled** events announced ahead of time: shark lunges, iceberg calving, bore waves, dam releases, Thames tide changes.
+- **Capsize sync:** server-authoritative capsize state, tick-stamped capsize events with a recovery end tick, remaining recovery ticks in snapshots, so every client plays the same climb-back animation and nobody skips it.
 - Lobby, invite codes, disconnect → bot takeover, reconnect with session token.
 - **Network simulator and test harness**: artificial ping (50/100/200/300 ms), jitter, packet loss (1–10%); headless multi-process races that check corrections, desyncs and finish-order agreement.
 
@@ -106,6 +107,7 @@ Owned by the **lead/integrator agent** (Workstream 4 coordinates):
 **Folders:** `src/vessels/`, `src/obstacles/`, `src/items/`
 - Vessel physics and stat profiles for all **13 vessels** in SPEC §4.2: Greg's Log Flume, Giant SUP, Kayak and Surfboard; the **basic starter vessels Rubber Duck, Lilo and Rubber Ring** *(Greg)*; plus Whitewater Raft, Jet Ski, Inflatable Flamingo Float, Outrigger Canoe, Airboat and Barrel / Tin Tub.
 - Arcade handling: paddle, steer, carve/drift mini-turbo, hop, weight classes for collisions.
+- **Capsizing, the main delay risk** *(Greg, 22 Dec 2026)*: per-vessel tilt/balance simulation with a capsize threshold set by the Stability stat; tilt/wobble telegraphing and counter-lean/counter-steer saves; capsize flip and the cheeky climb-back-on-board recovery animation (~2–3 s by vessel size), drifting with the current, controls locked until it ends, brief post-recovery invulnerability (SPEC §3.5).
 - Obstacles: whirlpools with rim-slingshot boost, rapids, submerged boulders, slalom poles/gates with combo boost, sharks (telegraphed lunges), icebergs (drifting, calving surges, ice shelves), **Thames sewage slicks and floating poop** *(Greg)*, waterfalls, hippos/crocs, beaver dams, locks, sandbars.
 - All **14 power-ups** with position-weighted item buoys: Greg's Outboard Motor, Paddles, Paddle Team, Hook, Anchor, Wind Gust and Bore Wave, plus Buoy Mine, Seaweed Tangle, Life Preserver Shield, Kraken Tentacle, Dam Release, Shark Bait and Fog Horn.
 - All gameplay logic is deterministic per tick and server-authoritative, using Workstream 1's flow-field interface and Workstream 2's tick/event interfaces.
@@ -113,7 +115,7 @@ Owned by the **lead/integrator agent** (Workstream 4 coordinates):
 ### 2.4 Workstream 4: Courses, HUD/UI, Audio & QA/Packaging
 **Folders:** `src/courses/`, `src/ui/`, `src/audio/`, `tests/`, `tools/`; build output goes to `build/` (git-ignored)
 - The **8 real-river courses** in 2 cups: Great Rivers Cup (The Thames, Orange River, Zambezi, Colorado) and World Waters Cup (River Severn, Amazon, Yukon / Glacier Fjord, Timber Flume). Places obstacle and flow zones from Workstreams 1 and 3 along each spline.
-- Screens: title, lobby, vessel select (with stat bars), course select, race HUD (position, lap, timer, item slot, minimap, ping icon), results/podium; the Thames poop **Blooper-style screen splatter**.
+- Screens: title, lobby, vessel select (with stat bars, including Stability / capsize resistance), course select, race HUD (position, lap, timer, item slot, minimap, ping icon, optional tilt/balance indicator), results/podium; the Thames poop **Blooper-style screen splatter**.
 - Audio: rushing water, paddles, motors, shark theme, music, commentator (later sprints).
 - Modes: Grand Prix, VS Race, Time Trial with ghosts, Slalom Challenge, Free River / Battle.
 - AI bots.
@@ -146,13 +148,14 @@ Each sprint ends with a **verified playable Windows `.zip` build + screenshots +
 | Integrator | Project skeleton, shared contracts, test runner, Windows build script |
 | 1 River & Water | 3D greybox river generated from a spline; live bend-current flow field with debug arrows; first stylised water shader (depth colour, flow normals, foam, simple wakes); Low/Medium/High presets |
 | 2 Netcode | 2-player LAN/UDP race: authoritative host, 60 Hz tick, client prediction + reconciliation, remote interpolation; network simulator; automated headless 2-client test at 0 ms and at 80 ms RTT + 2% loss |
-| 3 Vessels | **Log Flume** playable: paddle, steer, carve/drift mini-turbo, hop, bank collisions; basic handling for the Rubber Duck starter vessel if time allows |
+| 3 Vessels | **Log Flume** playable: paddle, steer, carve/drift mini-turbo, hop, bank collisions; basic capsize + climb-back recovery if time allows; basic handling for the Rubber Duck starter vessel if time allows |
 | 4 Courses/UI/QA | **The Thames greybox**: big sweeping London bends with current differences, start/finish, checkpoints, laps; minimal HUD (lap, timer, speed); screenshot capture; first Windows `.zip` |
 
 **Done when:** Greg and Jasper each run `KeersyRiverRace-sprint0-windows.zip` on their PCs and race 2-player on LAN with no visible lag or rubber-banding; the automated lag test passes; FPS is logged on both PCs; screenshots show the water look. Greg and Jasper confirm Godot continues (or ask to revisit Unity).
 
 ### Sprint 1: Core Racing & Chaos
 - **Vessels:** the 4 core vessels (Log Flume, Giant SUP, Kayak, Surfboard) plus Greg's **3 basic starter vessels (Rubber Duck, Lilo, Rubber Ring)**, with stat profiles, weight classes and a vessel select screen with stat bars.
+- **Core racing loop & capsizing** *(Greg)*: **capsizing as the main delay risk**, in Workstream 3. Capsize physics and Stability-based thresholds for the 7 Sprint 1 vessels; tilt/wobble telegraphing with counter-lean/counter-steer saves; climb-back-on-board recovery animation (~2–3 s by vessel size) with current drift and post-recovery invulnerability; Workstream 2 syncs the server capsize state and recovery timer; Workstream 4 adds the recovery animations/camera and optional tilt indicator.
 - **Obstacles:** bend currents (tuned), rapids, whirlpools with rim-slingshot boost, slalom poles/gates with combo boost, Thames sewage slicks and floating poop (with Blooper-style splatter).
 - **Power-ups:** Greg's original 7 (Outboard Motor, Paddles, Paddle Team, Hook, Anchor, Wind Gust, Bore Wave), item buoys with position-weighted roulette, lag-compensated hooks/anchors.
 - **Netcode/UI:** up to 4 players, basic race HUD and minimap, basic bots.
@@ -202,7 +205,7 @@ Each sprint ends with a **verified playable Windows `.zip` build + screenshots +
 FPS budgets can only be measured on Greg's and Jasper's real PCs, because the dev computer has no GPU. Every build therefore ships with a built-in benchmark/FPS logger and a short "how to report your FPS" note.
 
 ### 4.3 Test gates (all must pass before a sprint is called done)
-- **Unit/simulation tests (headless):** flow-field determinism (same inputs → same outputs, same hash on repeat runs), vessel motion sanity, item effects, obstacle triggers.
+- **Unit/simulation tests (headless):** flow-field determinism (same inputs → same outputs, same hash on repeat runs), vessel motion sanity, item effects, obstacle triggers, capsize thresholds per Stability rating and recovery timing (controls unlocked only at the recovery end tick).
 - **Netcode tests (headless, multiple processes):** 2–8 clients race with the network simulator at 0/80/200 ms RTT and 0/2/5% loss; assert bounded corrections, no desync, identical finish order on server and clients.
 - **Screenshot check:** capture fixed camera shots of each course and preset-equivalent settings via `xvfb-run` software rendering; review for broken materials, layout and UI. (These shots use the Compatibility renderer, so Forward+ visuals are confirmed on the real PCs.)
 - **Windows export check:** export succeeds with no errors; the `.zip` contains the `.exe` (and `.pck` if not embedded), a README with controls, and a checksum.

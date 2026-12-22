@@ -20,6 +20,7 @@ Goal: prove the game feels great and runs smoothly before building content.
 - [ ] Greybox river circuit from a spline: banks, start/finish, checkpoints, one bend with outer/inner currents.
 - [ ] Shared deterministic **flow-field** (downstream current, bend currents, surface height) with a debug overlay of current arrows.
 - [ ] One debug vessel with arcade handling: paddle, steer, carve/drift mini-turbo, hop.
+- [ ] Basic **capsize** check and climb-back-on-board recovery on the debug vessel, to test the feel early. *(Greg)*
 - [ ] Fixed 60 Hz simulation.
 - [ ] **LAN two-player** race: authoritative host, UDP, client prediction and reconciliation, interpolation of the remote boat.
 - [ ] Network simulator (artificial ping, jitter, packet loss) and a desync check.
@@ -34,6 +35,7 @@ Goal: the core racing and item fun.
 - [ ] Item buoys and item roulette; position-weighted item probabilities.
 - [ ] Power-ups: Outboard Motor, Paddles, Paddle Team, Hook onto another boat, Anchor for an opponent. *(Greg)*
 - [ ] Collisions between vessels and banks; weight classes.
+- [ ] **Capsizing, the main delay risk** *(Greg, 22 Dec 2026)* (Workstream 3 / Sprint 1): capsize physics with Stability-based thresholds; tilt/wobble telegraphing with counter-lean/counter-steer saves; cheeky climb-back-on-board recovery animation (~2–3 s by vessel size), drifting with the current, brief post-recovery invulnerability; server-authoritative capsize state and synced recovery timer.
 - [ ] Basic bots to fill races; respawn at checkpoints.
 - [ ] Basic race HUD: position, lap, timer, item slot, minimap.
 - [ ] Placeholder water shader with foam and wakes.
@@ -84,6 +86,7 @@ Goal: a beautiful, smooth beta ready for friends and family.
 | Icebergs | Greg (22 Dec 2026) | Spec drafted, Phase 2 |
 | Courses loosely based on real rivers: Thames (current differences around big London bends), Orange River (SA), Zambezi, Colorado River | Greg (22 Dec 2026) | Spec drafted, Phases 2–3 |
 | The Thames should include poop and sewerage obstacles | Greg (22 Dec 2026) | Spec drafted, Phase 2 |
+| Capsizing as the main delay risk, Stability differences, climb-back-on-board animation | Greg (22 Dec 2026) | Spec drafted, Phase 1 (Sprint 1) |
 | No lags in multiplayer, smooth, no engine/platform that compromises performance or graphics | Greg (22 Dec 2026) | Core requirement for every phase |
 
 ## Open decisions
