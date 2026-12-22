@@ -50,6 +50,7 @@ var _loop_levels: Dictionary = {}      # loop_name -> float (0..1 linear)
 var _one_shot_pool: Array[AudioStreamPlayer] = []
 var _pool_cursor: int = 0
 var _muted: bool = false
+var _play_requests: int = 0       # v0.3.8: every play() call (tests count bump SFX spam)
 var _initialized: bool = false
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _paddle_side_left: bool = true
@@ -357,6 +358,7 @@ func get_ambience_levels() -> Dictionary:
 ## Plays a one-shot SFX with optional volume (linear 0..1.5) and pitch variation (±8% by default).
 func play(sfx_name: String, volume_linear: float = 0.85, vary_pitch: bool = true, pitch_override: float = 1.0) -> void:
 	ensure_initialized()
+	_play_requests += 1
 	if _muted:
 		return
 	var st: AudioStreamWAV = _streams.get(sfx_name, null)
@@ -530,3 +532,7 @@ func get_playing_loop_names() -> Array[String]:
 		if is_loop_playing(nm):
 			out.append(nm)
 	return out
+
+## v0.3.8: number of play() calls so far (used by tests to detect SFX spam).
+func get_play_request_count() -> int:
+	return _play_requests

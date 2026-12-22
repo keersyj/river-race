@@ -1,4 +1,4 @@
-## Keersy River Race v0.3.7 Test Suite: mobile / small-screen Main Menu layout
+## Keersy River Race v0.3.8 Test Suite: mobile / small-screen Main Menu layout
 ## + complete native browser Web Audio bypass (Godot mixer muted on Web).
 extends SceneTree
 
@@ -28,7 +28,7 @@ func _make_menu(mode: int) -> Node:
 
 func _initialize() -> void:
 	await process_frame
-	print("=== v0.3.7 Mobile Menu & Native Web Audio Suite ===")
+	print("=== v0.3.8 Mobile Menu & Native Web Audio Suite ===")
 
 	print("[Detection override]")
 	var MenuScript: GDScript = load("res://src/ui/main_menu.gd") as GDScript
@@ -39,7 +39,7 @@ func _initialize() -> void:
 	var dleg: Control = d.find_child("DesktopKeyboardLegend", true, false) as Control
 	_check(dleg != null and dleg.visible, "Desktop keyboard legend present & visible on desktop")
 	var dbadge: Label = d.get_node_or_null("VersionCornerBadge") as Label
-	_check(dbadge != null and dbadge.text == "v0.3.7", "Desktop corner badge shows v0.3.7")
+	_check(dbadge != null and dbadge.text == "v0.3.8", "Desktop corner badge shows v0.3.8")
 	root.remove_child(d)
 	d.free()
 
@@ -58,7 +58,7 @@ func _initialize() -> void:
 	var title: Label = m.find_child("MobileTitle", true, false) as Label
 	_check(title != null and _font_px(title) >= 32, "Mobile title >= 32 px (%d)" % (_font_px(title) if title else -1))
 	var badge: Label = m.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text == "v0.3.7" and _font_px(badge) >= 18, "Mobile version badge v0.3.7, font >= 18 px (%d)" % (_font_px(badge) if badge else -1))
+	_check(badge != null and badge.text == "v0.3.8" and _font_px(badge) >= 18, "Mobile version badge v0.3.8, font >= 18 px (%d)" % (_font_px(badge) if badge else -1))
 	var min_course_font: int = 999
 	var min_course_h: float = 9999.0
 	for cid: String in [RaceLaunchConfig.COURSE_THAMES, RaceLaunchConfig.COURSE_ZAMBEZI]:
@@ -171,7 +171,7 @@ func _initialize() -> void:
 
 	await _test_web_audio_bypass()
 
-	print("=== v0.3.7 Summary: %d passed, %d failed ===" % [_pass, _fail])
+	print("=== v0.3.8 Summary: %d passed, %d failed ===" % [_pass, _fail])
 	quit(0 if _fail == 0 else 1)
 
 func _drive(sfx: SfxManager, frames: int, speed: float = 6.0) -> void:

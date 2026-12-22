@@ -38,12 +38,16 @@ const WATER_EDGE_EXTEND: float = 1.0
 ## (decoded in river_water.gdshader as COLOR.r * 2.0).
 const SPEED_COLOR_SCALE: float = 2.5
 
+## v0.3.8: set once build() has run, so a mesh built before add_child() is not rebuilt by _ready().
+var _built: bool = false
+
 func _ready() -> void:
-	if get_child_count() == 0:
+	if get_child_count() == 0 and not _built:
 		build(null)
 
 ## Builds (or rebuilds) the whole course. Pass null to create the default Thames field.
 func build(field: ThamesRiverFlowField) -> void:
+	_built = true
 	for c: Node in get_children():
 		remove_child(c)
 		c.queue_free()
@@ -126,7 +130,7 @@ func _build_water() -> void:
 			var lat: float = lerpf(-1.0, 1.0, float(j) / float(cols))
 			var ext: float = WATER_EDGE_EXTEND / hw
 			var p: Vector3 = c + right * (lat * (hw + WATER_EDGE_EXTEND))
-			var smp: RiverSample = flow_field.sample_at(c + right * (lat * hw))
+			var smp: RiverSample = flow_field.sample_at_near_s(c + right * (lat * hw), s)
 			p.y = smp.water_height - 0.02
 			st.set_uv(Vector2(lat * (1.0 + ext), s))
 			st.set_color(Color(smp.flow_velocity.length() / base / SPEED_COLOR_SCALE, smp.turbulence, smp.shallow_factor, 1.0))

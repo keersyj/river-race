@@ -1,4 +1,4 @@
-## Keersy River Race v0.3.7 Test Suite: race launch / loading screen on the Main Menu
+## Keersy River Race v0.3.8 Test Suite: race launch / loading screen on the Main Menu
 ## + native browser HTML5 <audio> Sample 4 brook on Web.
 extends SceneTree
 
@@ -15,7 +15,7 @@ func _check(cond: bool, msg: String) -> void:
 
 func _initialize() -> void:
 	await process_frame
-	print("=== v0.3.7 Launch Screen Suite ===")
+	print("=== v0.3.8 Launch Screen Suite ===")
 	var ps: PackedScene = load("res://scenes/main_menu.tscn") as PackedScene
 	var menu: Node = ps.instantiate()
 	root.add_child(menu)
@@ -29,14 +29,14 @@ func _initialize() -> void:
 	var backdrop: ColorRect = overlay.get_node_or_null("LaunchBackdrop") as ColorRect if overlay != null else null
 	_check(backdrop != null and backdrop.mouse_filter == Control.MOUSE_FILTER_STOP, "Launch backdrop blocks mouse clicks (MOUSE_FILTER_STOP)")
 
-	print("[Main Menu v0.3.7 Badge]")
+	print("[Main Menu v0.3.8 Badge]")
 	var badge: Label = menu.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.contains("v0.3.7"), "MainMenu corner version badge shows v0.3.7")
+	_check(badge != null and badge.text.contains("v0.3.8"), "MainMenu corner version badge shows v0.3.8")
 	var sub_ok: bool = false
 	for n: Node in menu.find_children("*", "Label", true, false):
-		if (n as Label).text.begins_with("v0.3.7  •"):
+		if (n as Label).text.begins_with("v0.3.8  •"):
 			sub_ok = true
-	_check(sub_ok, "MainMenu subtitle shows v0.3.7")
+	_check(sub_ok, "MainMenu subtitle shows v0.3.8")
 
 	print("[show_launch_screen]")
 	RaceLaunchConfig.course_id = RaceLaunchConfig.COURSE_ZAMBEZI
@@ -92,7 +92,7 @@ func _initialize() -> void:
 
 	await _test_native_web_brook()
 
-	print("=== v0.3.7 Summary: %d passed, %d failed ===" % [_pass, _fail])
+	print("=== v0.3.8 Summary: %d passed, %d failed ===" % [_pass, _fail])
 	quit(0 if _fail == 0 else 1)
 
 func _drive_river(sfx: SfxManager, frames: int) -> void:

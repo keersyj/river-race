@@ -345,9 +345,32 @@ func _search(pos: Vector3, candidates: PackedInt32Array) -> Vector3:
 static func _dist2(a: Vector3, b: Vector3) -> float:
 	return (b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)
 
+## v0.3.8: same result as sample_at(pos), but the closest-centreline search only inspects the
+## polyline points within NEAR_SEARCH_WINDOW samples of the known centreline distance s_hint.
+## The Thames course mesh builder knows the (s, lat) each water vertex was generated from, and
+## recovering it through the grid search in sample_at() cost ~1 ms per vertex (~15,700 vertices,
+## built twice => ~30 s launch-screen freeze on desktop, longer on phones).
+const NEAR_SEARCH_WINDOW: int = 6
+
+func sample_at_near_s(pos: Vector3, s_hint: float) -> RiverSample:
+	return _sample_from_closest(pos, -1, _closest_near_s(pos, s_hint))
+
+func _closest_near_s(pos: Vector3, s_hint: float) -> Vector3:
+	var n: int = _pts.size()
+	var ci: int = clampi(int(round(clampf(s_hint, 0.0, _length) / SAMPLE_SPACING)), 0, n - 1)
+	var cands: PackedInt32Array = PackedInt32Array()
+	for k: int in range(maxi(ci - NEAR_SEARCH_WINDOW, 0), mini(ci + NEAR_SEARCH_WINDOW, n - 1) + 1):
+		cands.append(k)
+	var res: Vector3 = _search(pos, cands)
+	# Not confidently local (far from the hint): fall back to the full exact search.
+	if res.x < 0.0 or sqrt(res.z) > GRID_TRUST_DISTANCE:
+		return _closest(pos)
+	return Vector3(res.x, res.y, sqrt(res.z))
+
 func _sample(pos: Vector3, tick: int) -> RiverSample:
-	var r: RiverSample = RiverSample.new()
-	var c: Vector3 = _closest(pos)
+	return _sample_from_closest(pos, tick, _closest(pos))
+
+func _sample_from_closest(pos: Vector3, tick: int, c: Vector3) -> RiverSample:
 	var seg: int = int(c.x)
 	var u: float = c.y
 	var n: int = _pts.size()
@@ -384,6 +407,10 @@ func _sample(pos: Vector3, tick: int) -> RiverSample:
 	var lat_m: float = dx * right.x + dz * right.z
 	var lat: float = lat_m / half_w
 
+	return _finish_sample(pos, tick, s, lat, lat_m, center, tangent, curv, half_w)
+
+func _finish_sample(pos: Vector3, tick: int, s: float, lat: float, lat_m: float, center: Vector3, tangent: Vector3, curv: float, half_w: float) -> RiverSample:
+	var r: RiverSample = RiverSample.new()
 	r.nearest_center = Vector3(center.x, 0.0, center.z)
 	r.tangent = tangent
 	r.progress_s = s

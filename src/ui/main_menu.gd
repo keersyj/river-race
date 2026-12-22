@@ -48,7 +48,7 @@ var _launch_buttons: Array[Button] = []
 var _launch_time: float = 0.0
 
 # --- v0.3.7 mobile / small-screen layout ---
-const GAME_VERSION: String = "v0.3.7"
+const GAME_VERSION: String = "v0.3.8"
 ## -1 = auto detect, 0 = force desktop layout, 1 = force mobile layout (tests / QA screenshots).
 static var _compact_mobile_override: int = -1
 var _mobile_ui: bool = false
@@ -243,6 +243,7 @@ func _build_launch_overlay() -> void:
 	var dots_center: CenterContainer = CenterContainer.new()
 	v.add_child(dots_center)
 	var dots_row: HBoxContainer = HBoxContainer.new()
+	dots_row.name = "LaunchDots"
 	dots_row.add_theme_constant_override(&"separation", 12)
 	dots_center.add_child(dots_row)
 	var dot_cols: Array[Color] = [Color(0.45, 0.90, 1.0), Color(0.62, 0.95, 1.0), Color(0.80, 0.98, 1.0), Color(0.62, 0.95, 1.0), Color(0.45, 0.90, 1.0)]
@@ -322,6 +323,25 @@ func _set_launch_buttons_disabled(disabled: bool) -> void:
 		for b: Button in _launch_buttons:
 			if is_instance_valid(b) and (b.text.begins_with("Host LAN") or b.text == "Join LAN"):
 				b.disabled = true
+
+const LaunchOverlayAnim: GDScript = preload("res://src/ui/launch_overlay_anim.gd")
+
+## v0.3.8: move the visible launch overlay to the SceneTree root so it survives the scene change
+## and keeps animating (with stage text) while the race scene builds itself over several frames.
+func _hand_off_launch_overlay() -> void:
+	if _launch_overlay == null or not is_instance_valid(_launch_overlay):
+		return
+	var tree: SceneTree = get_tree()
+	var stale: Node = tree.root.get_node_or_null("LaunchOverlay")
+	if stale != null and stale != _launch_overlay:
+		stale.name = "LaunchOverlayOld"
+		stale.queue_free()
+	_launch_overlay.set_script(LaunchOverlayAnim)
+	_launch_overlay.layer = 120
+	remove_child(_launch_overlay)
+	tree.root.add_child(_launch_overlay)
+	_launch_overlay.visible = true
+	_launch_overlay = null
 
 func hide_launch_screen() -> void:
 	_is_launching = false
@@ -413,7 +433,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.3.7  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.3.8  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
@@ -837,6 +857,7 @@ func _launch_mode(mode: RaceLaunchConfig.PlayMode) -> void:
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
+	_hand_off_launch_overlay()
 	var err: Error = get_tree().change_scene_to_file(RACE_SCENE_PATH)
 	if err != OK:
 		hide_launch_screen()

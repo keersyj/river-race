@@ -106,10 +106,59 @@ var _shallow_toast_cd: float = 0.0
 var _bridge_announced: Dictionary = {}
 var _start_cue_played: bool = false
 
+## v0.3.8: false until the course, racers, audio and HUD are built. When the Main Menu hands over
+## its launch overlay, the build is spread across frames so the overlay keeps animating.
+var race_built: bool = false
+var _staged_build: bool = false
+
 func _ready() -> void:
 	play_mode = RaceLaunchConfig.play_mode
 	QualitySettings.apply_preset(get_viewport(), RaceLaunchConfig.quality_preset)
+	if _launch_overlay_node() != null:
+		_staged_build = true
+		set_physics_process(false)
+		set_process(false)
+		_build_race_staged()
+		return
+	_build_course()
+	_build_racers_and_hud()
+	race_built = true
 
+func _launch_overlay_node() -> Node:
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	return tree.root.get_node_or_null("LaunchOverlay")
+
+## Shows a stage message on the launch overlay and lets the browser paint 2 frames.
+func _launch_stage(text: String) -> void:
+	var ov: Node = _launch_overlay_node()
+	if ov != null and ov.has_method(&"set_stage"):
+		ov.call(&"set_stage", text)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+func _build_race_staged() -> void:
+	await _launch_stage("Preparing the river...")
+	if not is_inside_tree():
+		return
+	_build_course()
+	await _launch_stage("Launching the boats...")
+	if not is_inside_tree():
+		return
+	_build_racers_and_hud()
+	await _launch_stage("Drawing the 3D river...")
+	# Let the renderer compile shaders for a few frames while the overlay is still shown.
+	for _i: int in range(3):
+		await get_tree().process_frame
+	var ov: Node = _launch_overlay_node()
+	if ov != null:
+		ov.queue_free()
+	race_built = true
+	set_physics_process(true)
+	set_process(true)
+
+func _build_course() -> void:
 	wakes = RiverWakeField.new()
 	if RaceLaunchConfig.course_id == RaceLaunchConfig.COURSE_ZAMBEZI:
 		var zf: ZambeziRiverFlowField = ZambeziRiverFlowField.new()
@@ -128,10 +177,12 @@ func _ready() -> void:
 		_setup_environment()
 		var tm: ThamesRiverMesh = ThamesRiverMesh.new()
 		tm.name = "ThamesRiverMesh"
-		add_child(tm)
+		# v0.3.8: build BEFORE entering the tree so the mesh is generated once (was built twice).
 		tm.build(tf)
+		add_child(tm)
 		river_mesh = tm
 
+func _build_racers_and_hud() -> void:
 	match play_mode:
 		RaceLaunchConfig.PlayMode.SOLO:
 			_setup_solo()
@@ -1081,6 +1132,8 @@ func _physics_process(_delta: float) -> void:
 	step_simulation_tick()
 
 func step_simulation_tick() -> void:
+	if not race_built:
+		return
 	if _upset_popup_timer > 0.0:
 		_upset_popup_timer = maxf(_upset_popup_timer - GameConfig.TICK_DT, 0.0)
 	if net_session != null:
@@ -1123,6 +1176,11 @@ func _step_local_tick() -> void:
 		for j: int in range(i + 1, ids.size()):
 			var a_id: int = ids[i]
 			var b_id: int = ids[j]
+			# v0.3.8: only resolve (and sound) pairs whose hulls actually touch, same guard as
+			# RaceNetSession._resolve_bumps(). Without it every pair "bumped" on every tick, so the
+			# BOING + splash played about 60 times a second and drowned the brook in loud noise.
+			if not BumpResolver.are_touching(states[a_id], stats_map[a_id], states[b_id], stats_map[b_id]):
+				continue
 			var evs: Array[BumpEvent] = BumpResolver.resolve(states[a_id], stats_map[a_id], states[b_id], stats_map[b_id], sim_tick + 1)
 			var local_bump_played: bool = false
 			for ev: BumpEvent in evs:
