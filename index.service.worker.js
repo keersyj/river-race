@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1798021715|2660781';
+const CACHE_VERSION = '1798022823|2748206';
 /** @type {string} */
 const CACHE_PREFIX = 'Keersy River Rac-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
@@ -170,7 +170,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request).then((resp) => {
       const clone = resp.clone();
-      caches.open("keersy-river-race-v039").then((c) => c.put(event.request, clone)).catch(() => {});
+      caches.open("keersy-river-race-v0310").then((c) => c.put(event.request, clone)).catch(() => {});
       return resp;
     }).catch(() => caches.match(event.request))
   );
