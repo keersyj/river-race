@@ -139,9 +139,9 @@ func _test_water_cannon_powerup() -> void:
 	var thames: ThamesRiverFlowField = ThamesRiverFlowField.new()
 	var wc_count: int = 0
 	for b: Dictionary in thames.get_powerup_buoys():
-		if int(b["item_id"]) == VesselState.ITEM_WATER_CANNON:
+		if int(b["item_id"]) == VesselState.ITEM_CANNON:
 			wc_count += 1
-	_check(wc_count >= 2, "Thames buoys spawn Bow Water Cannon (%d buoys)" % wc_count)
+	_check(wc_count >= 2, "Thames buoys include Cannon power-up (%d buoys)" % wc_count)
 
 	var shooter: VesselState = VesselState.new()
 	shooter.peer_id = 1
@@ -261,5 +261,5 @@ func _test_main_menu_v033() -> void:
 	if menu.get_node_or_null("VersionCornerBadge") == null and menu.has_method(&"_ready"):
 		menu.call(&"_ready")
 	var badge: Label = menu.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.contains("v0.3.10"), "MainMenu corner version badge shows v0.3.6")
+	_check(badge != null and badge.text.contains("v0.4.0"), "MainMenu corner version badge shows v0.4.0")
 	menu.free()

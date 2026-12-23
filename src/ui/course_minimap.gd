@@ -31,6 +31,8 @@ var _scale: float = 1.0
 var _origin: Vector2 = Vector2.ZERO   # world (x, z) mapped to _offset
 var _offset: Vector2 = Vector2.ZERO
 var _racers: Array = []
+var _whales: Array = []
+var _sharks: Array = []
 var _bore_s: float = -1.0
 var _pulse_t: float = 0.0
 var _show_badges: bool = false
@@ -116,9 +118,18 @@ func set_bore_s(bore_s: float) -> void:
 func get_racers() -> Array:
 	return _racers
 
+## v0.4.0: Live Humpback Whale & Shark Attack positions shown on the minimap.
+func set_hazards(whales: Array, sharks: Array) -> void:
+	_whales = whales
+	_sharks = sharks
+	queue_redraw()
+
+func get_hazard_markers() -> Dictionary:
+	return { "whales": _whales, "sharks": _sharks }
+
 func _process(delta: float) -> void:
 	_pulse_t += delta
-	if not _racers.is_empty():
+	if not _racers.is_empty() or not _whales.is_empty() or not _sharks.is_empty():
 		queue_redraw()
 
 func _notification(what: int) -> void:
@@ -223,6 +234,37 @@ func _draw() -> void:
 		var br: Vector2 = world_to_map(r3)
 		draw_line(bl, br, Color(0.35, 0.95, 1.0, 0.55), 6.0)
 		draw_line(bl, br, Color(1.0, 1.0, 1.0, 0.98), 2.4)
+
+	# v0.4.0 Humpback Whale markers: pulsing sky-blue ring + whale fluke icon + WHALE tag
+	for w_var: Variant in _whales:
+		var wd: Dictionary = w_var
+		var wpos: Vector3 = wd.get("pos", Vector3.ZERO)
+		var wm: Vector2 = world_to_map(wpos)
+		var wpulse: float = 0.5 + 0.5 * sin(_pulse_t * 9.0)
+		draw_circle(wm, 8.5 + 3.0 * wpulse, Color(0.22, 0.78, 1.0, 0.30))
+		draw_arc(wm, 7.2, 0.0, TAU, 20, Color(0.32, 0.88, 1.0, 0.95), 2.0, true)
+		draw_circle(wm, 5.2, Color(0.14, 0.34, 0.58, 1.0))
+		# Tiny white tail fluke accent
+		draw_line(wm + Vector2(-4.0, -1.0), wm + Vector2(4.0, -1.0), Color(0.92, 0.98, 1.0), 1.8)
+		draw_string(font, wm + Vector2(8.0, 3.0), "WHALE", HORIZONTAL_ALIGNMENT_LEFT, 48.0, 9, Color(0.55, 0.94, 1.0))
+
+	# v0.4.0 Shark Attack markers: urgent pulsing red ring + sharp dorsal fin + SHARK tag
+	for sh_var: Variant in _sharks:
+		var shd: Dictionary = sh_var
+		var shpos: Vector3 = shd.get("pos", Vector3.ZERO)
+		var shm: Vector2 = world_to_map(shpos)
+		var spulse: float = 0.5 + 0.5 * sin(_pulse_t * 14.0)
+		draw_circle(shm, 9.0 + 3.8 * spulse, Color(1.0, 0.16, 0.14, 0.38))
+		draw_arc(shm, 7.5, 0.0, TAU, 20, Color(1.0, 0.24, 0.20, 0.98), 2.2, true)
+		# Iconic red-rimmed triangular shark dorsal fin!
+		var fin_poly: PackedVector2Array = PackedVector2Array([
+			shm + Vector2(-5.0, 4.0),
+			shm + Vector2(1.5, -6.0),
+			shm + Vector2(5.0, 4.0),
+		])
+		draw_colored_polygon(fin_poly, Color(1.0, 0.20, 0.18))
+		draw_polyline(fin_poly, Color.WHITE, 1.2, true)
+		draw_string(font, shm + Vector2(8.5, 3.0), "SHARK", HORIZONTAL_ALIGNMENT_LEFT, 48.0, 9, Color(1.0, 0.42, 0.38))
 
 	# Active Hook lines: bright yellow line from hooker to target
 	var by_id: Dictionary = {}

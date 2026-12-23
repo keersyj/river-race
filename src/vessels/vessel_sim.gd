@@ -46,6 +46,12 @@ const WATERFALL_LIP_LAUNCH_VY: float = 3.2
 
 # --- Power-Up Stat Multipliers & Hazards (v0.2.0) -----------------------------
 const SPEED_BOOST_MULT: float = 1.35
+const OUTBOARD_MOTOR_SPEED_MULT: float = 1.48
+const OUTBOARD_MOTOR_ACCEL_MULT: float = 1.60
+const OUTBOARD_MOTOR_BONUS: float = 3.2
+const ENERGY_DRINK_SPEED_MULT: float = 1.24
+const ENERGY_DRINK_ACCEL_MULT: float = 1.25
+const ENERGY_DRINK_BONUS: float = 1.3
 const MANOEUVRE_TURN_MULT: float = 1.45
 const MANOEUVRE_STABILITY_BONUS: float = 1.5
 const SHALLOW_DRAG_SPEED_MULT: float = 0.50
@@ -200,6 +206,8 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		flow += river.call(&"bore_surge_at", rs, prev.tick)
 
 	var has_speed_boost: bool = s.active_boost_type == VesselState.ITEM_BOOST_SPEED and s.active_boost_timer > 0.0
+	var has_motor_boost: bool = s.active_boost_type == VesselState.ITEM_OUTBOARD_MOTOR and s.active_boost_timer > 0.0
+	var has_drink_boost: bool = s.active_boost_type == VesselState.ITEM_ENERGY_DRINK and s.active_boost_timer > 0.0
 	var has_manoeuvre_boost: bool = s.active_boost_type == VesselState.ITEM_BOOST_MANOEUVRE and s.active_boost_timer > 0.0
 	var has_mass_boost: bool = s.active_boost_type == VesselState.ITEM_BOOST_MASS and s.active_boost_timer > 0.0
 
@@ -440,17 +448,29 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 				wake_roll = ws.roll_nudge
 
 		# --- Forward speed & acceleration ---
-		var top_spd: float = stats.top_speed * (SPEED_BOOST_MULT if has_speed_boost else 1.0)
+		var spd_mult: float = 1.0
+		if has_motor_boost:
+			spd_mult = OUTBOARD_MOTOR_SPEED_MULT
+		elif has_speed_boost:
+			spd_mult = SPEED_BOOST_MULT
+		elif has_drink_boost:
+			spd_mult = ENERGY_DRINK_SPEED_MULT
+		var top_spd: float = stats.top_speed * spd_mult
 		if s.anchored:
 			top_spd *= ANCHOR_SPEED_MULT
-		var bonus: float = (BOOST_BUTTON_BONUS if can_boost else 0.0) + (DIVE_GLIDE_BONUS if s.submerged else 0.0) 			+ (LANDING_BOOST_BONUS if s.landing_boost_timer > 0.0 else 0.0) 			+ surf_boost
+		var bonus: float = (BOOST_BUTTON_BONUS if can_boost else 0.0) + (DIVE_GLIDE_BONUS if s.submerged else 0.0) \
+			+ (LANDING_BOOST_BONUS if s.landing_boost_timer > 0.0 else 0.0) \
+			+ (OUTBOARD_MOTOR_BONUS if has_motor_boost else (ENERGY_DRINK_BONUS if has_drink_boost else 0.0)) \
+			+ surf_boost
 		var shallow_f: float = rs.shallow_factor if (not airborne and not s.submerged) else 0.0
 		if shallow_f > 0.01:
 			top_spd *= lerpf(1.0, SHALLOW_DRAG_SPEED_MULT, shallow_f)
 			bonus *= lerpf(1.0, 0.40, shallow_f)
 		if s.anchored:
 			bonus *= 0.45
-		var accel: float = stats.acceleration * (SPEED_BOOST_MULT if has_speed_boost else 1.0) 			+ (SURF_ACCEL_BONUS if surf_boost > 0.0 else 0.0)
+		var accel_mult: float = OUTBOARD_MOTOR_ACCEL_MULT if has_motor_boost else (SPEED_BOOST_MULT if has_speed_boost else (ENERGY_DRINK_ACCEL_MULT if has_drink_boost else 1.0))
+		var accel: float = stats.acceleration * accel_mult \
+			+ (SURF_ACCEL_BONUS if surf_boost > 0.0 else 0.0)
 
 		if throttle > 0.0 and not is_clearing:
 			var target: float = top_spd * throttle + bonus

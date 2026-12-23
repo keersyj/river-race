@@ -31,10 +31,10 @@ func _initialize() -> void:
 
 	print("[Main Menu v0.3.8 Badge]")
 	var badge: Label = menu.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.contains("v0.3.10"), "MainMenu corner version badge shows v0.3.10")
+	_check(badge != null and badge.text.contains("v0.4.0"), "MainMenu corner version badge shows v0.3.10")
 	var sub_ok: bool = false
 	for n: Node in menu.find_children("*", "Label", true, false):
-		if (n as Label).text.begins_with("v0.3.10  •"):
+		if (n as Label).text.begins_with("v0.4.0  •"):
 			sub_ok = true
 	_check(sub_ok, "MainMenu subtitle shows v0.3.10")
 

@@ -39,6 +39,14 @@ var _anchor_rig: Node3D = null
 var _ram_prow: Node3D = null            # Heavy Ram: 3D spiked battering prow on the bow
 var _water_cannon: Node3D = null        # v0.3.3 Bow Water Cannon brass/chrome nozzle
 var _water_jet: Node3D = null           # v0.3.3 High-pressure 3D foaming water jet beam
+var _outboard_motor: Node3D = null      # v0.4.0 Stern 3D Outboard Motor (active for 6 s)
+var _motor_prop: Node3D = null          # Spinning 3-blade brass propeller on Outboard Motor
+var _motor_wash: Node3D = null          # Frothy whitewater rooster-tail prop wash behind motor
+var _bow_cannon: Node3D = null          # v0.4.0 Bow cast-iron naval Cannon barrel + brass bands
+var _cannon_flash: Node3D = null        # Bright muzzle flash + smoke puff on each cannonball shot
+var _cannon_flash_t: float = 0.0        # Countdown for cannon muzzle flash animation
+var _last_cannon_shots: int = 0
+var _drink_trail: Node3D = null         # v0.4.0 Vibrant glowing electric-cyan/lime Energy Drink trail
 
 var _rider_seat: Transform3D = Transform3D.IDENTITY
 var _flash_mats: Array[StandardMaterial3D] = []
@@ -103,6 +111,9 @@ func setup(p_vessel_id: String) -> void:
 	_build_anchor_rig()
 	_build_ram_prow()
 	_build_water_cannon()
+	_build_outboard_motor()
+	_build_bow_cannon()
+	_build_drink_trail()
 	_build_particles()
 	set_particle_scale(_particle_scale)
 
@@ -151,7 +162,9 @@ func _process(delta: float) -> void:
 			_foam_ring_mat.albedo_color.a = (1.0 - _foam_ring_t) * 0.85
 		_foam_ring.visible = _foam_ring_t < 0.99
 	if _state != null and _state.is_paddling and not _state.capsized:
-		var boosting: bool = _state.landing_boost_timer > 0.0 			or (_state.active_boost_type == VesselState.ITEM_BOOST_SPEED and _state.active_boost_timer > 0.0) 			or (_state.stamina < 99.0 and not _state.exhausted and _state.speed > stats.top_speed * 0.95)
+		var boosting: bool = _state.landing_boost_timer > 0.0 \
+			or ((_state.active_boost_type == VesselState.ITEM_BOOST_SPEED or _state.active_boost_type == VesselState.ITEM_OUTBOARD_MOTOR or _state.active_boost_type == VesselState.ITEM_ENERGY_DRINK) and _state.active_boost_timer > 0.0) \
+			or (_state.stamina < 99.0 and not _state.exhausted and _state.speed > stats.top_speed * 0.95)
 		var stroke_rate: float = 11.5 if boosting else 7.8
 		_paddle_phase += delta * stroke_rate
 
@@ -187,6 +200,35 @@ func _animate(state: VesselState, hop: float) -> void:
 	_update_boost_aura(state)
 	if _water_cannon != null:
 		_water_cannon.visible = (state.held_item == VesselState.ITEM_WATER_CANNON) or (state.water_cannon_timer > 0.0)
+	if _bow_cannon != null:
+		var cannon_vis: bool = (state.held_item == VesselState.ITEM_CANNON) or (state.cannon_shots_left > 0) or (state.cannon_shot_cooldown > 0.0)
+		_bow_cannon.visible = cannon_vis
+		if (state.cannon_shots_left > _last_cannon_shots) or (state.cannon_shots_left < _last_cannon_shots and _last_cannon_shots > 0):
+			_cannon_flash_t = 0.28
+		_last_cannon_shots = state.cannon_shots_left
+		if _cannon_flash != null:
+			if _cannon_flash_t > 0.0:
+				_cannon_flash_t = maxf(_cannon_flash_t - 0.016, 0.0)
+				_cannon_flash.visible = true
+				var fk: float = clampf(_cannon_flash_t / 0.28, 0.0, 1.0)
+				_cannon_flash.scale = Vector3.ONE * (0.55 + (1.0 - fk) * 1.15)
+			else:
+				_cannon_flash.visible = false
+	if _outboard_motor != null:
+		var motor_on: bool = state.active_boost_type == VesselState.ITEM_OUTBOARD_MOTOR and state.active_boost_timer > 0.0
+		_outboard_motor.visible = motor_on
+		if motor_on:
+			if _motor_prop != null:
+				_motor_prop.rotation.z = _time * 42.0
+			if _motor_wash != null:
+				var wp: float = 0.88 + 0.26 * sin(_time * 32.0)
+				_motor_wash.scale = Vector3(wp, 0.85 + 0.30 * absf(sin(_time * 22.0)), 1.05 + 0.28 * absf(sin(_time * 19.0)))
+	if _drink_trail != null:
+		var drink_on: bool = state.active_boost_type == VesselState.ITEM_ENERGY_DRINK and state.active_boost_timer > 0.0
+		_drink_trail.visible = drink_on
+		if drink_on:
+			var dp: float = 0.90 + 0.22 * sin(_time * 26.0)
+			_drink_trail.scale = Vector3(dp, 1.0, 0.92 + 0.26 * absf(cos(_time * 20.0)))
 	if _water_jet != null:
 		_water_jet.visible = state.water_cannon_timer > 0.0
 		if _water_jet.visible:
@@ -342,6 +384,10 @@ func _update_boost_aura(state: VesselState) -> void:
 		return
 	var col: Color = Color(0.1, 0.9, 1.0, 0.75)
 	match state.active_boost_type:
+		VesselState.ITEM_OUTBOARD_MOTOR:
+			col = Color(0.14, 0.96, 0.50, 0.88)
+		VesselState.ITEM_ENERGY_DRINK:
+			col = Color(0.45, 1.0, 0.35, 0.86)
 		VesselState.ITEM_BOOST_SPEED:
 			col = Color(0.12, 0.88, 1.0, 0.8)
 		VesselState.ITEM_BOOST_MANOEUVRE:
@@ -1178,6 +1224,165 @@ func _build_ram_prow() -> void:
 
 func is_ram_prow_visible() -> bool:
 	return _ram_prow != null and _ram_prow.visible
+
+func is_outboard_motor_visible() -> bool:
+	return _outboard_motor != null and _outboard_motor.visible
+
+func is_bow_cannon_visible() -> bool:
+	return _bow_cannon != null and _bow_cannon.visible
+
+func trigger_cannon_flash() -> void:
+	_cannon_flash_t = 0.28
+
+func _build_outboard_motor() -> void:
+	_outboard_motor = Node3D.new()
+	_outboard_motor.name = "OutboardMotorRig"
+	_outboard_motor.visible = false
+	var stern_z: float = 1.65
+	var stern_y: float = 0.36
+	match vessel_id:
+		VesselRoster.RUBBER_DUCK:
+			stern_z = 1.18
+			stern_y = 0.34
+		VesselRoster.KAYAK:
+			stern_z = 1.98
+			stern_y = 0.28
+	_outboard_motor.position = Vector3(0.0, stern_y, stern_z)
+	_hull.add_child(_outboard_motor)
+
+	var cowl_gloss: StandardMaterial3D = _mat(Color(0.09, 0.11, 0.15), 0.16, 0.65)
+	cowl_gloss.clearcoat_enabled = true
+	cowl_gloss.clearcoat = 0.85
+	var cowl_silver: StandardMaterial3D = _mat(Color(0.76, 0.80, 0.86), 0.22, 0.80)
+	var stripe_red: StandardMaterial3D = _mat(Color(0.96, 0.16, 0.14), 0.22, 0.18)
+	stripe_red.emission_enabled = true
+	stripe_red.emission = Color(0.75, 0.10, 0.08)
+	stripe_red.emission_energy_multiplier = 0.25
+	var chrome: StandardMaterial3D = _mat(Color(0.88, 0.91, 0.95), 0.14, 0.92)
+	var prop_brass: StandardMaterial3D = _mat(Color(0.96, 0.76, 0.22), 0.20, 0.90)
+	var foam_mat: StandardMaterial3D = _mat(Color(0.94, 0.99, 1.0, 0.85), 0.18, 0.0)
+	foam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	foam_mat.emission_enabled = true
+	foam_mat.emission = Color(0.70, 0.96, 1.0)
+	foam_mat.emission_energy_multiplier = 0.55
+
+	# Heavy transom clamp bracket + twin thumbscrews
+	_add(_outboard_motor, _box(Vector3(0.36, 0.26, 0.24)), chrome, Vector3(0.0, 0.02, -0.05))
+	_add(_outboard_motor, _cyl(0.04, 0.04, 0.18, 8), cowl_silver, Vector3(-0.11, 0.08, -0.18), Vector3(PI * 0.5, 0.0, 0.0))
+	_add(_outboard_motor, _cyl(0.04, 0.04, 0.18, 8), cowl_silver, Vector3(0.11, 0.08, -0.18), Vector3(PI * 0.5, 0.0, 0.0))
+	# Sculpted aerodynamic outboard motor cowling/hood (rounded capsule-style + top cap)
+	var hood_m: SphereMesh = SphereMesh.new()
+	hood_m.radius = 0.27; hood_m.height = 0.54; hood_m.radial_segments = 16; hood_m.rings = 10
+	var hood: MeshInstance3D = _add(_outboard_motor, hood_m, cowl_gloss, Vector3(0.0, 0.48, 0.22))
+	hood.scale = Vector3(0.88, 0.88, 1.48)
+	# Lower cowling pan + red/white marine racing stripes + rear air intake louver
+	_add(_outboard_motor, _box(Vector3(0.42, 0.14, 0.62)), cowl_silver, Vector3(0.0, 0.28, 0.20))
+	_add(_outboard_motor, _box(Vector3(0.49, 0.08, 0.58)), stripe_red, Vector3(0.0, 0.49, 0.22))
+	_add(_outboard_motor, _box(Vector3(0.50, 0.03, 0.52)), chrome, Vector3(0.0, 0.55, 0.22))
+	# Ergonomic throttle tiller handle reaching forward to pilot
+	_add(_outboard_motor, _cyl(0.032, 0.038, 0.64, 10), cowl_gloss, Vector3(-0.20, 0.38, -0.24), Vector3(PI * 0.5, 0.22, 0.0))
+	_add(_outboard_motor, _cyl(0.045, 0.045, 0.18, 10), stripe_red, Vector3(-0.27, 0.38, -0.54), Vector3(PI * 0.5, 0.22, 0.0))
+	# Streamlined vertical drive shaft, anti-cavitation plate, torpedo gearcase & skeg
+	_add(_outboard_motor, _box(Vector3(0.11, 0.72, 0.24)), cowl_silver, Vector3(0.0, -0.08, 0.18))
+	_add(_outboard_motor, _box(Vector3(0.38, 0.035, 0.44)), cowl_gloss, Vector3(0.0, -0.24, 0.24))
+	_add(_outboard_motor, _cyl(0.085, 0.105, 0.46, 12), cowl_gloss, Vector3(0.0, -0.36, 0.22), Vector3(PI * 0.5, 0.0, 0.0))
+	var skeg_m: PrismMesh = PrismMesh.new()
+	skeg_m.size = Vector3(0.035, 0.26, 0.24)
+	_add(_outboard_motor, skeg_m, cowl_gloss, Vector3(0.0, -0.52, 0.24), Vector3(PI, 0.0, 0.0))
+	# Spinning 3-blade brass marine propeller
+	_motor_prop = Node3D.new()
+	_motor_prop.name = "Propeller"
+	_motor_prop.position = Vector3(0.0, -0.36, 0.47)
+	_outboard_motor.add_child(_motor_prop)
+	_add(_motor_prop, _cyl(0.055, 0.065, 0.14, 10), prop_brass, Vector3.ZERO, Vector3(PI * 0.5, 0.0, 0.0))
+	for bi: int in range(3):
+		var ang: float = float(bi) * (TAU / 3.0)
+		var blade: MeshInstance3D = _add(_motor_prop, _box(Vector3(0.085, 0.24, 0.022)), prop_brass, Vector3(cos(ang) * 0.13, sin(ang) * 0.13, 0.0))
+		blade.rotation = Vector3(0.34, 0.0, ang - PI * 0.5)
+	# Frothy whitewater prop-wash & rising rooster-tail plume!
+	_motor_wash = Node3D.new()
+	_motor_wash.name = "PropWashRoosterTail"
+	_motor_wash.position = Vector3(0.0, -0.26, 0.65)
+	_outboard_motor.add_child(_motor_wash)
+	var w1: SphereMesh = SphereMesh.new(); w1.radius = 0.46; w1.height = 0.92
+	var m1: MeshInstance3D = _add(_motor_wash, w1, foam_mat, Vector3(0.0, 0.0, 0.55))
+	m1.scale = Vector3(1.05, 0.28, 1.75)
+	# Arched rooster-tail spray jet
+	var rt_m: CylinderMesh = CylinderMesh.new(); rt_m.top_radius = 0.36; rt_m.bottom_radius = 0.10; rt_m.height = 1.65; rt_m.radial_segments = 10
+	_add(_motor_wash, rt_m, foam_mat, Vector3(0.0, 0.48, 0.98), Vector3(0.95, 0.0, 0.0))
+
+func _build_bow_cannon() -> void:
+	_bow_cannon = Node3D.new()
+	_bow_cannon.name = "BowCannonRig"
+	_bow_cannon.visible = false
+	var bow_z: float = -1.35
+	var bow_y: float = 0.44
+	match vessel_id:
+		VesselRoster.RUBBER_DUCK:
+			bow_z = -0.96
+			bow_y = 0.46
+		VesselRoster.KAYAK:
+			bow_z = -1.78
+			bow_y = 0.34
+	_bow_cannon.position = Vector3(0.0, bow_y, bow_z)
+	_hull.add_child(_bow_cannon)
+
+	var iron: StandardMaterial3D = _mat(Color(0.13, 0.14, 0.17), 0.26, 0.88)
+	var brass: StandardMaterial3D = _mat(Color(0.94, 0.74, 0.20), 0.22, 0.90)
+	var oak: StandardMaterial3D = _mat(Color(0.40, 0.23, 0.10), 0.68, 0.0)
+	# Detailed naval oak carriage with side cheeks & wooden truck wheels
+	_add(_bow_cannon, _box(Vector3(0.48, 0.12, 0.56)), oak, Vector3(0.0, 0.06, 0.06))
+	_add(_bow_cannon, _box(Vector3(0.08, 0.22, 0.52)), oak, Vector3(-0.20, 0.17, 0.06))
+	_add(_bow_cannon, _box(Vector3(0.08, 0.22, 0.52)), oak, Vector3(0.20, 0.17, 0.06))
+	for wx: float in [-0.26, 0.26]:
+		for wz: float in [-0.14, 0.24]:
+			_add(_bow_cannon, _cyl(0.09, 0.09, 0.05, 10), iron, Vector3(wx, 0.06, wz), Vector3(0.0, 0.0, PI * 0.5))
+	# Tapered dark cast-iron barrel + cascabel knob + twin brass reinforcement bands + muzzle swell
+	_add(_bow_cannon, _cyl(0.105, 0.165, 0.96, 14), iron, Vector3(0.0, 0.27, -0.24), Vector3(PI * 0.48, 0.0, 0.0))
+	_add(_bow_cannon, _sphere(0.155, 12), iron, Vector3(0.0, 0.24, 0.24))
+	_add(_bow_cannon, _sphere(0.075, 10), brass, Vector3(0.0, 0.24, 0.40))
+	for bz: float in [0.06, -0.28, -0.68]:
+		var ring: TorusMesh = TorusMesh.new()
+		ring.inner_radius = 0.095 if bz < -0.5 else 0.125
+		ring.outer_radius = 0.155 if bz < -0.5 else 0.175
+		_add(_bow_cannon, ring, brass, Vector3(0.0, 0.26 + (-bz) * 0.03, bz), Vector3(PI * 0.5, 0.0, 0.0))
+	# Bright muzzle flash + smoke puff node (shown briefly on each of the 5 cannonball shots!)
+	_cannon_flash = Node3D.new()
+	_cannon_flash.name = "CannonMuzzleFlash"
+	_cannon_flash.position = Vector3(0.0, 0.30, -0.82)
+	_cannon_flash.visible = false
+	_bow_cannon.add_child(_cannon_flash)
+	var flash_mat: StandardMaterial3D = _mat(Color(1.0, 0.78, 0.20, 0.92), 0.15, 0.0)
+	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flash_mat.emission_enabled = true; flash_mat.emission = Color(1.0, 0.62, 0.10); flash_mat.emission_energy_multiplier = 2.8
+	var smoke_mat: StandardMaterial3D = _mat(Color(0.88, 0.90, 0.92, 0.68), 0.85, 0.0)
+	smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_add(_cannon_flash, _sphere(0.32, 10), flash_mat, Vector3.ZERO)
+	_add(_cannon_flash, _sphere(0.46, 10), smoke_mat, Vector3(0.0, 0.16, -0.35))
+	_add(_cannon_flash, _sphere(0.34, 10), smoke_mat, Vector3(-0.26, 0.10, -0.22))
+	_add(_cannon_flash, _sphere(0.34, 10), smoke_mat, Vector3(0.26, 0.10, -0.22))
+
+func _build_drink_trail() -> void:
+	_drink_trail = Node3D.new()
+	_drink_trail.name = "EnergyDrinkTrail"
+	_drink_trail.visible = false
+	_hull.add_child(_drink_trail)
+	var cyan_mat: StandardMaterial3D = _mat(Color(0.18, 0.98, 1.0, 0.78), 0.15, 0.0)
+	cyan_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cyan_mat.emission_enabled = true; cyan_mat.emission = Color(0.15, 0.96, 1.0); cyan_mat.emission_energy_multiplier = 2.0
+	var lime_mat: StandardMaterial3D = _mat(Color(0.58, 1.0, 0.22, 0.82), 0.15, 0.0)
+	lime_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	lime_mat.emission_enabled = true; lime_mat.emission = Color(0.52, 1.0, 0.18); lime_mat.emission_energy_multiplier = 2.2
+	# Twin electric-cyan/lime speed-ribbons streaming aft from hull sides + fizzy bubble spheres
+	for sx: float in [-0.78, 0.78]:
+		var rib: MeshInstance3D = _add(_drink_trail, _cyl(0.03, 0.14, 2.8, 8), cyan_mat, Vector3(sx, 0.34, 1.45), Vector3(PI * 0.5, 0.0, 0.0))
+		rib.scale = Vector3(1.0, 1.0, 0.65)
+		_add(_drink_trail, _cyl(0.02, 0.10, 2.2, 8), lime_mat, Vector3(sx * 0.75, 0.52, 1.15), Vector3(PI * 0.5, 0.0, 0.0))
+	for bi: int in range(6):
+		var bx: float = (-0.55 if bi % 2 == 0 else 0.55) * (0.7 + 0.3 * float(bi % 3))
+		var bz: float = 0.6 + float(bi) * 0.42
+		var by: float = 0.28 + float(bi % 3) * 0.16
+		_add(_drink_trail, _sphere(0.11, 8), lime_mat if bi % 2 == 0 else cyan_mat, Vector3(bx, by, bz))
 
 func _build_water_cannon() -> void:
 	_water_cannon = Node3D.new()

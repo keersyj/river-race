@@ -174,7 +174,7 @@ func _test_powerups_hook_anchor_and_stat_boosts() -> void:
 	var b_cd: Dictionary = {}
 	var m_cd: Dictionary = {}
 	PowerUpResolver.step_world(st_dict, {1: VesselInput.new()}, sm_dict, river, b_cd, m_cd, DT)
-	_check(s1.held_item == int(b0["item_id"]) and b_cd.has(0), "running through buoy grants power-up & starts respawn cooldown")
+	_check(s1.held_item != VesselState.ITEM_NONE and VesselState.V040_ITEMS.has(s1.held_item) and b_cd.has(0), "running through buoy grants power-up & starts respawn cooldown")
 
 	# 5B. Hook attach, pull, paddling blocks clear, stopping + holding Clear for 2.5s removes it!
 	var a: VesselState = VesselSimulation.make_initial_state(1, river.point_at(40.0, 0.0), 0.0, river)

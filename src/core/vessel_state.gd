@@ -1,12 +1,12 @@
 ## Authoritative simulation state of one vessel at one tick. Used for prediction,
 ## reconciliation, snapshots and remote interpolation.
-## Wire format (little-endian, fixed 89 bytes):
+## Wire format (little-endian, fixed 91 bytes):
 ##   71-byte Sprint 0 core + 15 compact u8 fields for v0.2.0 + 3 compact u8 fields for v0.3.0
-##   (underwater dive timer, peak air height, and dive-dodge popup timer).
+##   + 2 compact u8 fields for v0.4.0 (2-slot FIFO power-up queue, 4-bit item IDs, cannon salvo state).
 class_name VesselState
 extends RefCounted
 
-const SERIALIZED_SIZE: int = 89
+const SERIALIZED_SIZE: int = 91
 
 const _FLAG_CAPSIZED: int = 1
 
@@ -27,7 +27,11 @@ const LANDING_NONE: int = 0
 const LANDING_CLEAN: int = 1
 const LANDING_SKEW: int = 2
 
-## Power-up item types.
+## Power-up item types (4-bit IDs 0..15).
+## v0.4.0 active 6-item set:
+##   ITEM_ANCHOR, ITEM_CANNON, ITEM_HUMPBACK_WHALE, ITEM_SHARK_ATTACK,
+##   ITEM_OUTBOARD_MOTOR, ITEM_ENERGY_DRINK.
+## Legacy IDs (ITEM_HOOK, ITEM_BOOST_*, ITEM_WATER_CANNON) are preserved for older test compatibility.
 const ITEM_NONE: int = 0
 const ITEM_HOOK: int = 1
 const ITEM_ANCHOR: int = 2
@@ -35,6 +39,20 @@ const ITEM_BOOST_SPEED: int = 3
 const ITEM_BOOST_MANOEUVRE: int = 4
 const ITEM_BOOST_MASS: int = 5
 const ITEM_WATER_CANNON: int = 6
+const ITEM_CANNON: int = 7
+const ITEM_HUMPBACK_WHALE: int = 8
+const ITEM_SHARK_ATTACK: int = 9
+const ITEM_OUTBOARD_MOTOR: int = 10
+const ITEM_ENERGY_DRINK: int = 11
+
+const V040_ITEMS: Array[int] = [
+	ITEM_ANCHOR,
+	ITEM_CANNON,
+	ITEM_HUMPBACK_WHALE,
+	ITEM_SHARK_ATTACK,
+	ITEM_OUTBOARD_MOTOR,
+	ITEM_ENERGY_DRINK,
+]
 
 var tick: int = 0
 var peer_id: int = 0
@@ -91,13 +109,19 @@ var last_landing_result: int = LANDING_NONE
 ## Seconds remaining to show the landing result popup.
 var landing_popup_timer: float = 0.0
 
-# --- v0.2.0: Power-Ups, Hook, Anchor & River Mines ---
-## Currently held item (ITEM_NONE..ITEM_BOOST_MASS).
+# --- v0.2.0 / v0.4.0: 2-Slot FIFO Power-Ups, Cannon Salvo, Outboard Motor, Energy Drink, Anchor & Mines ---
+## Primary power-up slot (Slot 1 — BIGGER on HUD, ALWAYS used first).
 var held_item: int = ITEM_NONE
-## Active self stat-boost type (ITEM_BOOST_SPEED / MANOEUVRE / MASS, or ITEM_NONE).
+## Secondary queued power-up slot (Slot 2 — SMALLER on HUD, promotes to Slot 1 when Slot 1 is fired).
+var held_item_slot2: int = ITEM_NONE
+## Active self stat-boost type (ITEM_OUTBOARD_MOTOR / ITEM_ENERGY_DRINK / legacy ITEM_BOOST_*, or ITEM_NONE).
 var active_boost_type: int = ITEM_NONE
 ## Seconds remaining on active stat boost.
 var active_boost_timer: float = 0.0
+## Remaining cannonballs to fire in the active 5-shot Cannon salvo (0..4 after initial shot).
+var cannon_shots_left: int = 0
+## Seconds until next cannonball fires in the active salvo (1.0 s gap between shots).
+var cannon_shot_cooldown: float = 0.0
 ## Peer ID this vessel has hooked onto (pulling toward them); 0 = none.
 var hook_target_peer: int = 0
 ## Peer ID that currently has a hook attached to THIS vessel; 0 = none.
@@ -113,14 +137,14 @@ var clear_progress: float = 0.0
 ## Cooldown / feedback timer (seconds) after hitting a floating river mine.
 var mine_hit_timer: float = 0.0
 
-# --- v0.3.0: Hold-Jump Underwater Dive & Timed Hook/Anchor Dodge ---
+# --- v0.3.0: Hold-Jump Underwater Dive & Timed Dive Dodge ---
 ## True while gliding underwater after holding Jump on landing.
 var submerged: bool = false
 ## Seconds remaining underwater.
 var submerge_timer: float = 0.0
 ## Peak height above water reached in the current jump or waterfall drop (metres).
 var peak_air_height: float = 0.0
-## Item just dodged underwater (ITEM_HOOK or ITEM_ANCHOR, or ITEM_NONE).
+## Item just dodged underwater (ITEM_HUMPBACK_WHALE, ITEM_SHARK_ATTACK, ITEM_ANCHOR, ITEM_CANNON, etc.).
 var dodge_popup_item: int = ITEM_NONE
 ## Seconds remaining to show the DIVE DODGE HUD banner.
 var dodge_popup_timer: float = 0.0
@@ -131,9 +155,33 @@ var bump_skid_timer: float = 0.0
 ## Signed roll torque intensity applied as the knocked boat violently decelerates against water.
 var bump_decel_torque: float = 0.0
 
-# --- v0.3.3: Bow Water Cannon (blinds rival with soaking water blast) ---
+# --- v0.3.3: Bow Water Cannon (legacy) ---
 var water_cannon_timer: float = 0.0
 var water_blind_timer: float = 0.0
+
+## Returns true if at least one of the two FIFO power-up slots is empty.
+func has_free_item_slot() -> bool:
+	return held_item == ITEM_NONE or held_item_slot2 == ITEM_NONE
+
+## Adds a picked-up power-up to the first available FIFO slot (Slot 1, then Slot 2).
+## Returns true if stored, false if both slots are already full.
+func enqueue_item(item_id: int) -> bool:
+	if item_id == ITEM_NONE:
+		return false
+	if held_item == ITEM_NONE:
+		held_item = item_id
+		return true
+	if held_item_slot2 == ITEM_NONE:
+		held_item_slot2 = item_id
+		return true
+	return false
+
+## Consumes Slot 1 and immediately shifts Slot 2 into Slot 1 (strict FIFO — player cannot choose Slot 2).
+func consume_primary_item() -> int:
+	var used: int = held_item
+	held_item = held_item_slot2
+	held_item_slot2 = ITEM_NONE
+	return used
 
 static func item_display_name(item_id: int) -> String:
 	match item_id:
@@ -143,7 +191,40 @@ static func item_display_name(item_id: int) -> String:
 		ITEM_BOOST_MANOEUVRE: return "TURBO CARVE"
 		ITEM_BOOST_MASS: return "HEAVY RAM"
 		ITEM_WATER_CANNON: return "WATER CANNON"
+		ITEM_CANNON: return "CANNON"
+		ITEM_HUMPBACK_WHALE: return "HUMPBACK WHALE"
+		ITEM_SHARK_ATTACK: return "SHARK ATTACK"
+		ITEM_OUTBOARD_MOTOR: return "OUTBOARD MOTOR"
+		ITEM_ENERGY_DRINK: return "ENERGY DRINK"
 		_: return "NONE"
+
+static func item_short_name(item_id: int) -> String:
+	match item_id:
+		ITEM_ANCHOR: return "ANCHOR"
+		ITEM_CANNON: return "CANNON"
+		ITEM_HUMPBACK_WHALE: return "WHALE"
+		ITEM_SHARK_ATTACK: return "SHARK"
+		ITEM_OUTBOARD_MOTOR: return "MOTOR"
+		ITEM_ENERGY_DRINK: return "DRINK"
+		ITEM_HOOK: return "HOOK"
+		ITEM_WATER_CANNON: return "W.CANNON"
+		ITEM_BOOST_SPEED: return "SPEED"
+		ITEM_BOOST_MANOEUVRE: return "CARVE"
+		ITEM_BOOST_MASS: return "RAM"
+		_: return "EMPTY"
+
+static func item_color(item_id: int) -> Color:
+	match item_id:
+		ITEM_ANCHOR: return Color(1.0, 0.56, 0.18)
+		ITEM_CANNON: return Color(0.96, 0.78, 0.24)
+		ITEM_HUMPBACK_WHALE: return Color(0.32, 0.80, 1.0)
+		ITEM_SHARK_ATTACK: return Color(1.0, 0.28, 0.28)
+		ITEM_OUTBOARD_MOTOR: return Color(0.24, 0.98, 0.50)
+		ITEM_ENERGY_DRINK: return Color(0.66, 0.98, 0.28)
+		ITEM_BOOST_SPEED: return Color(0.22, 0.98, 0.38)
+		ITEM_BOOST_MANOEUVRE: return Color(0.84, 0.32, 1.0)
+		ITEM_BOOST_MASS: return Color(1.0, 0.82, 0.12)
+		_: return Color(0.65, 0.78, 0.84)
 
 static func trick_display_name(t_type: int) -> String:
 	match t_type:
@@ -183,8 +264,11 @@ func duplicate_state() -> VesselState:
 	s.last_landing_result = last_landing_result
 	s.landing_popup_timer = landing_popup_timer
 	s.held_item = held_item
+	s.held_item_slot2 = held_item_slot2
 	s.active_boost_type = active_boost_type
 	s.active_boost_timer = active_boost_timer
+	s.cannon_shots_left = cannon_shots_left
+	s.cannon_shot_cooldown = cannon_shot_cooldown
 	s.hook_target_peer = hook_target_peer
 	s.hooked_by_peer = hooked_by_peer
 	s.hook_timer = hook_timer
@@ -207,12 +291,12 @@ static func lerp_state(a: VesselState, b: VesselState, t: float) -> VesselState:
 	var s: VesselState = VesselState.new()
 	var pick_b: bool = t >= 0.5
 	s.tick = b.tick if pick_b else a.tick
-	s.peer_id = a.peer_id
+	s.peer_id = b.peer_id
 	s.position = a.position.lerp(b.position, t)
 	s.velocity = a.velocity.lerp(b.velocity, t)
 	s.yaw = lerp_angle(a.yaw, b.yaw, t)
 	s.yaw_rate = lerpf(a.yaw_rate, b.yaw_rate, t)
-	s.roll = lerp_angle(a.roll, b.roll, t)
+	s.roll = lerpf(a.roll, b.roll, t)
 	s.roll_rate = lerpf(a.roll_rate, b.roll_rate, t)
 	s.capsized = b.capsized if pick_b else a.capsized
 	s.capsize_timer = lerpf(a.capsize_timer, b.capsize_timer, t)
@@ -235,8 +319,11 @@ static func lerp_state(a: VesselState, b: VesselState, t: float) -> VesselState:
 	s.last_landing_result = b.last_landing_result if pick_b else a.last_landing_result
 	s.landing_popup_timer = lerpf(a.landing_popup_timer, b.landing_popup_timer, t)
 	s.held_item = b.held_item if pick_b else a.held_item
+	s.held_item_slot2 = b.held_item_slot2 if pick_b else a.held_item_slot2
 	s.active_boost_type = b.active_boost_type if pick_b else a.active_boost_type
 	s.active_boost_timer = lerpf(a.active_boost_timer, b.active_boost_timer, t)
+	s.cannon_shots_left = b.cannon_shots_left if pick_b else a.cannon_shots_left
+	s.cannon_shot_cooldown = lerpf(a.cannon_shot_cooldown, b.cannon_shot_cooldown, t)
 	s.hook_target_peer = b.hook_target_peer if pick_b else a.hook_target_peer
 	s.hooked_by_peer = b.hooked_by_peer if pick_b else a.hooked_by_peer
 	s.hook_timer = lerpf(a.hook_timer, b.hook_timer, t)
@@ -298,10 +385,9 @@ func serialize() -> PackedByteArray:
 	buf.put_u8(_enc_u8(trick_progress, 1.0))
 	buf.put_u8(_enc_u8(landing_boost_timer, 5.0))
 	buf.put_u8(_enc_u8(landing_popup_timer, 3.0))
-	var item_packed: int = (clampi(held_item, 0, 7) & 0x07) \
-		| ((clampi(active_boost_type, 0, 7) & 0x07) << 3) \
-		| ((clampi(dodge_popup_item, 0, 3) & 0x03) << 6)
-	buf.put_u8(item_packed)
+	var slots_packed: int = (clampi(held_item, 0, 15) & 0x0F) \
+		| ((clampi(held_item_slot2, 0, 15) & 0x0F) << 4)
+	buf.put_u8(slots_packed)
 	buf.put_u8(_enc_u8(active_boost_timer, 12.0))
 	buf.put_u8(clampi(hook_target_peer, 0, 255))
 	buf.put_u8(clampi(hooked_by_peer, 0, 255))
@@ -313,6 +399,13 @@ func serialize() -> PackedByteArray:
 	buf.put_u8(_enc_u8(submerge_timer, 4.0))
 	buf.put_u8(_enc_u8(peak_air_height, 25.0))
 	buf.put_u8(_enc_u8(dodge_popup_timer, 3.0))
+	# 2 compact v0.4.0 bytes (active_boost_type + dodge_popup_item; cannon salvo state)
+	var boost_dodge_packed: int = (clampi(active_boost_type, 0, 15) & 0x0F) \
+		| ((clampi(dodge_popup_item, 0, 15) & 0x0F) << 4)
+	buf.put_u8(boost_dodge_packed)
+	var cd_q: int = clampi(int(round(clampf(cannon_shot_cooldown / 1.5, 0.0, 1.0) * 31.0)), 0, 31)
+	var cannon_packed: int = (clampi(cannon_shots_left, 0, 7) & 0x07) | ((cd_q & 0x1F) << 3)
+	buf.put_u8(cannon_packed)
 	return buf.data_array
 
 static func deserialize(bytes: PackedByteArray) -> VesselState:
@@ -355,10 +448,9 @@ static func deserialize(bytes: PackedByteArray) -> VesselState:
 	s.trick_progress = _dec_u8(buf.get_u8(), 1.0)
 	s.landing_boost_timer = _dec_u8(buf.get_u8(), 5.0)
 	s.landing_popup_timer = _dec_u8(buf.get_u8(), 3.0)
-	var ip: int = buf.get_u8()
-	s.held_item = ip & 0x07
-	s.active_boost_type = (ip >> 3) & 0x07
-	s.dodge_popup_item = (ip >> 6) & 0x03
+	var sp: int = buf.get_u8()
+	s.held_item = sp & 0x0F
+	s.held_item_slot2 = (sp >> 4) & 0x0F
 	s.active_boost_timer = _dec_u8(buf.get_u8(), 12.0)
 	s.hook_target_peer = buf.get_u8()
 	s.hooked_by_peer = buf.get_u8()
@@ -369,6 +461,12 @@ static func deserialize(bytes: PackedByteArray) -> VesselState:
 	s.submerge_timer = _dec_u8(buf.get_u8(), 4.0)
 	s.peak_air_height = _dec_u8(buf.get_u8(), 25.0)
 	s.dodge_popup_timer = _dec_u8(buf.get_u8(), 3.0)
+	var bd: int = buf.get_u8()
+	s.active_boost_type = bd & 0x0F
+	s.dodge_popup_item = (bd >> 4) & 0x0F
+	var cp: int = buf.get_u8()
+	s.cannon_shots_left = cp & 0x07
+	s.cannon_shot_cooldown = (float((cp >> 3) & 0x1F) / 31.0) * 1.5
 	return s
 
 func equals_approx(other: VesselState, tol: float = 0.001) -> bool:

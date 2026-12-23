@@ -131,20 +131,25 @@ const RAMP_SPECS: Array = [
 	[1640.0, 0.12, 3.8, 10.0, 9.6],
 ]
 
-## 12 Floating Power-Up Buoys: [s, signed_lat, radius_m, item_id]
+## 16 Floating Power-Up Buoys (+33% more frequent in v0.4.0; loot rolled by race rank):
+## [s, signed_lat, radius_m, display_item_id]
 const BUOY_SPECS: Array = [
-	[105.0, -0.28, 2.2, VesselState.ITEM_BOOST_SPEED],
-	[235.0, 0.30, 2.2, VesselState.ITEM_WATER_CANNON],
-	[375.0, -0.22, 2.2, VesselState.ITEM_ANCHOR],
-	[475.0, 0.18, 2.2, VesselState.ITEM_BOOST_MANOEUVRE],
-	[615.0, -0.25, 2.2, VesselState.ITEM_BOOST_MASS],
-	[745.0, 0.32, 2.2, VesselState.ITEM_WATER_CANNON],
-	[885.0, -0.18, 2.2, VesselState.ITEM_ANCHOR],
-	[1095.0, 0.24, 2.2, VesselState.ITEM_BOOST_SPEED],
-	[1175.0, -0.15, 2.2, VesselState.ITEM_BOOST_MANOEUVRE],
-	[1325.0, 0.22, 2.2, VesselState.ITEM_WATER_CANNON],
-	[1465.0, -0.28, 2.2, VesselState.ITEM_BOOST_MASS],
-	[1610.0, 0.20, 2.2, VesselState.ITEM_ANCHOR],
+	[85.0, -0.26, 2.2, VesselState.ITEM_ENERGY_DRINK],
+	[190.0, 0.28, 2.2, VesselState.ITEM_CANNON],
+	[295.0, -0.20, 2.2, VesselState.ITEM_ANCHOR],
+	[395.0, 0.22, 2.2, VesselState.ITEM_HUMPBACK_WHALE],
+	[495.0, -0.22, 2.2, VesselState.ITEM_OUTBOARD_MOTOR],
+	[605.0, 0.26, 2.2, VesselState.ITEM_SHARK_ATTACK],
+	[710.0, -0.24, 2.2, VesselState.ITEM_CANNON],
+	[815.0, 0.24, 2.2, VesselState.ITEM_ANCHOR],
+	[920.0, -0.18, 2.2, VesselState.ITEM_OUTBOARD_MOTOR],
+	[1035.0, 0.22, 2.2, VesselState.ITEM_HUMPBACK_WHALE],
+	[1140.0, -0.18, 2.2, VesselState.ITEM_ENERGY_DRINK],
+	[1245.0, 0.24, 2.2, VesselState.ITEM_SHARK_ATTACK],
+	[1350.0, -0.22, 2.2, VesselState.ITEM_CANNON],
+	[1455.0, 0.20, 2.2, VesselState.ITEM_OUTBOARD_MOTOR],
+	[1560.0, -0.20, 2.2, VesselState.ITEM_HUMPBACK_WHALE],
+	[1655.0, 0.18, 2.2, VesselState.ITEM_ANCHOR],
 ]
 
 ## 10 Floating Spiked River Mines: [s, signed_lat, radius_m]

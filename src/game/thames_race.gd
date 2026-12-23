@@ -113,6 +113,12 @@ var _shallow_toast_cd: float = 0.0
 var _bridge_announced: Dictionary = {}
 var _start_cue_played: bool = false
 
+# --- v0.4.0 Power-Up System Overhaul (active Cannonballs, Humpback Whales, Sharks) ---
+var powerup_entities: Dictionary = PowerUpResolver.create_entities_state()
+var _cannonball_nodes: Dictionary = {}   # entity_id -> Node3D
+var _whale_nodes: Dictionary = {}        # entity_id -> Node3D
+var _shark_nodes: Dictionary = {}        # entity_id -> Node3D
+
 ## v0.3.8: false until the course, racers, audio and HUD are built. When the Main Menu hands over
 ## its launch overlay, the build is spread across frames so the overlay keeps animating.
 var race_built: bool = false
@@ -432,7 +438,8 @@ func _net_sim_step(st: VesselState, inp: VesselInput, _tick: int) -> VesselState
 	return nxt
 
 func _net_post_step(active_states: Dictionary, tick_inputs: Dictionary, _tick: int) -> void:
-	PowerUpResolver.step_world(active_states, tick_inputs, net_session.stats, river, buoy_cooldowns, mine_cooldowns, GameConfig.TICK_DT)
+	PowerUpResolver.step_world(active_states, tick_inputs, net_session.stats, river, buoy_cooldowns, mine_cooldowns, GameConfig.TICK_DT, powerup_entities)
+	_handle_powerup_events(net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1)
 
 func _on_bump_occurred(_tick: int, evs: Array[BumpEvent]) -> void:
 	var local_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
@@ -697,14 +704,14 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 		_mute_btn = m_btn
 		tr_panel.offset_left -= 76
 
-	# Bottom-left: Power-Up Item Slot + Active Boost Timer
+	# Bottom-left: v0.4.0 Two-Slot FIFO Power-Up Queue (BIGGER Primary Slot 1 + SMALLER Queued Slot 2)
 	var bl_panel: PanelContainer = PanelContainer.new()
 	bl_panel.anchor_left = 0.0
 	bl_panel.anchor_top = 1.0
 	bl_panel.anchor_bottom = 1.0
 	bl_panel.offset_left = 16
-	bl_panel.offset_right = 270
-	bl_panel.offset_top = -94
+	bl_panel.offset_right = 332
+	bl_panel.offset_top = -124
 	bl_panel.offset_bottom = -14
 	bl_panel.add_theme_stylebox_override(&"panel", _hud_box_style())
 	root.add_child(bl_panel)
@@ -714,20 +721,98 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 	bl_panel.add_child(bl_v)
 
 	var item_hdr: Label = Label.new()
-	item_hdr.text = "POWER-UP  [%s]" % item_key
-	item_hdr.add_theme_font_size_override(&"font_size", 12)
+	item_hdr.text = "POWER-UPS  [%s]  (FIFO)" % item_key
+	item_hdr.add_theme_font_size_override(&"font_size", 11)
 	item_hdr.add_theme_color_override(&"font_color", Color(0.70, 0.90, 0.98))
 	bl_v.add_child(item_hdr)
 
+	var slots_row: HBoxContainer = HBoxContainer.new()
+	slots_row.add_theme_constant_override(&"separation", 8)
+	slots_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	bl_v.add_child(slots_row)
+
+	# Slot 1 (Primary — BIGGER card, always used next!)
+	var slot1_panel: PanelContainer = PanelContainer.new()
+	slot1_panel.name = "PowerUpSlot1"
+	slot1_panel.custom_minimum_size = Vector2(182, 58)
+	var slot1_style: StyleBoxFlat = StyleBoxFlat.new()
+	slot1_style.bg_color = Color(0.06, 0.14, 0.22, 0.92)
+	slot1_style.border_color = Color(1.0, 0.88, 0.28, 0.90)
+	slot1_style.set_border_width_all(2)
+	slot1_style.set_corner_radius_all(8)
+	slot1_style.set_content_margin_all(6)
+	slot1_panel.add_theme_stylebox_override(&"panel", slot1_style)
+	slots_row.add_child(slot1_panel)
+
+	var s1_h: HBoxContainer = HBoxContainer.new()
+	s1_h.add_theme_constant_override(&"separation", 6)
+	slot1_panel.add_child(s1_h)
+
+	var slot1_icon: PowerUpIcon = PowerUpIcon.new()
+	slot1_icon.custom_minimum_size = Vector2(40, 40)
+	s1_h.add_child(slot1_icon)
+
+	var s1_v: VBoxContainer = VBoxContainer.new()
+	s1_v.add_theme_constant_override(&"separation", 1)
+	s1_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s1_h.add_child(s1_v)
+
+	var s1_tag: Label = Label.new()
+	s1_tag.text = "NEXT"
+	s1_tag.add_theme_font_size_override(&"font_size", 10)
+	s1_tag.add_theme_color_override(&"font_color", Color(1.0, 0.90, 0.42))
+	s1_v.add_child(s1_tag)
+
 	var item_lbl: Label = Label.new()
-	item_lbl.text = "NONE  (Hit Glowing Buoys!)"
-	item_lbl.add_theme_font_size_override(&"font_size", 17)
-	item_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.92, 0.35))
-	bl_v.add_child(item_lbl)
+	item_lbl.text = "EMPTY"
+	item_lbl.add_theme_font_size_override(&"font_size", 14)
+	item_lbl.add_theme_color_override(&"font_color", Color(0.65, 0.78, 0.84))
+	s1_v.add_child(item_lbl)
+
+	# Slot 2 (Secondary — SMALLER card beside Slot 1, shifts into Slot 1 when fired!)
+	var slot2_wrap: VBoxContainer = VBoxContainer.new()
+	slot2_wrap.alignment = BoxContainer.ALIGNMENT_END
+	slots_row.add_child(slot2_wrap)
+
+	var slot2_panel: PanelContainer = PanelContainer.new()
+	slot2_panel.name = "PowerUpSlot2"
+	slot2_panel.custom_minimum_size = Vector2(106, 44)
+	var slot2_style: StyleBoxFlat = StyleBoxFlat.new()
+	slot2_style.bg_color = Color(0.05, 0.11, 0.18, 0.84)
+	slot2_style.border_color = Color(0.38, 0.58, 0.70, 0.65)
+	slot2_style.set_border_width_all(1)
+	slot2_style.set_corner_radius_all(7)
+	slot2_style.set_content_margin_all(4)
+	slot2_panel.add_theme_stylebox_override(&"panel", slot2_style)
+	slot2_wrap.add_child(slot2_panel)
+
+	var s2_h: HBoxContainer = HBoxContainer.new()
+	s2_h.add_theme_constant_override(&"separation", 4)
+	slot2_panel.add_child(s2_h)
+
+	var slot2_icon: PowerUpIcon = PowerUpIcon.new()
+	slot2_icon.custom_minimum_size = Vector2(26, 26)
+	s2_h.add_child(slot2_icon)
+
+	var s2_v: VBoxContainer = VBoxContainer.new()
+	s2_v.add_theme_constant_override(&"separation", 0)
+	s2_h.add_child(s2_v)
+
+	var s2_tag: Label = Label.new()
+	s2_tag.text = "2ND"
+	s2_tag.add_theme_font_size_override(&"font_size", 9)
+	s2_tag.add_theme_color_override(&"font_color", Color(0.65, 0.80, 0.90))
+	s2_v.add_child(s2_tag)
+
+	var item2_lbl: Label = Label.new()
+	item2_lbl.text = "EMPTY"
+	item2_lbl.add_theme_font_size_override(&"font_size", 11)
+	item2_lbl.add_theme_color_override(&"font_color", Color(0.55, 0.68, 0.76))
+	s2_v.add_child(item2_lbl)
 
 	var active_boost_lbl: Label = Label.new()
 	active_boost_lbl.text = ""
-	active_boost_lbl.add_theme_font_size_override(&"font_size", 13)
+	active_boost_lbl.add_theme_font_size_override(&"font_size", 12)
 	active_boost_lbl.add_theme_color_override(&"font_color", Color(0.30, 0.96, 0.65))
 	bl_v.add_child(active_boost_lbl)
 
@@ -913,6 +998,13 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 		"tilt_bar": t_pair[0],
 		"tilt_fill": t_pair[1],
 		"item_lbl": item_lbl,
+		"item2_lbl": item2_lbl,
+		"slot1_panel": slot1_panel,
+		"slot1_style": slot1_style,
+		"slot1_icon": slot1_icon,
+		"slot2_panel": slot2_panel,
+		"slot2_style": slot2_style,
+		"slot2_icon": slot2_icon,
 		"active_boost_lbl": active_boost_lbl,
 		"action_panel": action_panel,
 		"action_lbl": action_lbl,
@@ -1218,8 +1310,9 @@ func _step_local_tick() -> void:
 		states[id] = nxt
 		wakes.record(nxt, v_stats)
 
-	# 2. Power-up buoys, item activations, Hook tow-rope pull, and mine visual cooldowns
-	PowerUpResolver.step_world(states, tick_inputs, stats_map, river, buoy_cooldowns, mine_cooldowns, GameConfig.TICK_DT)
+	# 2. Power-up buoys, 2-slot activations, 5-shot Cannon, Whale & Shark homing, and mine cooldowns
+	PowerUpResolver.step_world(states, tick_inputs, stats_map, river, buoy_cooldowns, mine_cooldowns, GameConfig.TICK_DT, powerup_entities)
+	_handle_powerup_events(1)
 
 	# 3. Resolve pairwise stochastic boat-to-boat bumps
 	for i: int in range(ids.size()):
@@ -1306,6 +1399,7 @@ func _sync_visuals_and_cameras(cam_lerp: float) -> void:
 	if river_mesh != null and river_mesh.has_method(&"update_props"):
 		river_mesh.call(&"update_props", race_elapsed, buoy_cooldowns, mine_cooldowns)
 	_sync_hook_ropes(active)
+	_sync_powerup_entities()
 
 	var p1_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
 	_poll_camera_toggles(cam_lerp)
@@ -1319,6 +1413,117 @@ func _sync_visuals_and_cameras(cam_lerp: float) -> void:
 		river_mesh.call(&"update_tidal_bore", sim_tick, race_elapsed)
 	_update_minimap(active, p1_id)
 	_update_sfx(get_process_delta_time(), active, p1_id)
+
+func _incoming_creature_warning(pid: int, st: VesselState) -> String:
+	if st.capsized or st.finished:
+		return ""
+	for sh_var: Variant in powerup_entities.get("sharks", []):
+		var sh: Dictionary = sh_var
+		if int(sh.get("target_peer", 0)) == pid and not (sh.get("dodged_peers", {}) as Dictionary).has(pid):
+			var dist: float = (sh.get("pos", Vector3.ZERO) as Vector3).distance_to(st.position)
+			if dist <= 220.0:
+				return "SHARK INCOMING (%dm)! DIVE [SPACE]!" % int(round(dist))
+	for w_var: Variant in powerup_entities.get("whales", []):
+		var w: Dictionary = w_var
+		if int(w.get("target_peer", 0)) == pid and not (w.get("dodged_peers", {}) as Dictionary).has(pid):
+			var dist_w: float = (w.get("pos", Vector3.ZERO) as Vector3).distance_to(st.position)
+			if dist_w <= 200.0:
+				return "WHALE INCOMING (%dm)! DIVE [SPACE]!" % int(round(dist_w))
+	return ""
+
+func _handle_powerup_events(local_id: int) -> void:
+	var evs: Array = powerup_entities.get("events", [])
+	if evs.is_empty():
+		return
+	for ev_var: Variant in evs:
+		var ev: Dictionary = ev_var
+		var kind: String = str(ev.get("kind", ""))
+		var pid: int = int(ev.get("peer_id", 0))
+		var tid: int = int(ev.get("target_peer", 0))
+		var involves_local: bool = (pid == local_id) or (tid == local_id)
+		if kind == "cannon_fire":
+			if visuals.has(pid):
+				(visuals[pid] as VesselVisual).trigger_cannon_flash()
+			if sfx_manager != null and involves_local:
+				sfx_manager.play("mine_explode", 0.72, true)
+		elif kind == "cannon_hit" or kind == "whale_hit" or kind == "shark_hit":
+			if visuals.has(tid):
+				(visuals[tid] as VesselVisual).trigger_splash(1.85)
+			if sfx_manager != null and involves_local:
+				sfx_manager.play("splash_big", 1.35, true)
+		elif kind == "whale_spawn" or kind == "shark_spawn":
+			if sfx_manager != null and involves_local:
+				sfx_manager.play("splash_big", 1.10, true)
+		elif kind == "whale_dodge" or kind == "shark_dodge" or kind == "cannon_dodge":
+			if sfx_manager != null and tid == local_id:
+				sfx_manager.play("dive_dodge", 0.92, false)
+		elif kind == "motor_start":
+			if sfx_manager != null and pid == local_id:
+				sfx_manager.play("boost_whoosh", 0.95, true)
+		elif kind == "drink_start":
+			if sfx_manager != null and pid == local_id:
+				sfx_manager.play("boost_whoosh", 0.70, true)
+
+func _sync_powerup_entities() -> void:
+	# 1. Cannonballs
+	var live_balls: Dictionary = {}
+	for b_var: Variant in powerup_entities.get("cannonballs", []):
+		var b: Dictionary = b_var
+		var eid: int = int(b["id"])
+		live_balls[eid] = true
+		var node: Node3D = _cannonball_nodes.get(eid, null)
+		if node == null:
+			node = PowerUpVisuals.build_cannonball()
+			add_child(node)
+			_cannonball_nodes[eid] = node
+		var dir_b: Vector3 = b["dir"]
+		node.position = b["pos"]
+		node.rotation = Vector3(0.0, atan2(-dir_b.x, -dir_b.z), 0.0)
+	for old_b: Variant in _cannonball_nodes.keys():
+		if not live_balls.has(old_b):
+			(_cannonball_nodes[old_b] as Node3D).queue_free()
+			_cannonball_nodes.erase(old_b)
+
+	# 2. Humpback Whales
+	var live_whales: Dictionary = {}
+	for w_var: Variant in powerup_entities.get("whales", []):
+		var w: Dictionary = w_var
+		var wid: int = int(w["id"])
+		live_whales[wid] = true
+		var wnode: Node3D = _whale_nodes.get(wid, null)
+		if wnode == null:
+			wnode = PowerUpVisuals.build_humpback_whale()
+			add_child(wnode)
+			_whale_nodes[wid] = wnode
+		var wpos: Vector3 = w["pos"]
+		var bob: float = sin(race_elapsed * 4.8 + float(wid)) * 0.24
+		wnode.position = Vector3(wpos.x, wpos.y + bob, wpos.z)
+		wnode.rotation = Vector3(sin(race_elapsed * 4.8 + float(wid)) * 0.10, float(w.get("yaw", 0.0)), 0.0)
+		PowerUpVisuals.animate_whale(wnode, race_elapsed + float(wid))
+	for old_w: Variant in _whale_nodes.keys():
+		if not live_whales.has(old_w):
+			(_whale_nodes[old_w] as Node3D).queue_free()
+			_whale_nodes.erase(old_w)
+
+	# 3. Great White Sharks
+	var live_sharks: Dictionary = {}
+	for sh_var: Variant in powerup_entities.get("sharks", []):
+		var sh: Dictionary = sh_var
+		var sid: int = int(sh["id"])
+		live_sharks[sid] = true
+		var snode: Node3D = _shark_nodes.get(sid, null)
+		if snode == null:
+			snode = PowerUpVisuals.build_shark()
+			add_child(snode)
+			_shark_nodes[sid] = snode
+		var spos: Vector3 = sh["pos"]
+		snode.position = Vector3(spos.x, spos.y + sin(race_elapsed * 9.0 + float(sid)) * 0.08, spos.z)
+		snode.rotation = Vector3(0.0, float(sh.get("yaw", 0.0)), sin(race_elapsed * 14.0) * 0.06)
+		PowerUpVisuals.animate_shark(snode, race_elapsed + float(sid))
+	for old_s: Variant in _shark_nodes.keys():
+		if not live_sharks.has(old_s):
+			(_shark_nodes[old_s] as Node3D).queue_free()
+			_shark_nodes.erase(old_s)
 
 func _sync_hook_ropes(active: Dictionary) -> void:
 	var live_hookers: Dictionary = {}
@@ -1603,20 +1808,49 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 		s_lbl.add_theme_color_override(&"font_color", Color(0.45, 0.95, 1.0))
 		s_fill.bg_color = Color(0.15, 0.88, 1.0, 1.0) if st.stamina > 30.0 else Color(0.96, 0.68, 0.16, 1.0)
 
-	# Power-Up Slot + Active Boost
+	# v0.4.0 Two-Slot FIFO Power-Up Queue (Slot 1 BIGGER primary + Slot 2 SMALLER queued)
 	var item_lbl: Label = hud["item_lbl"]
+	var s1_icon: PowerUpIcon = hud["slot1_icon"]
+	var s1_style: StyleBoxFlat = hud["slot1_style"]
+	s1_icon.item_id = st.held_item
 	if st.held_item != VesselState.ITEM_NONE:
+		var c1: Color = VesselState.item_color(st.held_item)
 		item_lbl.text = VesselState.item_display_name(st.held_item)
-		item_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.92, 0.30))
+		item_lbl.add_theme_color_override(&"font_color", c1)
+		s1_style.border_color = c1
 	else:
-		item_lbl.text = "EMPTY  (Hit Buoys)"
+		item_lbl.text = "EMPTY"
 		item_lbl.add_theme_color_override(&"font_color", Color(0.65, 0.78, 0.84))
+		s1_style.border_color = Color(0.32, 0.50, 0.62, 0.70)
+
+	var item2_lbl: Label = hud["item2_lbl"]
+	var s2_icon: PowerUpIcon = hud["slot2_icon"]
+	var s2_style: StyleBoxFlat = hud["slot2_style"]
+	s2_icon.item_id = st.held_item_slot2
+	if st.held_item_slot2 != VesselState.ITEM_NONE:
+		var c2: Color = VesselState.item_color(st.held_item_slot2)
+		item2_lbl.text = VesselState.item_short_name(st.held_item_slot2)
+		item2_lbl.add_theme_color_override(&"font_color", c2.lerp(Color.WHITE, 0.15))
+		s2_style.border_color = Color(c2.r, c2.g, c2.b, 0.80)
+	else:
+		item2_lbl.text = "EMPTY"
+		item2_lbl.add_theme_color_override(&"font_color", Color(0.50, 0.62, 0.70))
+		s2_style.border_color = Color(0.28, 0.42, 0.52, 0.50)
 
 	var ab_lbl: Label = hud["active_boost_lbl"]
-	if st.active_boost_type != VesselState.ITEM_NONE and st.active_boost_timer > 0.0:
+	var incoming_threat: String = _incoming_creature_warning(pid, st)
+	if not incoming_threat.is_empty():
+		ab_lbl.text = incoming_threat
+		ab_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.34, 0.28) if int(race_elapsed * 8.0) % 2 == 0 else Color(1.0, 0.88, 0.30))
+	elif st.cannon_shots_left > 0:
+		ab_lbl.text = "CANNON SALVO: %d SHOT%s LEFT" % [st.cannon_shots_left, "S" if st.cannon_shots_left > 1 else ""]
+		ab_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.82, 0.28))
+	elif st.active_boost_type != VesselState.ITEM_NONE and st.active_boost_timer > 0.0:
 		ab_lbl.text = "ACTIVE: %s (%.1fs)" % [VesselState.item_display_name(st.active_boost_type), st.active_boost_timer]
+		ab_lbl.add_theme_color_override(&"font_color", VesselState.item_color(st.active_boost_type))
 	elif st.hook_target_peer > 0:
 		ab_lbl.text = "HOOK PULLING RIVAL!"
+		ab_lbl.add_theme_color_override(&"font_color", Color(0.30, 0.96, 0.65))
 	else:
 		ab_lbl.text = ""
 
@@ -1669,7 +1903,7 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 	var act_lbl: Label = hud["action_lbl"]
 	if st.dodge_popup_timer > 0.0 and st.dodge_popup_item != VesselState.ITEM_NONE:
 		act_panel.visible = true
-		var d_name: String = "Water Cannon" if st.dodge_popup_item == VesselState.ITEM_WATER_CANNON else ("Hook" if st.dodge_popup_item == VesselState.ITEM_HOOK else "Anchor")
+		var d_name: String = VesselState.item_display_name(st.dodge_popup_item)
 		act_lbl.text = "DIVE DODGE!  Dodged %s!" % d_name
 		act_lbl.add_theme_color_override(&"font_color", Color(0.35, 0.98, 1.0))
 	elif st.air_height > VesselSimulation.TRICK_MIN_HEIGHT and not st.capsized:
@@ -1880,6 +2114,7 @@ func _update_minimap(active: Dictionary, p1_id: int) -> void:
 			label = "P2"
 		racers.append({"peer_id": pid, "position": st.position, "yaw": st.yaw, "capsized": st.capsized, "local": local, "label": label, "hook_target": st.hook_target_peer, "anchored": st.anchored})
 	minimap.update_racers(racers)
+	minimap.set_hazards(powerup_entities.get("whales", []), powerup_entities.get("sharks", []))
 	minimap.set_bore_s(float(river.call(&"bore_s_at_tick", sim_tick)) if river.has_method(&"bore_s_at_tick") else -1.0)
 
 func _bore_warning_for(st: VesselState) -> String:
@@ -1983,7 +2218,7 @@ func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
 	if cur.is_paddling and not cur.capsized and not cur.submerged and cur.air_height <= 0.12:
 		if _paddle_sfx_cd <= 0.0:
 			sfx_manager.play_paddle_stroke()
-			var fast_pad: bool = cur.landing_boost_timer > 0.0 or cur.active_boost_type == VesselState.ITEM_BOOST_SPEED
+			var fast_pad: bool = cur.landing_boost_timer > 0.0 or cur.active_boost_type == VesselState.ITEM_BOOST_SPEED or cur.active_boost_type == VesselState.ITEM_OUTBOARD_MOTOR or cur.active_boost_type == VesselState.ITEM_ENERGY_DRINK
 			_paddle_sfx_cd = 0.30 if fast_pad else 0.44
 
 	if _prev_sfx_state == null:
@@ -2048,8 +2283,8 @@ func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
 		if visuals.has(1):
 			(visuals[1] as VesselVisual).trigger_splash(1.4)
 
-	# Power-up buoy collected — crisp celebratory ascending success chime!
-	if cur.held_item != VesselState.ITEM_NONE and cur.held_item != prev.held_item:
+	# Power-up buoy collected into Slot 1 or Slot 2 — crisp celebratory ascending success chime!
+	if (cur.held_item != VesselState.ITEM_NONE and cur.held_item != prev.held_item) or (cur.held_item_slot2 != VesselState.ITEM_NONE and cur.held_item_slot2 != prev.held_item_slot2):
 		sfx_manager.play("powerup_pickup", 1.30, false)
 
 	# Boost / Speed Surge / Clean Landing Boost whoosh
