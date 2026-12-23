@@ -1,7 +1,8 @@
 ## One player's controls for one simulation tick. Tiny fixed-size UDP packet (8 bytes).
 ## Wire format (little-endian):
 ##   u32 tick | i8 throttle | i8 steer | i8 lean | u8 flags
-##   flags: bit0 = boost, bit1 = drift, bit2 = hop, bit3 = use_item, bit4 = clear_held, bit5 = hop_held
+##   flags: bit0 = boost, bit1 = drift, bit2 = hop, bit3 = use_item, bit4 = clear_held, bit5 = hop_held,
+##   bit6 = backflip (v0.4.1: Backflip moved off Space/Jump onto its own key, B for P1)
 ## Axes are quantised to 1/127, so values round-trip to within ~0.008.
 class_name VesselInput
 extends RefCounted
@@ -14,6 +15,7 @@ const _FLAG_HOP: int = 4
 const _FLAG_USE_ITEM: int = 8
 const _FLAG_CLEAR: int = 16
 const _FLAG_HOP_HELD: int = 32
+const _FLAG_BACKFLIP: int = 64
 
 var tick: int = 0
 ## -1 = full brake/back-paddle, +1 = full paddle.
@@ -25,7 +27,7 @@ var lean: float = 0.0
 var boost_pressed: bool = false
 ## Carve / drift held (Shift). Also triggers 360 Spin when airborne.
 var drift_held: bool = false
-## Hop just pressed (Space). Also triggers Backflip when airborne.
+## Hop / Dive just pressed (Space). v0.4.1: never triggers a Backflip — Space is hop & dive only.
 var hop_pressed: bool = false
 ## Use held power-up (Tab / X for P1, RShift / Slash for P2).
 var use_item_pressed: bool = false
@@ -33,8 +35,10 @@ var use_item_pressed: bool = false
 var clear_held: bool = false
 ## Hold Jump on landing from a hop/ramp/waterfall to plunge underwater (v0.3.0).
 var hop_held: bool = false
+## v0.4.1: dedicated Backflip press (B for P1, ; for P2, touch FLIP button). Only acts mid-air.
+var backflip_pressed: bool = false
 
-static func create(p_tick: int, p_throttle: float, p_steer: float, p_lean: float, p_boost: bool, p_drift: bool = false, p_hop: bool = false, p_use_item: bool = false, p_clear: bool = false, p_hop_held: bool = false) -> VesselInput:
+static func create(p_tick: int, p_throttle: float, p_steer: float, p_lean: float, p_boost: bool, p_drift: bool = false, p_hop: bool = false, p_use_item: bool = false, p_clear: bool = false, p_hop_held: bool = false, p_backflip: bool = false) -> VesselInput:
 	var i: VesselInput = VesselInput.new()
 	i.tick = p_tick
 	i.throttle = clampf(p_throttle, -1.0, 1.0)
@@ -46,6 +50,7 @@ static func create(p_tick: int, p_throttle: float, p_steer: float, p_lean: float
 	i.use_item_pressed = p_use_item
 	i.clear_held = p_clear
 	i.hop_held = p_hop_held
+	i.backflip_pressed = p_backflip
 	return i
 
 ## Builds an input for the given tick from the project input map. Local client only.
@@ -61,10 +66,11 @@ static func from_input_map(p_tick: int) -> VesselInput:
 	i.use_item_pressed = Input.is_action_just_pressed(&"use_item")
 	i.clear_held = Input.is_action_pressed(&"clear_hazard") if InputMap.has_action(&"clear_hazard") else false
 	i.hop_held = Input.is_action_pressed(&"hop")
+	i.backflip_pressed = InputMap.has_action(&"backflip") and Input.is_action_just_pressed(&"backflip")
 	return i
 
 func duplicate_input() -> VesselInput:
-	return VesselInput.create(tick, throttle, steer, lean, boost_pressed, drift_held, hop_pressed, use_item_pressed, clear_held, hop_held)
+	return VesselInput.create(tick, throttle, steer, lean, boost_pressed, drift_held, hop_pressed, use_item_pressed, clear_held, hop_held, backflip_pressed)
 
 static func _encode_axis(v: float) -> int:
 	return clampi(int(round(clampf(v, -1.0, 1.0) * _AXIS_SCALE)), -127, 127)
@@ -93,6 +99,8 @@ func serialize() -> PackedByteArray:
 		flags |= _FLAG_CLEAR
 	if hop_held:
 		flags |= _FLAG_HOP_HELD
+	if backflip_pressed:
+		flags |= _FLAG_BACKFLIP
 	buf.put_u8(flags)
 	return buf.data_array
 
@@ -115,6 +123,7 @@ static func deserialize(bytes: PackedByteArray) -> VesselInput:
 	i.use_item_pressed = (flags & _FLAG_USE_ITEM) != 0
 	i.clear_held = (flags & _FLAG_CLEAR) != 0
 	i.hop_held = (flags & _FLAG_HOP_HELD) != 0
+	i.backflip_pressed = (flags & _FLAG_BACKFLIP) != 0
 	return i
 
 func equals_approx(other: VesselInput, tol: float = 0.01) -> bool:
@@ -127,4 +136,5 @@ func equals_approx(other: VesselInput, tol: float = 0.01) -> bool:
 		and hop_pressed == other.hop_pressed \
 		and use_item_pressed == other.use_item_pressed \
 		and clear_held == other.clear_held \
-		and hop_held == other.hop_held
+		and hop_held == other.hop_held \
+		and backflip_pressed == other.backflip_pressed

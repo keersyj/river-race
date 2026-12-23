@@ -8,14 +8,15 @@
 ##                - Slide Forward / Up: engages BOOST (warm gold rim glow)
 ##                - Slide Back / Down: STOP paddling / brake (soft red rim glow)
 ##                - Diagonals work naturally (e.g. up-left = steer left + boost)
-## Right thumb: Large JUMP / DIVE button (tap = hop, hold on landing = dive, tap mid-air = Backflip),
+## Right thumb: Large JUMP / DIVE button (tap = hop, hold on landing = dive; v0.4.1 never Backflips),
+##              plus a dedicated FLIP button (Backflip mid-air),
 ##              large TRICK (Spin mid-air / Drift on water) and ITEM (use power-up) buttons.
 ## UNHOOK appears and pulses while Hooked / Anchored; holding it stops paddling and holds Clear.
 ## CAM cycles Chase / Pilot POV / Wide.
 class_name TouchControlsOverlay
 extends Control
 
-enum Btn { NONE, STICK, JUMP, TRICK, ITEM, UNHOOK, CAM, TOGGLE }
+enum Btn { NONE, STICK, JUMP, TRICK, ITEM, UNHOOK, CAM, TOGGLE, FLIP }
 
 const MOUSE_ID: int = -100
 const HIT_PAD: float = 12.0
@@ -58,6 +59,7 @@ var _stick_pointer_id: int = -9999
 
 # Latched "just pressed" edges (consumed by the simulation sampler)
 var _jump_edge: bool = false
+var _flip_edge: bool = false   # v0.4.1 dedicated touch FLIP button
 var _item_edge: bool = false
 var _cam_edge: bool = false
 var _toggle_edge: bool = false
@@ -155,6 +157,11 @@ func _layout() -> void:
 	var uh_h: float = 90.0 * s
 	_rects[Btn.UNHOOK] = Rect2(vs.x * 0.5 - uh_w * 0.5, bottom - uh_h - (54.0 * s if not compact else 0.0), uh_w, uh_h)
 
+	# v0.4.1 FLIP: dedicated Backflip pill to the left of TRICK (above ITEM), so JUMP/DIVE never flips.
+	var flip_w: float = 104.0 * s
+	var flip_h: float = 70.0 * s
+	_rects[Btn.FLIP] = Rect2(rx_r - act_w - gap - flip_w, bottom - jump_sz - gap - act_h + (act_h - flip_h) * 0.5, flip_w, flip_h)
+
 	# CAM: comfortably sized top-right button left of minimap
 	var cam_w: float = 104.0 * s
 	var cam_h: float = 52.0 * s
@@ -181,7 +188,7 @@ func _button_at(p: Vector2) -> int:
 	# Check circular thumbstick with generous 18% outer grab pad
 	if p.distance_to(_stick_center) <= _stick_radius * 1.18:
 		return Btn.STICK
-	var order: Array = [Btn.JUMP, Btn.TRICK, Btn.ITEM, Btn.CAM]
+	var order: Array = [Btn.JUMP, Btn.TRICK, Btn.ITEM, Btn.CAM, Btn.FLIP]
 	if attachment_active or unhook_held:
 		order.append(Btn.UNHOOK)
 	for b: int in order:
@@ -233,6 +240,8 @@ func _on_button_down(b: int) -> void:
 			_jump_edge = true
 		Btn.ITEM:
 			_item_edge = true
+		Btn.FLIP:
+			_flip_edge = true
 		Btn.CAM:
 			_cam_edge = true
 		Btn.TOGGLE:
@@ -359,6 +368,12 @@ func consume_toggle_pressed() -> bool:
 func consume_jump_edge() -> bool:
 	return consume_jump_pressed()
 
+## v0.4.1: dedicated FLIP button edge (Backflip mid-air). JUMP / DIVE never flips.
+func consume_flip_edge() -> bool:
+	var v: bool = _flip_edge
+	_flip_edge = false
+	return controls_enabled and v
+
 func consume_item_edge() -> bool:
 	return consume_item_pressed()
 
@@ -437,6 +452,18 @@ func _draw() -> void:
 		font,
 		int(20.0 * s)
 	)
+
+	# v0.4.1 dedicated FLIP pill
+	if _rects.has(Btn.FLIP):
+		var flip_down: bool = _pointers.values().has(Btn.FLIP)
+		_draw_pill(
+			_rects[Btn.FLIP],
+			Color(0.98, 0.52, 0.22, 0.74) if flip_down else Color(0.36, 0.18, 0.06, 0.38),
+			Color(1.0, 0.84, 0.62, 0.65),
+			"FLIP",
+			font,
+			int(18.0 * s)
+		)
 
 	# 3. Pulsing UNHOOK button when Hooked / Anchored
 	if attachment_active or unhook_held:

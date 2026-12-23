@@ -422,7 +422,8 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 				elif input.drift_held:
 					s.trick_type = VesselState.TRICK_SPIN_360
 					s.trick_progress = 0.0
-				elif input.hop_pressed and s.air_time > 0.14:
+				elif input.backflip_pressed and s.air_time > 0.14:
+					# v0.4.1: Backflip is on its own key (B); Space / Jump only hops & dives.
 					s.trick_type = VesselState.TRICK_BACKFLIP
 					s.trick_progress = 0.0
 			if s.trick_type != VesselState.TRICK_NONE:

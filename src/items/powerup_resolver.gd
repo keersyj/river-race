@@ -252,28 +252,37 @@ static func step_world(
 	# 2. Buoy pickups (fills Slot 1 if empty, else Slot 2; rolls position-weighted v0.4.0 power-up!)
 	if river != null and river.has_method(&"get_powerup_buoys"):
 		var buoys: Array = river.call(&"get_powerup_buoys")
-		for buoy: Dictionary in buoys:
-			var idx: int = int(buoy["index"])
-			if buoy_cooldowns.has(idx):
+		# v0.4.1 side-by-side pairs: each racer collects at most ONE buoy per tick — the closest one in
+		# reach — so driving between a pair never double-triggers both buoys.
+		for id: int in ids:
+			var st: VesselState = states[id]
+			if st.capsized or st.finished or not st.has_free_item_slot():
 				continue
-			var bp: Vector3 = buoy["pos"]
-			var br: float = float(buoy["radius"])
-			for id: int in ids:
-				var st: VesselState = states[id]
-				if st.capsized or st.finished or not st.has_free_item_slot():
+			var v_stats: VesselStats = stats_map.get(id, VesselStats.log_flume())
+			var best: Dictionary = {}
+			var best_d: float = INF
+			for buoy: Dictionary in buoys:
+				var b_idx: int = int(buoy["index"])
+				if buoy_cooldowns.has(b_idx):
 					continue
-				var v_stats: VesselStats = stats_map.get(id, VesselStats.log_flume())
-				var d: Vector3 = st.position - bp
-				d.y = 0.0
-				if d.length() <= br + v_stats.collision_radius:
-					var rank: int = race_rank_of(id, states)
-					var seed_val: int = st.tick * 7919 + id * 3571 + idx * 1009 + (1 if st.held_item != VesselState.ITEM_NONE else 0) * 541
-					var rolled: int = roll_item_for_rank(rank, total_racers, seed_val)
-					if st.enqueue_item(rolled):
-						buoy_cooldowns[idx] = BUOY_RESPAWN_SEC
-						if has_ent:
-							_push_event(active_entities, "pickup", id, rolled, bp)
-					break
+				var b_pos: Vector3 = buoy["pos"]
+				var dd: Vector3 = st.position - b_pos
+				dd.y = 0.0
+				var dl: float = dd.length()
+				if dl <= float(buoy["radius"]) + v_stats.collision_radius and dl < best_d:
+					best_d = dl
+					best = buoy
+			if best.is_empty():
+				continue
+			var idx: int = int(best["index"])
+			var bp: Vector3 = best["pos"]
+			var rank: int = race_rank_of(id, states)
+			var seed_val: int = st.tick * 7919 + id * 3571 + idx * 1009 + (1 if st.held_item != VesselState.ITEM_NONE else 0) * 541
+			var rolled: int = roll_item_for_rank(rank, total_racers, seed_val)
+			if st.enqueue_item(rolled):
+				buoy_cooldowns[idx] = BUOY_RESPAWN_SEC
+				if has_ent:
+					_push_event(active_entities, "pickup", id, rolled, bp)
 
 	if river != null and river.has_method(&"get_river_mines"):
 		var mines: Array = river.call(&"get_river_mines")

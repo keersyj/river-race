@@ -130,7 +130,7 @@ func _test_jump_ramps_and_tricks() -> void:
 	var skew_or_capsize: bool = false
 	for tick: int in range(150):
 		var hop_late: bool = (sk.air_time > 0.75 and sk.air_vel_y < -2.0 and sk.trick_type == VesselState.TRICK_NONE)
-		sk = VesselSimulation.step(sk, VesselInput.create(tick, 1.0, 0.0, 0.0, false, false, hop_late), stats_kayak, river, null, course, DT)
+		sk = VesselSimulation.step(sk, VesselInput.create(tick, 1.0, 0.0, 0.0, false, false, false, false, false, false, hop_late), stats_kayak, river, null, course, DT)
 		if sk.capsized or sk.last_landing_result == VesselState.LANDING_SKEW:
 			skew_or_capsize = true
 			if sk.capsized:

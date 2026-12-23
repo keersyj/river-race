@@ -290,6 +290,7 @@ func _consume_input(id: int) -> VesselInput:
 			inp = last.duplicate_input()
 			inp.hop_pressed = false
 			inp.use_item_pressed = false
+			inp.backflip_pressed = false
 		return inp
 	if q.size() > MAX_INPUT_QUEUE:
 		q.pop_front()

@@ -40,6 +40,7 @@ const ONE_SHOT_NAMES: Array[String] = [
 	"trick_land",
 	"dive_dodge",
 	"countdown_beep",
+	"threat_warning",
 	"countdown_go",
 	"finish_fanfare",
 ]
@@ -241,7 +242,7 @@ else if(Math.abs(vol-L.vol)>0.005){L.gain.gain.setTargetAtTime(vol,this.ctx.curr
 stopAll:function(){for(var k in this.want){this.want[k]=0;}for(var k2 in this.loops){var L=this.loops[k2];if(L.src){try{L.src.stop();}catch(e){}}L.src=null;}},
 setMuted:function(m){this.muted=!!m;if(this.master){this.master.gain.value=m?0:1;}if(m){this.stopAll();}}
 };window.__keersyAudio=A;A.unlock();
-A.preload(['river_ambience','paddle_stroke','splash_small','splash_medium','splash_big','boat_bump','boat_ram','boost_whoosh','countdown_beep','countdown_go','jump_hop','rapids_roar','waterfall_roar','whirlpool_swirl','underwater_loop']);
+A.preload(['threat_warning','river_ambience','paddle_stroke','splash_small','splash_medium','splash_big','boat_bump','boat_ram','boost_whoosh','countdown_beep','countdown_go','jump_hop','rapids_roar','waterfall_roar','whirlpool_swirl','underwater_loop']);
 }catch(e){}})();"""
 
 func _native_brook_init() -> void:

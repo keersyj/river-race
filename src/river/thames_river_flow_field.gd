@@ -649,25 +649,24 @@ const RAMP_SPECS: Array = [
 	[1600.0, 0.15, 4.5, 9.5, 11.8],
 ]
 
-## 16 deterministic floating power-up buoys (+33% more frequent in v0.4.0; loot rolled by race rank):
-## [s, signed_lat, radius_m, display_item_id]
+## v0.4.1: fewer stations (9) with 4 side-by-side PAIRS (Jasper: "remove some bouys ... some other
+## bouys come in a pair (side by side)"). 13 buoys total. Pair buoys sit at the exact same s,
+## laterally offset by +/-4.2 m; solo buoys sit near the centreline.
+## [s, signed_lat_m (metres from centreline), radius_m, display_item_id, station_id, is_pair]
 const BUOY_SPECS: Array = [
-	[65.0, -0.22, 2.8, VesselState.ITEM_ENERGY_DRINK],
-	[170.0, 0.26, 2.8, VesselState.ITEM_CANNON],
-	[280.0, -0.18, 2.8, VesselState.ITEM_ANCHOR],
-	[390.0, 0.24, 2.8, VesselState.ITEM_HUMPBACK_WHALE],
-	[500.0, -0.26, 2.8, VesselState.ITEM_OUTBOARD_MOTOR],
-	[610.0, 0.22, 2.8, VesselState.ITEM_SHARK_ATTACK],
-	[720.0, -0.24, 2.8, VesselState.ITEM_CANNON],
-	[825.0, 0.20, 2.8, VesselState.ITEM_ANCHOR],
-	[920.0, 0.24, 2.8, VesselState.ITEM_OUTBOARD_MOTOR],
-	[1025.0, -0.24, 2.8, VesselState.ITEM_HUMPBACK_WHALE],
-	[1135.0, 0.26, 2.8, VesselState.ITEM_ENERGY_DRINK],
-	[1245.0, -0.18, 2.8, VesselState.ITEM_SHARK_ATTACK],
-	[1355.0, 0.22, 2.8, VesselState.ITEM_CANNON],
-	[1465.0, -0.20, 2.8, VesselState.ITEM_OUTBOARD_MOTOR],
-	[1575.0, 0.20, 2.8, VesselState.ITEM_HUMPBACK_WHALE],
-	[1675.0, -0.18, 2.8, VesselState.ITEM_ANCHOR],
+	[80.0, -2.0, 2.8, VesselState.ITEM_ENERGY_DRINK, 0, false],
+	[250.0, -4.2, 2.8, VesselState.ITEM_CANNON, 1, true],
+	[250.0, 4.2, 2.8, VesselState.ITEM_OUTBOARD_MOTOR, 1, true],
+	[460.0, 2.5, 2.8, VesselState.ITEM_ANCHOR, 2, false],
+	[690.0, -4.2, 2.8, VesselState.ITEM_HUMPBACK_WHALE, 3, true],
+	[690.0, 4.2, 2.8, VesselState.ITEM_SHARK_ATTACK, 3, true],
+	[870.0, -2.0, 2.8, VesselState.ITEM_CANNON, 4, false],
+	[1120.0, -4.2, 2.8, VesselState.ITEM_OUTBOARD_MOTOR, 5, true],
+	[1120.0, 4.2, 2.8, VesselState.ITEM_ENERGY_DRINK, 5, true],
+	[1300.0, 2.0, 2.8, VesselState.ITEM_ANCHOR, 6, false],
+	[1440.0, -4.2, 2.8, VesselState.ITEM_HUMPBACK_WHALE, 7, true],
+	[1440.0, 4.2, 2.8, VesselState.ITEM_CANNON, 7, true],
+	[1660.0, -2.0, 2.8, VesselState.ITEM_SHARK_ATTACK, 8, false],
 ]
 
 ## 10 deterministic floating spiked river mines: [s, signed_lat, radius_m]
@@ -728,13 +727,18 @@ func get_powerup_buoys() -> Array[Dictionary]:
 		for i: int in BUOY_SPECS.size():
 			var sp: Array = BUOY_SPECS[i]
 			var s_pos: float = float(sp[0])
-			var lat: float = float(sp[1])
+			var lat_m: float = float(sp[1])
+			# v0.4.1: specs are in metres from the centreline; expose normalised lat for the meshes.
+			var lat: float = lat_m / maxf(half_width_at_s(s_pos), 1.0)
 			_buoys_cache.append({
 				"index": i,
 				"s": s_pos,
 				"lat": lat,
+				"lat_m": lat_m,
 				"radius": float(sp[2]),
 				"item_id": int(sp[3]),
+				"station": int(sp[4]),
+				"pair": bool(sp[5]),
 				"pos": point_at(s_pos, lat),
 			})
 	return _buoys_cache

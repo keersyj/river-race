@@ -10,6 +10,18 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 
 **Engine:** **Godot 4.7.2, locked for Sprint 0** (decided by Greg, 22 Dec 2026).
 
+## What's New in v0.4.1
+
+Jasper's playtest notes plus the v0.4.1 Thames obstacles from the roadmap:
+
+- **Paired Power-Up Buoys (The Thames & Zambezi Gorge):** Fewer buoy stations (9 per course instead of 16 scattered buoys). **4 stations on each course are side-by-side pairs**: two buoys at exactly the same distance along the river, about 8 m apart across the channel, so two racers side by side can each grab one, or you choose left or right. 13 buoys per course, all in open navigable water. Driving between a pair collects only the closest buoy, never both.
+- **Backflip moved off `Space`:** `Space` (P2 `.`, gamepad `A`, touch **JUMP / DIVE**) now **only hops and dives underwater**, so you can dive cleanly under Humpback Whales and Sharks without accidentally flipping. **Backflip** is now **`B`** for P1, **`;`** for P2 in split-screen, **R3** (right stick click) on gamepad, and a dedicated **FLIP** touch button.
+- **Upriver Thames Rowing Sculls:** 4 animated racing sculls row *upriver* through distinct sections of The Thames at about 4.7–5.3 m/s in clear side lanes, so you see them coming and weave around them. Glossy navy/white shells with varnished decks, sliding seat, aluminium outriggers, dipping and feathering club-colour oar blades with splashes, and a rower in Thames club hoops and cap leaning through the stroke. Bumping one slows and knocks you sideways; a hard head-on hit can capsize you; **diving underwater lets you pass cleanly underneath**. At the end of its stretch each scull fades out and loops back, always rowing upriver.
+- **Cruising Thames Narrowboats:** 3 classic narrowboats (forest green or crimson, cream coachline and gold trim, curved cabin roof, brass chimney, brass-rimmed portholes, bow cratch with coiled rope, stern tiller and foam wake) cruise slowly upriver along the bank lanes at 2.0–2.4 m/s. Bumping the side deflects and slows you with a wooden hull thud; a head-on hit knocks you back. You are always pushed clear, so a narrowboat never traps you.
+- **Fully deterministic traffic:** every scull and narrowboat position comes only from the race clock, so Solo, Split-Screen and LAN stay in sync with no extra network traffic.
+- **Incoming Whale / Shark dive warning:** when a Whale or Shark is homing in on you and within about 55 m (around 2 seconds before impact), a pulsing banner reads **WHALE INCOMING — PRESS SPACE TO DIVE!** or **SHARK INCOMING — PRESS SPACE TO DIVE!** (touch: **HOLD JUMP TO DIVE!**), with a short two-tone warning sound. It disappears as soon as the creature passes, is dodged, or hits.
+- Main Menu version badge & subtitle now show **v0.4.1**.
+
 ## What's New in v0.4.0
 
 - **Two-Slot FIFO Power-Up Queue (HUD + Netcode):** Replaced the single item slot with **2 strict FIFO slots**. **Slot 1 (Primary)** is rendered bigger on the HUD with a custom stylized vector icon and is always used next; **Slot 2 (Secondary)** sits compactly beside it and immediately shifts into Slot 1 when Slot 1 is fired. Players cannot choose Slot 2 directly. Both slots, active boosts, and cannon salvo state sync deterministically in the 91-byte `VesselState` wire packet.
@@ -150,7 +162,7 @@ Open the link in Chrome on an Android phone and turn the phone sideways (landsca
 
 **On-screen touch controls** appear automatically in the browser and on touchscreens. Desktop players can switch them on with the small **Touch: ON/OFF** button in the race HUD or on the Main Menu.
 - **Left thumb:** **LEFT** / **RIGHT** steering, **AUTO** paddle toggle (on by default, so the boat paddles by itself), and **STOP** brake.
-- **Right thumb:** **BOOST** (hold), **JUMP / DIVE** (tap to hop, hold on landing to dive underwater, tap in the air for a Backflip), **TRICK** (spin in the air or drift on the water), **ITEM**, and **CAM** (cycles Chase / Pilot POV / Wide).
+- **Right thumb:** **BOOST** (hold), **JUMP / DIVE** (tap to hop, hold on landing to dive underwater; never Backflips), **FLIP** (Backflip in the air), **TRICK** (spin in the air or drift on the water), **ITEM**, and **CAM** (cycles Chase / Pilot POV / Wide).
 - **UNHOOK** appears and pulses while you are Hooked or Anchored. Hold it: it stops paddling for you and clears the Hook or Anchor in 2.5 s.
 - Multi-touch: each finger is tracked separately, so steering, boosting and jumping at the same time works.
 
@@ -173,20 +185,20 @@ The web build is single-threaded WebAssembly (no SharedArrayBuffer needed), expo
 ### Controls added in v0.2.1
 - **Camera:** `V` / `C` cycle P1 view • `M` / `Numpad 0` cycle P2 view
 - **P2 alternate:** `I`/`K` throttle/brake • `J`/`L` steer left/right
-- **Gamepad:** Left Stick move • `A` hop/flip • `B` drift/spin • `LB`/`RB` lean/roll • `RT`/`X` boost • `LT`/`Y` item • `L3` clear Hook/Anchor
+- **Gamepad:** Left Stick move • `A` hop / hold to dive • `R3` (right stick click) Backflip • `B` drift/spin • `LB`/`RB` lean/roll • `RT`/`X` boost • `LT`/`Y` item • `L3` clear Hook/Anchor
 
 ## v0.2.0 Playtest Release (The Thames)
 Built with Jasper & Greg's playtest feedback (22 December 2026):
 - **Animated paddling on every vessel:** chunky wooden canoe paddle (Log Flume), twin mini-oars (Rubber Duck), and double-bladed alternating figure-8 stroke (Kayak), with paddle water splashes.
 - **Exhaustion / Stamina Boost Bar:** drains while boosting (`F` / RMB), locks out briefly if depleted until recovering to 25%, and refills passively or via clean mid-air jump tricks.
-- **Jump Ramps & Mid-Air Tricks:** 8 floating Thames ramps launch boats for big air; perform **Barrel Roll** (`Q/E`), **360 Spin** (`Shift`), or **Backflip** (`Space`) for a clean-landing speed boost & stamina refill — or risk a heavy wobble / **capsize** if you land skew or mid-trick!
+- **Jump Ramps & Mid-Air Tricks:** 8 floating Thames ramps launch boats for big air; perform **Barrel Roll** (`Q/E`), **360 Spin** (`Shift`), or **Backflip** (`B`) for a clean-landing speed boost & stamina refill — or risk a heavy wobble / **capsize** if you land skew or mid-trick!
 - **Stronger, Unmistakably Visible Currents:** fast outer-bend jets (up to ~1.85× base flow), slow inner eddies (down to ~0.35× base flow), straightaway fast-current chutes, and animated `>>>` water flow chevrons & rushing streaks.
 - **Floating Power-Up Buoys & River Mines:** 12 glowing buoys grant **Hook**, **Anchor**, **Speed Surge**, **Turbo Carve**, or **Heavy Ram** (2.5× mass). Hook & Anchor stay attached until the target **stops paddling and holds Clear (`R` / `Backspace`) for 2.5 s**! Plus 10 spiked floating **River Mines** to dodge (heavy knockback + capsize blast, resisted by Heavy Ram).
 - **Stochastic Attribute & Impact-Angle Collisions:** boat-to-boat bumps are server-authoritative and deterministically stochastic — Mass, Stability, and ramming angle (broadside T-bone vs rear shunt) set capsize probability, so even a Kayak has a real upset chance against a Log Flume!
 
 ### Controls (v0.2.0)
-- **Player 1:** `WASD` Move • `Shift` Drift / Mid-air 360 Spin • `Space` Hop / Mid-air Backflip • `Q/E` Counter-Lean / Mid-air Barrel Roll • `F` / RMB Boost • `Tab` / `X` Use Power-Up • Stop paddling + Hold `R` (2.5 s) to remove Hook/Anchor • `Esc` Menu
-- **Player 2 (Split-Screen):** `Arrow Keys` Move • `Right-Shift` Drift / 360 Spin • `.` Hop / Backflip • `, / '` Counter-Lean / Barrel Roll • `Enter` / `Right-Ctrl` Boost • `/` Use Power-Up • Stop paddling + Hold `Backspace` (2.5 s) to remove Hook/Anchor
+- **Player 1:** `WASD` Move • `Shift` Drift / Mid-air 360 Spin • `Space` Hop / Hold to Dive Underwater • `B` Mid-air Backflip • `Q/E` Counter-Lean / Mid-air Barrel Roll • `F` / RMB Boost • `Tab` / `X` Use Power-Up • Stop paddling + Hold `R` (2.5 s) to remove Hook/Anchor • `Esc` Menu
+- **Player 2 (Split-Screen):** `Arrow Keys` Move • `Right-Shift` Drift / 360 Spin • `.` Hop / Hold to Dive • `;` Mid-air Backflip • `, / '` Counter-Lean / Barrel Roll • `Enter` / `Right-Ctrl` Boost • `/` Use Power-Up • Stop paddling + Hold `Backspace` (2.5 s) to remove Hook/Anchor
 
 ## Status
 **v0.2.1 released** on Godot 4.7.2 with all automated tests passing across all 7 test suites (contracts, river/water, 60 Hz UDP netcode at 150 ms RTT + 2% packet loss, vessels, integration, and v0.2.0 features).

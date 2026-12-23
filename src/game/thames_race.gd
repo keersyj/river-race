@@ -78,6 +78,11 @@ var _p1_joy_hop_prev: bool = false
 var _p2_joy_hop_prev: bool = false
 var _p1_joy_item_prev: bool = false
 var _p2_joy_item_prev: bool = false
+## v0.4.1 dedicated Backflip edges (B = P1, ; = P2, gamepad R3 click). Space / A / . never flip.
+var _p1_flip_prev: bool = false
+var _p2_flip_prev: bool = false
+var _p1_joy_flip_prev: bool = false
+var _p2_joy_flip_prev: bool = false
 var _cam_roll_p1: float = 0.0
 var _cam_roll_p2: float = 0.0
 var _view_toast_p1: Label = null
@@ -115,6 +120,21 @@ var _start_cue_played: bool = false
 
 # --- v0.4.0 Power-Up System Overhaul (active Cannonballs, Humpback Whales, Sharks) ---
 var powerup_entities: Dictionary = PowerUpResolver.create_entities_state()
+
+# --- v0.4.1 Thames river traffic: upriver rowing sculls + cruising narrowboats (deterministic) ---
+var traffic: ThamesTraffic = null
+var _traffic_nodes: Dictionary = {}      # obstacle_id -> Node3D
+var _traffic_sfx_cd: float = 0.0
+## v0.4.1 incoming Whale / Shark dive warning banners (one per local view)
+var _threat_banner_p1: PanelContainer = null
+var _threat_banner_p2: PanelContainer = null
+var _threat_lbl_p1: Label = null
+var _threat_lbl_p2: Label = null
+var _threat_style_p1: StyleBoxFlat = null
+var _threat_style_p2: StyleBoxFlat = null
+var _threat_prev_p1: String = ""
+var _threat_prev_p2: String = ""
+const THREAT_WARN_RANGE_M: float = 55.0
 var _cannonball_nodes: Dictionary = {}   # entity_id -> Node3D
 var _whale_nodes: Dictionary = {}        # entity_id -> Node3D
 var _shark_nodes: Dictionary = {}        # entity_id -> Node3D
@@ -252,6 +272,7 @@ func _build_racers_and_hud() -> void:
 	add_child(sfx_manager)
 
 	_setup_cameras_and_hud()
+	_setup_traffic()
 	_sync_visuals_and_cameras(1.0)
 
 func _exit_tree() -> void:
@@ -440,6 +461,7 @@ func _net_sim_step(st: VesselState, inp: VesselInput, _tick: int) -> VesselState
 func _net_post_step(active_states: Dictionary, tick_inputs: Dictionary, _tick: int) -> void:
 	PowerUpResolver.step_world(active_states, tick_inputs, net_session.stats, river, buoy_cooldowns, mine_cooldowns, GameConfig.TICK_DT, powerup_entities)
 	_handle_powerup_events(net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1)
+	_step_traffic(active_states, net_session.stats, _tick, net_session.local_peer_id if net_session.local_peer_id > 0 else 1)
 
 func _on_bump_occurred(_tick: int, evs: Array[BumpEvent]) -> void:
 	var local_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
@@ -1097,7 +1119,7 @@ static func _deadzone(v: float, dz: float = 0.22) -> float:
 ## Reads a gamepad into [throttle, steer, lean, boost, drift, hop, item, clear].
 func _read_joy(dev: int) -> Array:
 	if dev < 0:
-		return [0.0, 0.0, 0.0, false, false, false, false, false]
+		return [0.0, 0.0, 0.0, false, false, false, false, false, false]
 	# Push stick UP (axis -1) = forward; Down (axis +1) = brake / reverse.
 	var thr: float = -_deadzone(Input.get_joy_axis(dev, JOY_AXIS_LEFT_Y))
 	var steer: float = _deadzone(Input.get_joy_axis(dev, JOY_AXIS_LEFT_X))
@@ -1107,7 +1129,9 @@ func _read_joy(dev: int) -> Array:
 	var hop: bool = Input.is_joy_button_pressed(dev, JOY_BUTTON_A)
 	var item: bool = Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_LEFT) > 0.4 or Input.is_joy_button_pressed(dev, JOY_BUTTON_Y)
 	var clear: bool = Input.is_joy_button_pressed(dev, JOY_BUTTON_LEFT_STICK)
-	return [thr, steer, lean, boost, drift, hop, item, clear]
+	# v0.4.1: Backflip on R3 (right stick click); A stays hop / dive only.
+	var flip: bool = Input.is_joy_button_pressed(dev, JOY_BUTTON_RIGHT_STICK)
+	return [thr, steer, lean, boost, drift, hop, item, clear, flip]
 
 static func _merge_axis(kb: float, joy: float) -> float:
 	return kb if absf(kb) >= absf(joy) else joy
@@ -1128,6 +1152,7 @@ func _sample_p1_input(tick: int) -> VesselInput:
 	var hop_now: bool
 	var item_now: bool
 	var clr: bool
+	var flip_now: bool = false
 	if split:
 		thr = (1.0 if _pk(KEY_W) else 0.0) - (1.0 if _pk(KEY_S) else 0.0)
 		str_v = (1.0 if _pk(KEY_D) else 0.0) - (1.0 if _pk(KEY_A) else 0.0)
@@ -1137,6 +1162,7 @@ func _sample_p1_input(tick: int) -> VesselInput:
 		hop_now = _pk(KEY_SPACE)
 		item_now = _pk(KEY_TAB) or _pk(KEY_X)
 		clr = _pk(KEY_R)
+		flip_now = _pk(KEY_B)
 	else:
 		var m: VesselInput = VesselInput.from_input_map(tick)
 		thr = m.throttle
@@ -1173,6 +1199,16 @@ func _sample_p1_input(tick: int) -> VesselInput:
 	item_edge = item_edge or (ji and not _p1_joy_item_prev)
 	_p1_joy_item_prev = ji
 	var p1_hop_held: bool = (hop_now if split else Input.is_action_pressed(&"hop")) or jh
+	# v0.4.1 dedicated Backflip (never Space!)
+	var flip_edge: bool
+	if split:
+		flip_edge = flip_now and not _p1_flip_prev
+		_p1_flip_prev = flip_now
+	else:
+		flip_edge = InputMap.has_action(&"backflip") and Input.is_action_just_pressed(&"backflip")
+	var jf: bool = bool(j[8])
+	flip_edge = flip_edge or (jf and not _p1_joy_flip_prev)
+	_p1_joy_flip_prev = jf
 	# v0.3.0 touch controls (Android / Web): merged on top, never overriding keyboard / gamepad.
 	if touch_controls != null and touch_controls.is_active() and not _finish_shown:
 		var t_thr: float = touch_controls.get_throttle()
@@ -1192,7 +1228,8 @@ func _sample_p1_input(tick: int) -> VesselInput:
 		hop_edge = touch_controls.consume_jump_edge() or hop_edge
 		item_edge = touch_controls.consume_item_edge() or item_edge
 		p1_hop_held = p1_hop_held or touch_controls.is_jump_held()
-	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr, p1_hop_held)
+		flip_edge = touch_controls.consume_flip_edge() or flip_edge
+	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr, p1_hop_held, flip_edge)
 
 func _sample_p2_input(tick: int) -> VesselInput:
 	# Arrow keys OR I/J/K/L (alternate layout, less laptop keyboard ghosting with WASD).
@@ -1204,6 +1241,7 @@ func _sample_p2_input(tick: int) -> VesselInput:
 	var hop_now: bool = _pk(KEY_PERIOD)
 	var item_now: bool = _pk(KEY_SLASH)
 	var clr: bool = _pk(KEY_BACKSPACE)
+	var flip_now2: bool = _pk(KEY_SEMICOLON)
 
 	var j: Array = _read_joy(_joy_for_player(2))
 	thr = _merge_axis(thr, float(j[0]))
@@ -1224,7 +1262,12 @@ func _sample_p2_input(tick: int) -> VesselInput:
 	item_edge = item_edge or (ji and not _p2_joy_item_prev)
 	_p2_joy_item_prev = ji
 	var p2_hop_held: bool = hop_now or jh
-	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr, p2_hop_held)
+	var flip_edge2: bool = flip_now2 and not _p2_flip_prev
+	_p2_flip_prev = flip_now2
+	var jf2: bool = bool(j[8])
+	flip_edge2 = flip_edge2 or (jf2 and not _p2_joy_flip_prev)
+	_p2_joy_flip_prev = jf2
+	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr, p2_hop_held, flip_edge2)
 
 func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float) -> VesselInput:
 	# If hooked or anchored, AI smartly stops paddling and holds Clear to remove it!
@@ -1313,6 +1356,7 @@ func _step_local_tick() -> void:
 	# 2. Power-up buoys, 2-slot activations, 5-shot Cannon, Whale & Shark homing, and mine cooldowns
 	PowerUpResolver.step_world(states, tick_inputs, stats_map, river, buoy_cooldowns, mine_cooldowns, GameConfig.TICK_DT, powerup_entities)
 	_handle_powerup_events(1)
+	_step_traffic(states, stats_map, sim_tick, 1)
 
 	# 3. Resolve pairwise stochastic boat-to-boat bumps
 	for i: int in range(ids.size()):
@@ -1380,6 +1424,7 @@ func _process(delta: float) -> void:
 	_sync_visuals_and_cameras(clampf(delta * 9.0, 0.0, 1.0))
 	_update_hud()
 	_update_view_and_bore_overlays()
+	_update_threat_banners()
 	_update_touch_controls()
 
 func _get_active_states() -> Dictionary:
@@ -1400,6 +1445,7 @@ func _sync_visuals_and_cameras(cam_lerp: float) -> void:
 		river_mesh.call(&"update_props", race_elapsed, buoy_cooldowns, mine_cooldowns)
 	_sync_hook_ropes(active)
 	_sync_powerup_entities()
+	_sync_traffic()
 
 	var p1_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
 	_poll_camera_toggles(cam_lerp)
@@ -1414,22 +1460,38 @@ func _sync_visuals_and_cameras(cam_lerp: float) -> void:
 	_update_minimap(active, p1_id)
 	_update_sfx(get_process_delta_time(), active, p1_id)
 
-func _incoming_creature_warning(pid: int, st: VesselState) -> String:
+## v0.4.1: returns "SHARK" / "WHALE" if that creature is homing on pid, still closing in, and is
+## within THREAT_WARN_RANGE_M (~2 s before impact); "" otherwise (passed, dodged, hit, far away).
+func _incoming_creature_threat(pid: int, st: VesselState) -> String:
 	if st.capsized or st.finished:
 		return ""
-	for sh_var: Variant in powerup_entities.get("sharks", []):
-		var sh: Dictionary = sh_var
-		if int(sh.get("target_peer", 0)) == pid and not (sh.get("dodged_peers", {}) as Dictionary).has(pid):
-			var dist: float = (sh.get("pos", Vector3.ZERO) as Vector3).distance_to(st.position)
-			if dist <= 220.0:
-				return "SHARK INCOMING (%dm)! DIVE [SPACE]!" % int(round(dist))
-	for w_var: Variant in powerup_entities.get("whales", []):
-		var w: Dictionary = w_var
-		if int(w.get("target_peer", 0)) == pid and not (w.get("dodged_peers", {}) as Dictionary).has(pid):
-			var dist_w: float = (w.get("pos", Vector3.ZERO) as Vector3).distance_to(st.position)
-			if dist_w <= 200.0:
-				return "WHALE INCOMING (%dm)! DIVE [SPACE]!" % int(round(dist_w))
-	return ""
+	var best_kind: String = ""
+	var best_d: float = INF
+	for key: String in ["sharks", "whales"]:
+		for c_var: Variant in powerup_entities.get(key, []):
+			var c: Dictionary = c_var
+			if int(c.get("target_peer", 0)) != pid:
+				continue
+			if (c.get("dodged_peers", {}) as Dictionary).has(pid):
+				continue
+			var cpos: Vector3 = c.get("pos", Vector3.ZERO)
+			var to_player: Vector3 = st.position - cpos
+			to_player.y = 0.0
+			var dist: float = to_player.length()
+			if dist > THREAT_WARN_RANGE_M or dist < 0.01:
+				continue
+			var cdir: Vector3 = c.get("dir", Vector3.ZERO)
+			cdir.y = 0.0
+			# Closing in: the creature's heading points toward the player (hide once it has passed).
+			if cdir.length() > 0.01 and cdir.normalized().dot(to_player / dist) < 0.15:
+				continue
+			if dist < best_d:
+				best_d = dist
+				best_kind = "SHARK" if key == "sharks" else "WHALE"
+	return best_kind
+
+func _incoming_creature_warning(pid: int, st: VesselState) -> String:
+	return _incoming_creature_threat(pid, st)
 
 func _handle_powerup_events(local_id: int) -> void:
 	var evs: Array = powerup_entities.get("events", [])
@@ -1463,6 +1525,76 @@ func _handle_powerup_events(local_id: int) -> void:
 		elif kind == "drink_start":
 			if sfx_manager != null and pid == local_id:
 				sfx_manager.play("boost_whoosh", 0.70, true)
+
+## v0.4.1: deterministic Thames traffic collision step (sculls & narrowboats), with local SFX.
+func _step_traffic(active: Dictionary, smap: Dictionary, tick: int, local_id: int) -> void:
+	if traffic == null:
+		return
+	traffic.step(active, smap, river, tick, GameConfig.TICK_DT)
+	_traffic_sfx_cd = maxf(_traffic_sfx_cd - GameConfig.TICK_DT, 0.0)
+	for ev_var: Variant in traffic.events:
+		var ev: Dictionary = ev_var
+		var pid: int = int(ev.get("peer_id", 0))
+		if visuals.has(pid):
+			(visuals[pid] as VesselVisual).trigger_splash(1.2)
+		var heard: bool = pid == local_id or (play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN and pid == 2)
+		if sfx_manager == null or not heard or _traffic_sfx_cd > 0.0:
+			continue
+		var kind: String = str(ev.get("kind", ""))
+		if kind == "rower_capsize":
+			sfx_manager.play("boat_ram", 1.4, true)
+			sfx_manager.play("splash_big", 1.2, true)
+		elif kind == "rower_bump":
+			sfx_manager.play("boat_bump", 1.25, true)
+			sfx_manager.play("splash_medium", 1.0, true)
+		elif kind == "narrowboat_headon":
+			sfx_manager.play("boat_ram", 1.15, false, 0.72)
+			sfx_manager.play("splash_medium", 1.1, true)
+		else:
+			sfx_manager.play("boat_bump", 1.05, false, 0.70)
+			sfx_manager.play("splash_small", 0.95, true)
+		_traffic_sfx_cd = 0.45
+
+func _setup_traffic() -> void:
+	if river == null or not ThamesTraffic.is_thames(river):
+		return
+	traffic = ThamesTraffic.new()
+	var idx: int = 0
+	for pose: Dictionary in ThamesTraffic.poses_at_tick(river, 0):
+		var node: Node3D
+		if int(pose["kind"]) == ThamesTraffic.KIND_ROWER:
+			node = ThamesTrafficVisuals.build_scull(idx % 2)
+		else:
+			node = ThamesTrafficVisuals.build_narrowboat(int(pose.get("colorway", 0)))
+		node.name = "Traffic_%d" % int(pose["id"])
+		add_child(node)
+		_traffic_nodes[int(pose["id"])] = node
+		idx += 1
+	_sync_traffic()
+
+func _sync_traffic() -> void:
+	if traffic == null:
+		return
+	for pose: Dictionary in ThamesTraffic.poses_at_tick(river, sim_tick):
+		var node: Node3D = _traffic_nodes.get(int(pose["id"]), null)
+		if node == null:
+			continue
+		var vis: float = float(pose.get("visibility", 1.0))
+		node.visible = vis > 0.02
+		var p: Vector3 = pose["pos"]
+		var oid: int = int(pose["id"])
+		if int(pose["kind"]) == ThamesTraffic.KIND_ROWER:
+			var ph: float = race_elapsed * ThamesTrafficVisuals.STROKE_RATE_HZ * TAU + float(oid)
+			# Scull surge: the shell accelerates during the drive and glides on the recovery.
+			node.position = Vector3(p.x, p.y + 0.02 + sin(ph) * 0.015, p.z)
+			node.rotation = Vector3(sin(ph) * 0.012, float(pose["yaw"]), sin(ph * 0.5) * 0.015)
+			ThamesTrafficVisuals.animate_scull(node, race_elapsed, float(oid) * 0.23)
+		else:
+			node.position = Vector3(p.x, p.y + sin(race_elapsed * 1.3 + float(oid)) * 0.025, p.z)
+			node.rotation = Vector3(0.0, float(pose["yaw"]), sin(race_elapsed * 0.9 + float(oid)) * 0.012)
+			ThamesTrafficVisuals.animate_narrowboat(node, race_elapsed, float(oid))
+		if vis < 0.999:
+			node.scale = Vector3.ONE * lerpf(0.85, 1.0, vis)
 
 func _sync_powerup_entities() -> void:
 	# 1. Cannonballs
@@ -1838,11 +1970,7 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 		s2_style.border_color = Color(0.28, 0.42, 0.52, 0.50)
 
 	var ab_lbl: Label = hud["active_boost_lbl"]
-	var incoming_threat: String = _incoming_creature_warning(pid, st)
-	if not incoming_threat.is_empty():
-		ab_lbl.text = incoming_threat
-		ab_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.34, 0.28) if int(race_elapsed * 8.0) % 2 == 0 else Color(1.0, 0.88, 0.30))
-	elif st.cannon_shots_left > 0:
+	if st.cannon_shots_left > 0:
 		ab_lbl.text = "CANNON SALVO: %d SHOT%s LEFT" % [st.cannon_shots_left, "S" if st.cannon_shots_left > 1 else ""]
 		ab_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.82, 0.28))
 	elif st.active_boost_type != VesselState.ITEM_NONE and st.active_boost_timer > 0.0:
@@ -1912,7 +2040,7 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 			act_lbl.text = "TRICK: %s!  (%.0f%%)" % [VesselState.trick_display_name(st.trick_type), st.trick_progress * 100.0]
 			act_lbl.add_theme_color_override(&"font_color", Color(0.35, 1.0, 0.65))
 		else:
-			act_lbl.text = "AIRBORNE!  [Q/E] Roll   [Shift] Spin   [Space] Flip"
+			act_lbl.text = "AIRBORNE!  [Q/E] Roll   [Shift] Spin   [B] Flip"
 			act_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.94, 0.35))
 	elif st.mine_hit_timer > 0.6:
 		act_panel.visible = true
@@ -2088,6 +2216,7 @@ func _build_minimap_and_overlays() -> void:
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(minimap)
 	minimap.setup(river, course)
+	_build_threat_banners()
 
 	if split:
 		_view_toast_p1 = _make_toast_label(0.0, 0.5, 0.24, 20, Color(1.0, 0.95, 0.55))
@@ -2131,6 +2260,118 @@ func _bore_warning_for(st: VesselState) -> String:
 			if wgap > 0.0 and wgap <= 95.0:
 				return "WATERFALL AHEAD: %s (%d m)  Hold [Space] on landing to DIVE!" % [str(wf["name"]).to_upper(), int(round(wgap))]
 	return ""
+
+func _make_threat_banner(left: float, right: float, top: float, bottom: float) -> Array:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.anchor_left = left
+	panel.anchor_right = right
+	panel.anchor_top = top
+	panel.anchor_bottom = bottom
+	panel.offset_left = 0
+	panel.offset_right = 0
+	panel.offset_top = 0
+	panel.offset_bottom = 0
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.visible = false
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = Color(0.62, 0.04, 0.05, 0.86)
+	sb.border_color = Color(1.0, 0.86, 0.30, 1.0)
+	sb.set_border_width_all(4)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 26
+	sb.content_margin_right = 26
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	sb.shadow_size = 10
+	panel.add_theme_stylebox_override(&"panel", sb)
+	var center: CenterContainer = CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.add_child(center)
+	var lbl: Label = Label.new()
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override(&"font_size", 25)
+	lbl.add_theme_color_override(&"font_color", Color(1.0, 0.97, 0.80))
+	lbl.add_theme_color_override(&"font_outline_color", Color(0.15, 0.0, 0.0))
+	lbl.add_theme_constant_override(&"outline_size", 8)
+	center.add_child(lbl)
+	_hud_layer.add_child(panel)
+	return [panel, lbl, sb]
+
+func _build_threat_banners() -> void:
+	var split: bool = play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN
+	if split:
+		var a1: Array = _make_threat_banner(0.0, 0.5, 0.0, 0.5)
+		_threat_banner_p1 = a1[0]
+		_threat_lbl_p1 = a1[1]
+		_threat_style_p1 = a1[2]
+		var a2: Array = _make_threat_banner(0.0, 0.5, 0.5, 1.0)
+		_threat_banner_p2 = a2[0]
+		_threat_lbl_p2 = a2[1]
+		_threat_style_p2 = a2[2]
+	else:
+		var a: Array = _make_threat_banner(0.0, 1.0, 0.0, 1.0)
+		_threat_banner_p1 = a[0]
+		_threat_lbl_p1 = a[1]
+		_threat_style_p1 = a[2]
+	# Upper-middle band of each view, clear of the top HUD panels.
+	for pnl: PanelContainer in [_threat_banner_p1, _threat_banner_p2]:
+		if pnl == null:
+			continue
+		pnl.anchor_left = 0.5
+		pnl.anchor_right = 0.5
+		pnl.anchor_top = pnl.anchor_top + (pnl.anchor_bottom - pnl.anchor_top) * 0.14
+		var top_a: float = pnl.anchor_top
+		pnl.anchor_bottom = top_a
+		pnl.offset_top = 0.0
+		pnl.offset_bottom = 54.0
+		pnl.offset_left = -330.0
+		pnl.offset_right = 330.0
+		pnl.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		pnl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+func _threat_dive_hint(p2: bool) -> String:
+	if not p2 and touch_controls != null and touch_controls.is_active():
+		return "HOLD JUMP TO DIVE!"
+	return "PRESS [.] TO DIVE!" if p2 else "PRESS SPACE TO DIVE!"
+
+func _update_threat_banner(panel: PanelContainer, lbl: Label, sb: StyleBoxFlat, pid: int, st: VesselState, p2: bool) -> String:
+	if panel == null:
+		return ""
+	var threat: String = _incoming_creature_threat(pid, st)
+	if threat.is_empty() or _finish_shown:
+		panel.visible = false
+		return ""
+	panel.visible = true
+	lbl.text = "%s INCOMING — %s" % [threat, _threat_dive_hint(p2)]
+	var pulse: float = 0.5 + 0.5 * sin(race_elapsed * 11.0)
+	if threat == "SHARK":
+		sb.bg_color = Color(0.70, 0.03, 0.04, 0.80 + 0.16 * pulse)
+		sb.border_color = Color(1.0, 0.82, 0.25, 0.75 + 0.25 * pulse)
+	else:
+		sb.bg_color = Color(0.10, 0.16, 0.48, 0.80 + 0.16 * pulse).lerp(Color(0.62, 0.05, 0.06, 0.9), 0.45)
+		sb.border_color = Color(0.55, 0.92, 1.0, 0.75 + 0.25 * pulse)
+	lbl.add_theme_color_override(&"font_color", Color(1.0, 0.97, 0.80).lerp(Color(1.0, 1.0, 1.0), pulse))
+	panel.pivot_offset = panel.size * 0.5
+	var sc: float = 1.0 + 0.045 * pulse
+	panel.scale = Vector2(sc, sc)
+	return threat
+
+func _update_threat_banners() -> void:
+	var active: Dictionary = _get_active_states()
+	var p1_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
+	if active.has(p1_id):
+		var t1: String = _update_threat_banner(_threat_banner_p1, _threat_lbl_p1, _threat_style_p1, p1_id, active[p1_id], false)
+		if not t1.is_empty() and _threat_prev_p1.is_empty() and sfx_manager != null:
+			sfx_manager.play("threat_warning", 0.95, false)
+		_threat_prev_p1 = t1
+	if play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN and active.has(2):
+		var t2: String = _update_threat_banner(_threat_banner_p2, _threat_lbl_p2, _threat_style_p2, 2, active[2], true)
+		if not t2.is_empty() and _threat_prev_p2.is_empty() and sfx_manager != null:
+			sfx_manager.play("threat_warning", 0.95, false)
+		_threat_prev_p2 = t2
 
 func _update_view_and_bore_overlays() -> void:
 	var active: Dictionary = _get_active_states()

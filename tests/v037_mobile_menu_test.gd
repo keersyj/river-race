@@ -39,7 +39,7 @@ func _initialize() -> void:
 	var dleg: Control = d.find_child("DesktopKeyboardLegend", true, false) as Control
 	_check(dleg != null and dleg.visible, "Desktop keyboard legend present & visible on desktop")
 	var dbadge: Label = d.get_node_or_null("VersionCornerBadge") as Label
-	_check(dbadge != null and dbadge.text == "v0.4.0", "Desktop corner badge shows v0.3.8")
+	_check(dbadge != null and dbadge.text == "v0.4.1", "Desktop corner badge shows v0.3.8")
 	root.remove_child(d)
 	d.free()
 
@@ -58,7 +58,7 @@ func _initialize() -> void:
 	var title: Label = m.find_child("MobileTitle", true, false) as Label
 	_check(title != null and _font_px(title) >= 32, "Mobile title >= 32 px (%d)" % (_font_px(title) if title else -1))
 	var badge: Label = m.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text == "v0.4.0" and _font_px(badge) >= 18, "Mobile version badge v0.3.10, font >= 18 px (%d)" % (_font_px(badge) if badge else -1))
+	_check(badge != null and badge.text == "v0.4.1" and _font_px(badge) >= 18, "Mobile version badge v0.3.10, font >= 18 px (%d)" % (_font_px(badge) if badge else -1))
 	var min_course_font: int = 999
 	var min_course_h: float = 9999.0
 	for cid: String in [RaceLaunchConfig.COURSE_THAMES, RaceLaunchConfig.COURSE_ZAMBEZI]:

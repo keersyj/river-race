@@ -180,7 +180,7 @@ func _initialize() -> void:
 	_check(stopped, "Charging into a Barnes Railway Bridge pier still stops the boat (spd=%.2f m/s)" % VesselSimulation.horizontal_speed_of(st))
 
 	var menu_src: String = FileAccess.get_file_as_string("res://src/ui/main_menu.gd")
-	_check(menu_src.contains("const GAME_VERSION: String = \"v0.4.0\"") and menu_src.contains("v0.4.0  •"), "Main Menu badge & subtitle show v0.3.10")
+	_check(menu_src.contains("const GAME_VERSION: String = \"v0.4.1\"") and menu_src.contains("v0.4.1  •"), "Main Menu badge & subtitle show v0.3.10")
 
 	mesh.free()
 	print("=== v0.3.10 Summary: %d passed, %d failed ===" % [_pass, _fail])

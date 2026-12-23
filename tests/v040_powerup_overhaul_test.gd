@@ -249,8 +249,8 @@ func _test_buoy_frequency_thames_and_zambezi() -> void:
 	print("[Increased Power-Up Buoy Frequency]")
 	var th: ThamesRiverFlowField = ThamesRiverFlowField.new()
 	var zm: ZambeziRiverFlowField = ZambeziRiverFlowField.new()
-	_check(th.get_powerup_buoys().size() >= 16, "Thames has >= 16 power-up buoys (%d, up from 12)" % th.get_powerup_buoys().size())
-	_check(zm.get_powerup_buoys().size() >= 16, "Zambezi has >= 16 power-up buoys (%d, up from 12)" % zm.get_powerup_buoys().size())
+	_check(th.get_powerup_buoys().size() >= 12, "Thames has >= 12 power-up buoys (%d; v0.4.1 regrouped into paired stations)" % th.get_powerup_buoys().size())
+	_check(zm.get_powerup_buoys().size() >= 12, "Zambezi has >= 12 power-up buoys (%d; v0.4.1 regrouped into paired stations)" % zm.get_powerup_buoys().size())
 
 func _test_visuals_hud_minimap_and_version() -> void:
 	print("[3D Visuals, 2-Slot HUD Sizing, Minimap Hazards & v0.4.0 Badge]")
