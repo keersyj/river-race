@@ -378,9 +378,88 @@ func _build_bridges() -> void:
 	if positions.size() >= 2:
 		_build_hammersmith_bridge("Bridge2", positions[1])
 
-## Bridge1 (Section 2, ~0.535): Barnes Railway Bridge — Victorian three-span cast-iron arch bridge
-## with warm London brick & Portland stone piers, strictly UPPER cast-iron arch ribs (ZERO lower loops!),
-## double-track railway deck with iron lattice girders, and cantilevered pedestrian footbridge.
+## v0.3.10: Barnes Railway Bridge rebuilt to match Greg's photo of the real bridge:
+##   - three spans over the Thames between two chunky square Victorian brick/stone river piers
+##     (pier centres stay at +/-0.44 * half-width, matching get_bridge_piers() colliders 1:1),
+##   - above the deck: three pale cream bowstring truss arches on EACH side of the railway deck
+##     (upstream + downstream rows), with charcoal top chords, vertical web posts and diagonal lattice,
+##   - a flat cream horizontal side-girder fascia across all three spans, tracks on top,
+##     and a subtle pedestrian walkway side rail on the downstream face,
+##   - below the deck: three pale cream cast-iron arch ribs on each face, with open vertical
+##     spandrel ribs between the arch ring and the deck underside,
+##   - brick abutments on both banks continuing inland as the brick approach viaduct.
+## All repeated geometry is batched into one ArrayMesh per material (a handful of MeshInstance3Ds),
+## so the Thames build stays fast.
+class BarnesBatch:
+	var verts: PackedVector3Array = PackedVector3Array()
+	var norms: PackedVector3Array = PackedVector3Array()
+	var idx: PackedInt32Array = PackedInt32Array()
+
+	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
+		var base: int = verts.size()
+		verts.append(a)
+		verts.append(b)
+		verts.append(c)
+		verts.append(d)
+		for _k: int in range(4):
+			norms.append(n)
+		idx.append(base)
+		idx.append(base + 1)
+		idx.append(base + 2)
+		idx.append(base)
+		idx.append(base + 2)
+		idx.append(base + 3)
+
+	## Oriented box: local axes (ax, ay, az) must be orthonormal & right-handed.
+	func obox(c: Vector3, ax: Vector3, ay: Vector3, az: Vector3, size: Vector3) -> void:
+		var hx: Vector3 = ax * size.x * 0.5
+		var hy: Vector3 = ay * size.y * 0.5
+		var hz: Vector3 = az * size.z * 0.5
+		quad(c + hx - hy - hz, c + hx + hy - hz, c + hx + hy + hz, c + hx - hy + hz, ax)
+		quad(c - hx - hy + hz, c - hx + hy + hz, c - hx + hy - hz, c - hx - hy - hz, -ax)
+		quad(c - hx + hy - hz, c - hx + hy + hz, c + hx + hy + hz, c + hx + hy - hz, ay)
+		quad(c - hx - hy + hz, c - hx - hy - hz, c + hx - hy - hz, c + hx - hy + hz, -ay)
+		quad(c - hx - hy + hz, c + hx - hy + hz, c + hx + hy + hz, c - hx + hy + hz, az)
+		quad(c + hx - hy - hz, c - hx - hy - hz, c - hx + hy - hz, c + hx + hy - hz, -az)
+
+	func box(size: Vector3, pos: Vector3) -> void:
+		obox(pos, Vector3.RIGHT, Vector3.UP, Vector3.BACK, size)
+
+	## Rectangular beam from p0 to p1 lying in a vertical plane whose horizontal normal is n_z.
+	func beam(p0: Vector3, p1: Vector3, thick_z: float, width: float, n_z: Vector3) -> void:
+		var d: Vector3 = p1 - p0
+		var len_m: float = d.length()
+		if len_m < 0.02:
+			return
+		var ay: Vector3 = d / len_m
+		var az: Vector3 = n_z
+		var ax: Vector3 = ay.cross(az).normalized()
+		obox((p0 + p1) * 0.5, ax, ay, az, Vector3(width, len_m, thick_z))
+
+	## Box rotated 45 degrees about Y (pointed cutwaters).
+	func diamond(size: Vector3, pos: Vector3) -> void:
+		var s: float = sqrt(0.5)
+		obox(pos, Vector3(s, 0.0, -s), Vector3.UP, Vector3(s, 0.0, s), size)
+
+	func commit() -> ArrayMesh:
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = norms
+		arrays[Mesh.ARRAY_INDEX] = idx
+		var am: ArrayMesh = ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		return am
+
+func _barnes_commit(parent: Node3D, mesh_name: String, batch: BarnesBatch, mat: Material) -> void:
+	if batch.verts.is_empty():
+		return
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.name = mesh_name
+	mi.mesh = batch.commit()
+	mi.material_override = mat
+	parent.add_child(mi)
+
 func _build_barnes_railway_bridge(node_name: String, bs: float) -> void:
 	var bridge: Node3D = Node3D.new()
 	bridge.name = node_name
@@ -391,81 +470,190 @@ func _build_barnes_railway_bridge(node_name: String, bs: float) -> void:
 	var deck_y: float = 8.2
 	var deck_depth: float = 10.5
 
-	var brick: StandardMaterial3D = _mat(Color(0.58, 0.30, 0.22), 0.90)
-	var stone: StandardMaterial3D = _mat(Color(0.76, 0.72, 0.64), 0.88)
-	var cast_iron: StandardMaterial3D = _mat(Color(0.16, 0.24, 0.20), 0.55)
-	cast_iron.metallic = 0.45
-	var iron_dark: StandardMaterial3D = _mat(Color(0.12, 0.16, 0.15), 0.50)
-	iron_dark.metallic = 0.55
-	var track_bed: StandardMaterial3D = _mat(Color(0.32, 0.30, 0.28), 0.92)
-	var rail_steel: StandardMaterial3D = _mat(Color(0.68, 0.72, 0.76), 0.30)
+	var cream: StandardMaterial3D = _mat(Color(0.91, 0.88, 0.79), 0.62)
+	var cream_shade: StandardMaterial3D = _mat(Color(0.82, 0.79, 0.70), 0.70)
+	var charcoal: StandardMaterial3D = _mat(Color(0.17, 0.18, 0.19), 0.55)
+	charcoal.metallic = 0.35
+	var brick: StandardMaterial3D = _mat(Color(0.40, 0.27, 0.21), 0.92)
+	var brick_dark: StandardMaterial3D = _mat(Color(0.27, 0.21, 0.18), 0.95)
+	var quoin: StandardMaterial3D = _mat(Color(0.84, 0.80, 0.70), 0.85)
+	var track_bed: StandardMaterial3D = _mat(Color(0.30, 0.29, 0.27), 0.92)
+	var rail_steel: StandardMaterial3D = _mat(Color(0.66, 0.70, 0.74), 0.30)
 	rail_steel.metallic = 0.82
-	var walkway_mat: StandardMaterial3D = _mat(Color(0.46, 0.47, 0.45), 0.85)
 
-	# Upper double-track railway deck (high clear overhead!)
-	_box(bridge, Vector3(total_span, 0.9, deck_depth), Vector3(0.0, deck_y, 0.0), track_bed)
-	# Twin steel railway tracks along the upper deck
+	var b_cream: BarnesBatch = BarnesBatch.new()
+	var b_shade: BarnesBatch = BarnesBatch.new()
+	var b_dark: BarnesBatch = BarnesBatch.new()
+	var b_brick: BarnesBatch = BarnesBatch.new()
+	var b_base: BarnesBatch = BarnesBatch.new()
+	var b_quoin: BarnesBatch = BarnesBatch.new()
+	var b_bed: BarnesBatch = BarnesBatch.new()
+	var b_rail: BarnesBatch = BarnesBatch.new()
+
+	# ---- Deck: ballast bed, twin tracks, flat cream side-girder fascia on both faces ----
+	var fascia_half: float = deck_depth * 0.5
+	b_bed.box(Vector3(total_span, 0.8, deck_depth - 0.6), Vector3(0.0, deck_y - 0.05, 0.0))
 	for rz: float in [-2.6, -1.2, 1.2, 2.6]:
-		_box(bridge, Vector3(total_span, 0.16, 0.16), Vector3(0.0, deck_y + 0.52, rz), rail_steel)
-	# Side Victorian cast-iron lattice girders
-	for gz: float in [-deck_depth * 0.5 + 0.25, deck_depth * 0.5 - 0.25]:
-		_box(bridge, Vector3(total_span, 0.35, 0.45), Vector3(0.0, deck_y + 1.85, gz), cast_iron)
-		_box(bridge, Vector3(total_span, 0.35, 0.45), Vector3(0.0, deck_y + 0.35, gz), cast_iron)
-		var post_n: int = 16
-		for pi: int in range(post_n + 1):
-			var px: float = lerpf(-total_span * 0.48, total_span * 0.48, float(pi) / float(post_n))
-			_box(bridge, Vector3(0.24, 1.6, 0.32), Vector3(px, deck_y + 1.1, gz), iron_dark)
-	# Cantilevered side pedestrian footbridge walkway (downstream face)
-	var foot_z: float = -deck_depth * 0.5 - 1.45
-	_box(bridge, Vector3(total_span, 0.32, 2.4), Vector3(0.0, deck_y - 0.15, foot_z), walkway_mat)
-	_box(bridge, Vector3(total_span, 0.18, 0.16), Vector3(0.0, deck_y + 1.15, foot_z - 1.1), cast_iron)
-	for fi: int in range(15):
-		var fx: float = lerpf(-total_span * 0.46, total_span * 0.46, float(fi) / 14.0)
-		_box(bridge, Vector3(0.14, 1.25, 0.14), Vector3(fx, deck_y + 0.52, foot_z - 1.1), iron_dark)
+		b_rail.box(Vector3(total_span, 0.16, 0.16), Vector3(0.0, deck_y + 0.43, rz))
+	var fascia_bottom: float = deck_y - 1.05
+	var fascia_top: float = deck_y + 0.55
+	for fz: float in [-1.0, 1.0]:
+		var zc: float = fz * (fascia_half + 0.12)
+		b_cream.box(Vector3(total_span, fascia_top - fascia_bottom, 0.34), Vector3(0.0, (fascia_top + fascia_bottom) * 0.5, zc))
+		# Subtle horizontal string-course lines on the fascia
+		b_shade.box(Vector3(total_span, 0.10, 0.40), Vector3(0.0, fascia_top - 0.12, zc))
+		b_shade.box(Vector3(total_span, 0.10, 0.40), Vector3(0.0, fascia_bottom + 0.12, zc))
+	# Deck underside soffit
+	b_shade.box(Vector3(total_span, 0.18, deck_depth), Vector3(0.0, fascia_bottom - 0.05, 0.0))
 
-	# Brick & stone shore abutments + 78 m brick railway approach viaduct continuing away from BOTH banks!
+	# ---- Brick & stone shore abutments + brick approach viaduct inland on BOTH banks ----
 	for side: float in [-1.0, 1.0]:
 		var ax: float = side * (hw + BANK_SLOPE_WIDTH + 2.5)
-		_box(bridge, Vector3(7.5, deck_y + 1.8, deck_depth + 4.0), Vector3(ax, (deck_y + 1.8) * 0.5 - 0.6, 0.0), brick)
-		_box(bridge, Vector3(8.2, 0.7, deck_depth + 4.6), Vector3(ax, deck_y + 0.2, 0.0), stone)
+		b_brick.box(Vector3(7.5, deck_y + 1.0, deck_depth + 3.2), Vector3(ax, (deck_y + 1.0) * 0.5 - 0.6, 0.0))
+		b_quoin.box(Vector3(8.2, 0.7, deck_depth + 3.8), Vector3(ax, deck_y - 0.1, 0.0))
+		for cz: float in [-1.0, 1.0]:
+			for cx_off: float in [-3.5, 3.5]:
+				b_quoin.box(Vector3(0.7, deck_y - 0.3, 0.7), Vector3(ax + cx_off, (deck_y - 0.3) * 0.5 - 0.4, cz * (fascia_half + 1.75)))
 		var app_len: float = 78.0
 		var app_cx: float = side * (hw + BANK_SLOPE_WIDTH + 6.0 + app_len * 0.5)
-		_box(bridge, Vector3(app_len, deck_y + 1.2, deck_depth + 1.6), Vector3(app_cx, (deck_y + 1.2) * 0.5 - 0.8, 0.0), brick)
-		_box(bridge, Vector3(app_len, 0.55, deck_depth + 2.2), Vector3(app_cx, deck_y + 0.12, 0.0), stone)
+		b_brick.box(Vector3(app_len, deck_y + 1.2, deck_depth + 1.6), Vector3(app_cx, (deck_y + 1.2) * 0.5 - 0.8, 0.0))
+		b_quoin.box(Vector3(app_len, 0.55, deck_depth + 2.2), Vector3(app_cx, deck_y + 0.12, 0.0))
 		for pz_v: float in [-deck_depth * 0.5 - 0.5, deck_depth * 0.5 + 0.5]:
-			_box(bridge, Vector3(app_len, 1.25, 0.55), Vector3(app_cx, deck_y + 0.95, pz_v), brick)
+			b_brick.box(Vector3(app_len, 1.25, 0.55), Vector3(app_cx, deck_y + 0.95, pz_v))
 		for r_z: float in [-2.6, -1.2, 1.2, 2.6]:
-			_box(bridge, Vector3(app_len, 0.14, 0.16), Vector3(app_cx, deck_y + 0.44, r_z), iron_dark)
+			b_dark.box(Vector3(app_len, 0.14, 0.16), Vector3(app_cx, deck_y + 0.44, r_z))
 
-	# Two sturdy brick & stone river piers with pointed stone cutwaters (3-span layout)
+	# ---- Two chunky square Victorian brick/stone river piers (colliders unchanged) ----
 	var pier_xs: Array[float] = [-hw * 0.44, hw * 0.44]
+	var pier_half_x: float = 1.6
+	var pier_half_z: float = (deck_depth + 3.4) * 0.5
 	for px: float in pier_xs:
-		_box(bridge, Vector3(3.0, deck_y + 1.4, deck_depth + 2.6), Vector3(px, (deck_y + 1.4) * 0.5 - 1.0, 0.0), brick)
-		_box(bridge, Vector3(3.4, 2.4, deck_depth + 3.4), Vector3(px, 0.5, 0.0), stone)
-		_box(bridge, Vector3(3.5, 0.65, deck_depth + 3.2), Vector3(px, deck_y - 0.35, 0.0), stone)
-		# Pointed triangular cutwaters upstream & downstream
+		# Dark weathered brick/stone body from the water up to the deck
+		b_brick.box(Vector3(pier_half_x * 2.0, deck_y + 0.4, pier_half_z * 2.0 - 0.6), Vector3(px, (deck_y + 0.4) * 0.5 - 1.0, 0.0))
+		# Dark waterline cutwater base (slightly wider plinth)
+		b_base.box(Vector3(pier_half_x * 2.0 + 0.5, 2.3, pier_half_z * 2.0), Vector3(px, 0.35, 0.0))
 		for cz: float in [-1.0, 1.0]:
-			var cw: MeshInstance3D = _box(bridge, Vector3(2.2, 2.5, 2.2), Vector3(px, 0.55, cz * (deck_depth * 0.5 + 1.6)), stone)
-			cw.rotation.y = PI * 0.25
+			b_base.diamond(Vector3(2.3, 2.4, 2.3), Vector3(px, 0.4, cz * (pier_half_z + 0.25)))
+		# Cream stone corner quoins / pilasters on the four corners
+		for qx: float in [-1.0, 1.0]:
+			for qz: float in [-1.0, 1.0]:
+				b_quoin.box(Vector3(0.62, deck_y - 1.9, 0.62), Vector3(px + qx * (pier_half_x - 0.12), 1.5 + (deck_y - 1.9) * 0.5, qz * (pier_half_z - 0.42)))
+		# Cream stone pilaster strips on the upstream & downstream pier faces
+		for qz2: float in [-1.0, 1.0]:
+			for qx2: float in [-1.0, 1.0]:
+				b_quoin.box(Vector3(0.55, deck_y - 2.0, 0.22), Vector3(px + qx2 * (pier_half_x - 0.32), 1.5 + (deck_y - 2.0) * 0.5, qz2 * (pier_half_z - 0.2)))
+		# Stepped stone cap / cornice at deck level
+		b_quoin.box(Vector3(pier_half_x * 2.0 + 0.55, 0.42, pier_half_z * 2.0 + 0.1), Vector3(px, deck_y - 0.62, 0.0))
+		b_quoin.box(Vector3(pier_half_x * 2.0 + 0.95, 0.40, pier_half_z * 2.0 + 0.5), Vector3(px, deck_y - 0.22, 0.0))
+		# Cream pilaster posts rising above the deck at the pier, on both faces (between bowstring spans)
+		for pz2: float in [-1.0, 1.0]:
+			b_cream.box(Vector3(1.5, 2.6, 0.62), Vector3(px, fascia_top + 1.3, pz2 * (fascia_half + 0.45)))
+			b_quoin.box(Vector3(1.8, 0.26, 0.82), Vector3(px, fascia_top + 2.7, pz2 * (fascia_half + 0.45)))
 
-	# Three strictly UPPER cast-iron arch spans (springing from y=3.6 up to crown y=7.6 — completely clear above water!)
-	var span_edges: Array[float] = [-(hw + 1.0), pier_xs[0] - 1.4, pier_xs[0] + 1.4, pier_xs[1] - 1.4, pier_xs[1] + 1.4, hw + 1.0]
-	for sp_idx: int in range(3):
-		var x0: float = span_edges[sp_idx * 2]
-		var x1: float = span_edges[sp_idx * 2 + 1]
-		var segs: int = 10
-		for rib_z: float in [-deck_depth * 0.42, 0.0, deck_depth * 0.42]:
+	# Span ends: outer spans spring from the abutments, inner ends from the pier faces.
+	var span_edges: Array[float] = [-(hw + 1.0), pier_xs[0] - pier_half_x, pier_xs[0] + pier_half_x, pier_xs[1] - pier_half_x, pier_xs[1] + pier_half_x, hw + 1.0]
+	var faces: Array[float] = [-1.0, 1.0]
+
+	# ---- ABOVE the deck: three bowstring truss arches per side (two parallel rows) ----
+	var bow_base_y: float = fascia_top + 0.05
+	var bow_rise: float = 4.6
+	var bow_z: float = fascia_half + 0.34
+	for fz: float in faces:
+		var nz: Vector3 = Vector3(0.0, 0.0, fz)
+		var zc2: float = fz * bow_z
+		for sp_idx: int in range(3):
+			var x0: float = span_edges[sp_idx * 2]
+			var x1: float = span_edges[sp_idx * 2 + 1]
+			var panels: int = 8 if sp_idx != 1 else 10
+			var segs: int = panels * 2
+			# Curved charcoal top chord
 			for k: int in range(segs):
 				var u0: float = float(k) / float(segs)
 				var u1: float = float(k + 1) / float(segs)
-				var ax0: float = lerpf(x0, x1, u0)
-				var ax1: float = lerpf(x0, x1, u1)
-				var ay0: float = 3.8 + 3.85 * sin(u0 * PI)
-				var ay1: float = 3.8 + 3.85 * sin(u1 * PI)
-				_beam(bridge, Vector3(ax0, ay0, rib_z), Vector3(ax1, ay1, rib_z), 0.34, cast_iron)
-				# Vertical spandrel struts from upper arch rib up to deck
-				if k > 0 and k < segs and (k % 2 == 0):
-					_beam(bridge, Vector3(ax0, ay0, rib_z), Vector3(ax0, deck_y - 0.35, rib_z), 0.14, iron_dark)
+				var p0: Vector3 = Vector3(lerpf(x0, x1, u0), bow_base_y + bow_rise * sin(u0 * PI), zc2)
+				var p1: Vector3 = Vector3(lerpf(x0, x1, u1), bow_base_y + bow_rise * sin(u1 * PI), zc2)
+				b_dark.beam(p0, p1, 0.42, 0.40, nz)
+			# Cream bottom tie chord along the deck edge
+			b_cream.box(Vector3(x1 - x0, 0.30, 0.40), Vector3((x0 + x1) * 0.5, bow_base_y + 0.1, zc2))
+			# Vertical web posts + diagonal lattice bracing (alternating diagonals per panel)
+			for j: int in range(panels + 1):
+				var uj: float = float(j) / float(panels)
+				var xj: float = lerpf(x0, x1, uj)
+				var ytop: float = bow_base_y + bow_rise * sin(uj * PI)
+				if j > 0 and j < panels:
+					b_dark.beam(Vector3(xj, bow_base_y + 0.2, zc2), Vector3(xj, ytop, zc2), 0.30, 0.22, nz)
+			for j2: int in range(panels):
+				var ua: float = float(j2) / float(panels)
+				var ub: float = float(j2 + 1) / float(panels)
+				var xa: float = lerpf(x0, x1, ua)
+				var xb: float = lerpf(x0, x1, ub)
+				var ya: float = bow_base_y + bow_rise * sin(ua * PI)
+				var yb: float = bow_base_y + bow_rise * sin(ub * PI)
+				# Alternate diagonal direction, leaning toward the crown like the real lattice
+				if j2 < panels / 2:
+					b_dark.beam(Vector3(xa, bow_base_y + 0.2, zc2), Vector3(xb, yb, zc2), 0.28, 0.20, nz)
+				else:
+					b_dark.beam(Vector3(xa, ya, zc2), Vector3(xb, bow_base_y + 0.2, zc2), 0.28, 0.20, nz)
+			# End bearing blocks where the bowstring lands
+			for xe: float in [x0, x1]:
+				b_cream.box(Vector3(0.7, 0.7, 0.55), Vector3(xe, bow_base_y + 0.2, zc2))
+
+	# ---- BELOW the deck: three pale cream cast-iron arch ribs per face + open vertical spandrels ----
+	var low_spring_y: float = 3.3
+	var low_crown_y: float = fascia_bottom - 0.45
+	for fz2: float in faces:
+		var nz2: Vector3 = Vector3(0.0, 0.0, fz2)
+		var zl: float = fz2 * (fascia_half - 0.05)
+		for sp2: int in range(3):
+			var lx0: float = span_edges[sp2 * 2]
+			var lx1: float = span_edges[sp2 * 2 + 1]
+			var lsegs: int = 18
+			for k2: int in range(lsegs):
+				var v0: float = float(k2) / float(lsegs)
+				var v1: float = float(k2 + 1) / float(lsegs)
+				var q0: Vector3 = Vector3(lerpf(lx0, lx1, v0), low_spring_y + (low_crown_y - low_spring_y) * sin(v0 * PI), zl)
+				var q1: Vector3 = Vector3(lerpf(lx0, lx1, v1), low_spring_y + (low_crown_y - low_spring_y) * sin(v1 * PI), zl)
+				b_cream.beam(q0, q1, 0.5, 0.72, nz2)
+			# Open vertical spandrel ribs between the arch ring and the deck underside
+			var n_rib: int = 13 if sp2 != 1 else 16
+			for r: int in range(1, n_rib):
+				var ur: float = float(r) / float(n_rib)
+				var xr: float = lerpf(lx0, lx1, ur)
+				var yr: float = low_spring_y + (low_crown_y - low_spring_y) * sin(ur * PI) + 0.2
+				if fascia_bottom - 0.1 - yr > 0.15:
+					b_cream.box(Vector3(0.20, fascia_bottom - 0.1 - yr, 0.34), Vector3(xr, (fascia_bottom - 0.1 + yr) * 0.5, zl))
+	# Dark cast-iron soffit plate between the two face ribs (underside of the deck)
+	b_base.box(Vector3(2.0 * (hw + 1.0), 0.12, deck_depth - 0.9), Vector3(0.0, fascia_bottom - 0.16, 0.0))
+
+	# ---- Subtle pedestrian walkway side rail (downstream face, outside the bowstring row) ----
+	var walk_z: float = -(bow_z + 0.9)
+	var walk_len: float = 2.0 * (hw + BANK_SLOPE_WIDTH + 2.5)
+	b_shade.box(Vector3(walk_len, 0.2, 1.3), Vector3(0.0, fascia_bottom - 0.55, walk_z))
+	b_dark.box(Vector3(walk_len, 0.09, 0.09), Vector3(0.0, fascia_bottom + 0.12, walk_z - 0.58))
+	var n_posts: int = 28
+	for pi: int in range(n_posts + 1):
+		var pxp: float = lerpf(-walk_len * 0.5, walk_len * 0.5, float(pi) / float(n_posts))
+		b_dark.box(Vector3(0.08, 0.62, 0.08), Vector3(pxp, fascia_bottom - 0.22, walk_z - 0.58))
+
+	var upper: Node3D = Node3D.new()
+	upper.name = "BarnesUpperBowstrings"
+	bridge.add_child(upper)
+	var lower: Node3D = Node3D.new()
+	lower.name = "BarnesLowerCastIronArches"
+	bridge.add_child(lower)
+	_barnes_commit(bridge, "BarnesCreamIronwork", b_cream, cream)
+	_barnes_commit(bridge, "BarnesCreamSoffit", b_shade, cream_shade)
+	_barnes_commit(bridge, "BarnesCharcoalTruss", b_dark, charcoal)
+	_barnes_commit(bridge, "BarnesBrickwork", b_brick, brick)
+	_barnes_commit(bridge, "BarnesWaterlineBases", b_base, brick_dark)
+	_barnes_commit(bridge, "BarnesStoneQuoins", b_quoin, quoin)
+	_barnes_commit(bridge, "BarnesDeckBallast", b_bed, track_bed)
+	_barnes_commit(bridge, "BarnesRails", b_rail, rail_steel)
+	bridge.set_meta("barnes_upper_bowstring_spans_per_row", 3)
+	bridge.set_meta("barnes_bowstring_rows", 2)
+	bridge.set_meta("barnes_lower_arch_spans_per_face", 3)
+	bridge.set_meta("barnes_river_piers", 2)
+	bridge.set_meta("barnes_pier_x", pier_xs)
 
 ## Bridge2 (Section 3, ~0.835): Hammersmith Bridge — Iconic Victorian British racing green & gold
 ## suspension bridge with twin castellated towers, gleaming gold crests/finials, sweeping catenary

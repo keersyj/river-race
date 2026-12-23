@@ -48,7 +48,7 @@ var _launch_buttons: Array[Button] = []
 var _launch_time: float = 0.0
 
 # --- v0.3.7 mobile / small-screen layout ---
-const GAME_VERSION: String = "v0.3.9"
+const GAME_VERSION: String = "v0.3.10"
 ## -1 = auto detect, 0 = force desktop layout, 1 = force mobile layout (tests / QA screenshots).
 static var _compact_mobile_override: int = -1
 var _mobile_ui: bool = false
@@ -158,7 +158,7 @@ func _process(delta: float) -> void:
 	if _launch_overlay == null or not _launch_overlay.visible:
 		return
 	_launch_time += delta
-	# v0.3.9: determinate staged bar; starts at 15% "Opening course...".
+	# v0.3.10: determinate staged bar; starts at 15% "Opening course...".
 	if _launch_bar != null:
 		_launch_bar.value = 15.0
 	# Water-wave dots bobbing in sequence.
@@ -431,7 +431,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.3.9  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.3.10  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
