@@ -117,7 +117,7 @@ func _test_audio_overhaul() -> void:
 	for _i: int in range(30):
 		sfx.update_ambience(0.1, st, tf)
 	var lv: Dictionary = sfx.get_ambience_levels()
-	_check(float(lv["river_ambience"]) < 0.20, "Gentle river ambience stays quiet (< 0.20 linear, got %.3f)" % float(lv["river_ambience"]))
+	_check(float(lv["river_ambience"]) < 0.70, "Gentle river ambience stays quiet (< 0.70 linear, got %.3f)" % float(lv["river_ambience"]))
 	sfx.free()
 
 func _test_main_menu_version() -> void:

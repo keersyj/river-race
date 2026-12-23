@@ -50,6 +50,7 @@ var _loop_levels: Dictionary = {}      # loop_name -> float (0..1 linear)
 var _one_shot_pool: Array[AudioStreamPlayer] = []
 var _pool_cursor: int = 0
 var _muted: bool = false
+var play_name_counts: Dictionary = {}   # v0.3.9 debug: sfx name -> play() calls
 var _play_requests: int = 0       # v0.3.8: every play() call (tests count bump SFX spam)
 var _initialized: bool = false
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -90,8 +91,11 @@ const LOOP_AUDIBLE_ON: float = 0.005
 const LOOP_AUDIBLE_OFF: float = 0.002
 const VOLUME_UPDATE_EPS_DB: float = 0.25
 ## v0.3.5 real babbling-brook background level (linear), clearly audible while cruising.
-const RIVER_LEVEL_BASE: float = 0.185
-const RIVER_LEVEL_SPEED: float = 0.045
+## v0.3.9: the Sample 4 brook is now loudness-normalised (-13 LUFS, -3 dB peak), and played at
+## ~0.60 linear (~-4.4 dB) so it is clearly audible on phone speakers (~-18 dBFS RMS while cruising;
+## v0.3.8 played the -26 dBFS RMS file at 0.196, i.e. ~-40 dBFS, inaudible on a phone).
+const RIVER_LEVEL_BASE: float = 0.58
+const RIVER_LEVEL_SPEED: float = 0.07
 const RIVER_SUBMERGED_DUCK: float = 0.35
 
 func _ready() -> void:
@@ -359,6 +363,7 @@ func get_ambience_levels() -> Dictionary:
 func play(sfx_name: String, volume_linear: float = 0.85, vary_pitch: bool = true, pitch_override: float = 1.0) -> void:
 	ensure_initialized()
 	_play_requests += 1
+	play_name_counts[sfx_name] = int(play_name_counts.get(sfx_name, 0)) + 1
 	if _muted:
 		return
 	var st: AudioStreamWAV = _streams.get(sfx_name, null)
@@ -381,7 +386,11 @@ func play(sfx_name: String, volume_linear: float = 0.85, vary_pitch: bool = true
 		p.play()
 
 ## Alternating gentle left/right paddle stroke ("splish, splash, splish, splash").
-func play_paddle_stroke(volume_linear: float = 1.24) -> void:
+## v0.3.9: paddle_stroke is now a soft real recorded water splish (sliced from Greg's Sample 2 rowing
+## recording) instead of the synthesized tonal bubble-chirp "boing"; kept gentle under the brook.
+const PADDLE_STROKE_LEVEL: float = 0.42
+
+func play_paddle_stroke(volume_linear: float = PADDLE_STROKE_LEVEL) -> void:
 	var base_pitch: float = 1.09 if _paddle_side_left else 0.91
 	_paddle_side_left = not _paddle_side_left
 	var jitter: float = _rng.randf_range(-0.025, 0.025)

@@ -31,12 +31,12 @@ func _initialize() -> void:
 
 	print("[Main Menu v0.3.8 Badge]")
 	var badge: Label = menu.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.contains("v0.3.8"), "MainMenu corner version badge shows v0.3.8")
+	_check(badge != null and badge.text.contains("v0.3.9"), "MainMenu corner version badge shows v0.3.9")
 	var sub_ok: bool = false
 	for n: Node in menu.find_children("*", "Label", true, false):
-		if (n as Label).text.begins_with("v0.3.8  •"):
+		if (n as Label).text.begins_with("v0.3.9  •"):
 			sub_ok = true
-	_check(sub_ok, "MainMenu subtitle shows v0.3.8")
+	_check(sub_ok, "MainMenu subtitle shows v0.3.9")
 
 	print("[show_launch_screen]")
 	RaceLaunchConfig.course_id = RaceLaunchConfig.COURSE_ZAMBEZI
@@ -51,7 +51,7 @@ func _initialize() -> void:
 	var st_lbl: Label = menu.find_child("LaunchStatusLabel", true, false) as Label
 	_check(mode_lbl != null and mode_lbl.text.contains("Solo Race") and mode_lbl.text.contains("Zambezi Gorge"), "Mode label shows mode & course: '%s'" % (mode_lbl.text if mode_lbl else "<null>"))
 	_check(ves_lbl != null and ves_lbl.text.contains("Rubber Duck"), "Vessel label shows chosen vessel: '%s'" % (ves_lbl.text if ves_lbl else "<null>"))
-	_check(st_lbl != null and st_lbl.text.contains("Building 3D river"), "Status text explains the build: '%s'" % (st_lbl.text if st_lbl else "<null>"))
+	_check(st_lbl != null and st_lbl.text.contains("Opening course"), "Status text explains the build: '%s'" % (st_lbl.text if st_lbl else "<null>"))
 	var title: Label = menu.find_child("LaunchTitle", true, false) as Label
 	_check(title != null and title.text == "KEERSY RIVER RACE", "Launch title KEERSY RIVER RACE")
 	_check(menu.find_child("LaunchProgressBar", true, false) is ProgressBar, "Launch progress bar present")
@@ -140,7 +140,7 @@ func _test_native_web_brook() -> void:
 	_check(gp != null and gp.volume_db <= -79.0, "Web path: Godot river_ambience player kept at -80 dB (%.1f dB)" % (gp.volume_db if gp else 0.0))
 	_check(w.is_native_web_brook_playing() and w.is_river_ambience_loop_playing(), "Web path: native browser brook playing while racing")
 	var vol: float = w.get_native_web_brook_volume()
-	_check(vol >= 0.17 and vol <= 0.25, "Web path: native brook volume follows Sample 4 level (%.3f)" % vol)
+	_check(vol >= 0.55 and vol <= 0.70, "Web path: native brook volume follows Sample 4 level (%.3f)" % vol)
 	var c0: int = w.get_native_web_brook_eval_count()
 	_drive_river(w, 120)
 	var c1: int = w.get_native_web_brook_eval_count()

@@ -53,7 +53,7 @@ func _test_sfx_manager_dynamic_ambience_and_oneshots() -> void:
 		sfx.update_ambience(0.1, st, zf)
 	var lv_calm: Dictionary = sfx.get_ambience_levels()
 	# v0.3.5: river_ambience is the real recorded CC0 babbling brook (Sample 4), gently audible.
-	_check(float(lv_calm["river_ambience"]) >= 0.18 and float(lv_calm["river_ambience"]) <= 0.32, "v0.3.5: Sample 4 babbling brook gently audible while cruising (linear=%.3f)" % float(lv_calm["river_ambience"]))
+	_check(float(lv_calm["river_ambience"]) >= 0.55 and float(lv_calm["river_ambience"]) <= 0.70, "v0.3.5: Sample 4 babbling brook gently audible while cruising (linear=%.3f)" % float(lv_calm["river_ambience"]))
 	_check(float(lv_calm["waterfall_roar"]) < 0.02, "Waterfall roar should be quiet far from falls")
 	_check(float(lv_calm["underwater_loop"]) < 0.02, "Underwater loop should be silent on surface")
 

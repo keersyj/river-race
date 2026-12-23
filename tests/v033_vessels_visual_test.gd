@@ -187,7 +187,7 @@ func _test_audio_mix_levels() -> void:
 	var levels: Dictionary = sfx.get_ambience_levels()
 	var riv_lv: float = float(levels.get("river_ambience", 1.0))
 	# v0.3.5: river_ambience is the real recorded CC0 babbling brook (Greg's Sample 4), gently audible.
-	_check(riv_lv >= 0.18 and riv_lv <= 0.32, "v0.3.5: Sample 4 babbling brook gently audible (linear=%.3f, ~%.1f dB)" % [riv_lv, linear_to_db(maxf(riv_lv, 0.0001))])
+	_check(riv_lv >= 0.55 and riv_lv <= 0.70, "v0.3.5: Sample 4 babbling brook gently audible (linear=%.3f, ~%.1f dB)" % [riv_lv, linear_to_db(maxf(riv_lv, 0.0001))])
 	sfx.queue_free()
 
 func tur_z(tur: Node3D) -> float:
@@ -261,5 +261,5 @@ func _test_main_menu_v033() -> void:
 	if menu.get_node_or_null("VersionCornerBadge") == null and menu.has_method(&"_ready"):
 		menu.call(&"_ready")
 	var badge: Label = menu.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.contains("v0.3.8"), "MainMenu corner version badge shows v0.3.6")
+	_check(badge != null and badge.text.contains("v0.3.9"), "MainMenu corner version badge shows v0.3.6")
 	menu.free()

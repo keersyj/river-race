@@ -48,7 +48,7 @@ var _launch_buttons: Array[Button] = []
 var _launch_time: float = 0.0
 
 # --- v0.3.7 mobile / small-screen layout ---
-const GAME_VERSION: String = "v0.3.8"
+const GAME_VERSION: String = "v0.3.9"
 ## -1 = auto detect, 0 = force desktop layout, 1 = force mobile layout (tests / QA screenshots).
 static var _compact_mobile_override: int = -1
 var _mobile_ui: bool = false
@@ -158,13 +158,9 @@ func _process(delta: float) -> void:
 	if _launch_overlay == null or not _launch_overlay.visible:
 		return
 	_launch_time += delta
-	# Indeterminate "ping-pong" sweep so the bar keeps moving while the river builds.
+	# v0.3.9: determinate staged bar; starts at 15% "Opening course...".
 	if _launch_bar != null:
-		var t: float = fmod(_launch_time * 0.55, 1.0)
-		var tri: float = 1.0 - absf(t * 2.0 - 1.0)
-		var eased: float = tri * tri * (3.0 - 2.0 * tri)
-		_launch_bar.value = 6.0 + 94.0 * eased
-		_launch_bar.modulate.a = 0.82 + 0.18 * sin(_launch_time * 3.2)
+		_launch_bar.value = 15.0
 	# Water-wave dots bobbing in sequence.
 	for i: int in range(_launch_dots.size()):
 		var d: Label = _launch_dots[i]
@@ -260,7 +256,7 @@ func _build_launch_overlay() -> void:
 	_launch_bar.name = "LaunchProgressBar"
 	_launch_bar.min_value = 0.0
 	_launch_bar.max_value = 100.0
-	_launch_bar.value = 6.0
+	_launch_bar.value = 15.0
 	_launch_bar.show_percentage = false
 	_launch_bar.custom_minimum_size = Vector2(0, 22 if _mobile_ui else 18)
 	var bg_sb: StyleBoxFlat = StyleBoxFlat.new()
@@ -308,7 +304,9 @@ func show_launch_screen(mode_label: String) -> bool:
 		_launch_vessel_label.text = "Vessels: %s (P1)  •  %s (P2)" % [v1, v2]
 	else:
 		_launch_vessel_label.text = "Vessel: %s" % v1
-	_launch_status_label.text = LAUNCH_STATUS_TEXT
+	_launch_status_label.text = "Opening course..."
+	if _launch_bar != null:
+		_launch_bar.value = 15.0
 	_launch_time = 0.0
 	_launch_overlay.visible = true
 	_set_launch_buttons_disabled(true)
@@ -433,7 +431,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.3.8  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.3.9  •  The Thames (Chiswick–Putney) & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))

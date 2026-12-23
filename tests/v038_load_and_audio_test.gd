@@ -97,7 +97,7 @@ func _initialize() -> void:
 	var playing: Array[String] = sfx.get_playing_loop_names()
 	print("  levels=", lv, " playing=", playing)
 	var rl: float = float(lv.get("river_ambience", 0.0))
-	_check(rl >= 0.18 and rl <= 0.24, "river_ambience (Sample 4) at gentle gain 0.18-0.24 (%.3f)" % rl)
+	_check(rl >= 0.55 and rl <= 0.70, "river_ambience (Sample 4) at gentle gain 0.18-0.24 (%.3f)" % rl)
 	var hazard_on: Array[String] = []
 	for nm: String in ["rapids_roar", "waterfall_roar", "whirlpool_swirl", "underwater_loop"]:
 		if float(lv.get(nm, 0.0)) > 0.005 or playing.has(nm):

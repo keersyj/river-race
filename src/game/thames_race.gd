@@ -99,6 +99,13 @@ var _prev_sfx_state: VesselState = null
 var _paddle_sfx_cd: float = 0.0
 var _carve_splash_cd: float = 0.0
 var _pier_sfx_cd: float = 0.0
+## v0.3.9: boat-bump SFX gate. On the Zambezi the player boat can ride alongside an AI boat and stay
+## in hull contact for seconds; resolve() then returns small rubbing impulses every 1-2 ticks, so the
+## boat_bump "BOING" (+ splash) played ~4 times a second = continuous "boing boing". Bump sounds now
+## play only for a meaningful impact and at most once per BUMP_SFX_COOLDOWN seconds.
+var _bump_sfx_cd: float = 0.0
+const BUMP_SFX_COOLDOWN: float = 0.5
+const BUMP_SFX_MIN_IMPULSE: float = 0.75
 var _boost_sfx_cd: float = 0.0
 var _whirlpool_sling_cd: float = 0.0
 var _shallow_sfx_cd: float = 0.0
@@ -132,25 +139,58 @@ func _launch_overlay_node() -> Node:
 
 ## Shows a stage message on the launch overlay and lets the browser paint 2 frames.
 func _launch_stage(text: String) -> void:
+	await _launch_progress(-1.0, text)
+
+## v0.3.9: staged determinate progress. Updates the bar + status label, then yields frames so
+## mobile Chrome actually paints each stage before the next (possibly blocking) build step.
+func _launch_progress(pct: float, text: String) -> void:
 	var ov: Node = _launch_overlay_node()
-	if ov != null and ov.has_method(&"set_stage"):
-		ov.call(&"set_stage", text)
+	if ov != null:
+		if pct >= 0.0 and ov.has_method(&"set_progress"):
+			ov.call(&"set_progress", pct, text)
+		elif ov.has_method(&"set_stage"):
+			ov.call(&"set_stage", text)
+	launch_progress_log.append(pct)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	# Hold each stage briefly so the bar visibly eases to the new chunk and the label can be read.
+	if pct >= 0.0 and pct < 100.0:
+		await get_tree().create_timer(LAUNCH_STAGE_MIN_S).timeout
+
+## v0.3.9: progress values requested during the staged launch (tests check distinct stages).
+var launch_progress_log: Array[float] = []
+const LAUNCH_STAGE_MIN_S: float = 0.22
 
 func _build_race_staged() -> void:
-	await _launch_stage("Preparing the river...")
+	await _launch_progress(20.0, "Loading course...")
 	if not is_inside_tree():
 		return
-	_build_course()
-	await _launch_stage("Launching the boats...")
+	await _launch_progress(35.0, "Building river current & flow field...")
+	if not is_inside_tree():
+		return
+	_build_course_flow()
+	await _launch_progress(60.0, "Shaping riverbanks, bridges & scenery...")
+	if not is_inside_tree():
+		return
+	_build_course_mesh()
+	await _launch_progress(80.0, "Launching vessels & pilots...")
 	if not is_inside_tree():
 		return
 	_build_racers_and_hud()
-	await _launch_stage("Drawing the 3D river...")
+	await _launch_progress(95.0, "Preparing water & sound...")
+	if not is_inside_tree():
+		return
 	# Let the renderer compile shaders for a few frames while the overlay is still shown.
 	for _i: int in range(3):
 		await get_tree().process_frame
+	await _launch_progress(100.0, "Ready! Dropping into the river...")
+	# Brief beat at 100% (at least ~150 ms and a few drawn frames) before the river appears.
+	var t_full: int = Time.get_ticks_msec()
+	for _j: int in range(3):
+		await get_tree().process_frame
+	var left_ms: int = 150 - int(Time.get_ticks_msec() - t_full)
+	if left_ms > 0:
+		await get_tree().create_timer(float(left_ms) / 1000.0).timeout
 	var ov: Node = _launch_overlay_node()
 	if ov != null:
 		ov.queue_free()
@@ -159,22 +199,30 @@ func _build_race_staged() -> void:
 	set_process(true)
 
 func _build_course() -> void:
+	_build_course_flow()
+	_build_course_mesh()
+
+## v0.3.9: course build split into flow field and mesh so the launch bar can show a stage between.
+func _build_course_flow() -> void:
 	wakes = RiverWakeField.new()
 	if RaceLaunchConfig.course_id == RaceLaunchConfig.COURSE_ZAMBEZI:
-		var zf: ZambeziRiverFlowField = ZambeziRiverFlowField.new()
-		river = zf
-		course = zf.make_course_config()
-		_setup_environment()
+		river = ZambeziRiverFlowField.new()
+		course = (river as ZambeziRiverFlowField).make_course_config()
+	else:
+		river = ThamesRiverFlowField.new()
+		course = (river as ThamesRiverFlowField).make_course_config()
+	_setup_environment()
+
+func _build_course_mesh() -> void:
+	if river is ZambeziRiverFlowField:
+		var zf: ZambeziRiverFlowField = river as ZambeziRiverFlowField
 		var zm: ZambeziRiverMesh = ZambeziRiverMesh.new()
 		zm.name = "ZambeziRiverMesh"
 		add_child(zm)
 		zm.build(zf)
 		river_mesh = zm
 	else:
-		var tf: ThamesRiverFlowField = ThamesRiverFlowField.new()
-		river = tf
-		course = tf.make_course_config()
-		_setup_environment()
+		var tf: ThamesRiverFlowField = river as ThamesRiverFlowField
 		var tm: ThamesRiverMesh = ThamesRiverMesh.new()
 		tm.name = "ThamesRiverMesh"
 		# v0.3.8: build BEFORE entering the tree so the mesh is generated once (was built twice).
@@ -393,11 +441,12 @@ func _on_bump_occurred(_tick: int, evs: Array[BumpEvent]) -> void:
 		if ev.is_upset:
 			_upset_popup_timer = 1.8
 			_upset_popup_text = "UPSET BUMP!"
-		if sfx_manager != null and not played_bump and (ev.peer_id == local_id or ev.other_peer_id == local_id):
+		if sfx_manager != null and not played_bump and _bump_sfx_cd <= 0.0 and ev.impulse.length() >= BUMP_SFX_MIN_IMPULSE and (ev.peer_id == local_id or ev.other_peer_id == local_id):
 			var heavy: bool = ev.is_upset or ev.impulse.length() > 4.5
 			sfx_manager.play("boat_ram" if heavy else "boat_bump", 1.58 if heavy else 1.38)
 			sfx_manager.play("splash_medium" if heavy else "splash_small", 1.15 if heavy else 0.92, true)
 			played_bump = true
+			_bump_sfx_cd = BUMP_SFX_COOLDOWN
 
 func _on_net_peer_joined(peer_id: int) -> void:
 	if net_session.is_host():
@@ -1134,6 +1183,7 @@ func _physics_process(_delta: float) -> void:
 func step_simulation_tick() -> void:
 	if not race_built:
 		return
+	_bump_sfx_cd = maxf(_bump_sfx_cd - GameConfig.TICK_DT, 0.0)
 	if _upset_popup_timer > 0.0:
 		_upset_popup_timer = maxf(_upset_popup_timer - GameConfig.TICK_DT, 0.0)
 	if net_session != null:
@@ -1189,11 +1239,12 @@ func _step_local_tick() -> void:
 					if ev.is_upset:
 						_upset_popup_timer = 1.8
 						_upset_popup_text = "UPSET BUMP!"
-					if sfx_manager != null and not local_bump_played and (ev.peer_id == 1 or ev.other_peer_id == 1):
+					if sfx_manager != null and not local_bump_played and _bump_sfx_cd <= 0.0 and ev.impulse.length() >= BUMP_SFX_MIN_IMPULSE and (ev.peer_id == 1 or ev.other_peer_id == 1):
 						var heavy: bool = ev.is_upset or ev.impulse.length() > 4.5
 						sfx_manager.play("boat_ram" if heavy else "boat_bump", 1.58 if heavy else 1.38)
 						sfx_manager.play("splash_medium" if heavy else "splash_small", 1.15 if heavy else 0.92, true)
 						local_bump_played = true
+						_bump_sfx_cd = BUMP_SFX_COOLDOWN
 
 	sim_tick += 1
 	race_elapsed = float(sim_tick) * GameConfig.TICK_DT
@@ -1931,7 +1982,7 @@ func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
 	# Continuous paddling stroke cadence synced to boat paddling state
 	if cur.is_paddling and not cur.capsized and not cur.submerged and cur.air_height <= 0.12:
 		if _paddle_sfx_cd <= 0.0:
-			sfx_manager.play_paddle_stroke(1.24)
+			sfx_manager.play_paddle_stroke()
 			var fast_pad: bool = cur.landing_boost_timer > 0.0 or cur.active_boost_type == VesselState.ITEM_BOOST_SPEED
 			_paddle_sfx_cd = 0.30 if fast_pad else 0.44
 

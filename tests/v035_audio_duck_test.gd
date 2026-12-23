@@ -98,7 +98,7 @@ func _test_loop_playback() -> void:
 		_check(not sfx.is_loop_playing(nm), "Idle hazard loop '%s' not playing on calm Thames (level %.4f)" % [nm, float(lv.get(nm, 0.0))])
 	_check(sfx.is_river_ambience_loop_playing(), "river_ambience (Sample 4 brook) playing while racing")
 	var riv: float = float(lv.get("river_ambience", 0.0))
-	_check(riv >= 0.18 and riv <= 0.32, "river_ambience gently audible while cruising (linear=%.3f)" % riv)
+	_check(riv >= 0.55 and riv <= 0.70, "river_ambience gently audible while cruising (linear=%.3f)" % riv)
 	var pitch_ok: bool = true
 	for _i: int in range(120):
 		st.speed = 4.0 + float(_i % 14)

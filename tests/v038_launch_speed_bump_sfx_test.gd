@@ -117,6 +117,10 @@ func _initialize() -> void:
 	var p1: VesselState = states[1]
 	var p2: VesselState = states[2]
 	p2.position = p1.position + Vector3(0.3, 0.0, 0.0)
+	# v0.3.9: a bump sound needs a meaningful impact (impulse >= 0.75); give boat 2 a real closing speed.
+	var to_p1: Vector3 = p1.position - p2.position
+	to_p1.y = 0.0
+	p2.velocity = to_p1.normalized() * 4.0
 	_check(BumpResolver.are_touching(p1, stats_map[1], p2, stats_map[2]), "Test setup: boat 2 overlaps boat 1")
 	plays0 = sfx.get_play_request_count()
 	race.call("_step_local_tick")
