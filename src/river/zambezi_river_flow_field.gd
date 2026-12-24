@@ -341,6 +341,34 @@ func sample_at(pos: Vector3) -> RiverSample:
 func sample_at_tick(pos: Vector3, tick: int) -> RiverSample:
 	return _sample(pos, tick)
 
+func sample_at_near_s(pos: Vector3, s_hint: float, tick: int = -1) -> RiverSample:
+	var n_seg: int = _pts.size() - 1
+	var ci: int = clampi(int(round(clampf(s_hint, 0.0, _length) / SAMPLE_SPACING)), 0, n_seg - 1)
+	var lo: int = maxi(ci - 6, 0)
+	var hi: int = mini(ci + 6, n_seg - 1)
+	var px: float = pos.x
+	var pz: float = pos.z
+	var best_i: int = -1
+	var best_t: float = 0.0
+	var best_d2: float = INF
+	for idx: int in range(lo, hi + 1):
+		var a: Vector3 = _pts[idx]
+		var b: Vector3 = _pts[idx + 1]
+		var abx: float = b.x - a.x
+		var abz: float = b.z - a.z
+		var ab2: float = abx * abx + abz * abz
+		var t: float = 0.0 if ab2 <= 1e-12 else clampf(((px - a.x) * abx + (pz - a.z) * abz) / ab2, 0.0, 1.0)
+		var dx: float = px - (a.x + abx * t)
+		var dz: float = pz - (a.z + abz * t)
+		var d2: float = dx * dx + dz * dz
+		if d2 < best_d2:
+			best_d2 = d2
+			best_i = idx
+			best_t = t
+	if best_i < 0 or best_d2 > GRID_TRUST_DISTANCE * GRID_TRUST_DISTANCE or (best_i == lo and lo > 0) or (best_i == hi and hi < n_seg - 1):
+		return _sample(pos, tick)
+	return _sample_from_closest(pos, tick, Vector3(float(best_i), best_t, best_d2))
+
 func get_length() -> float:
 	return _length
 
@@ -405,7 +433,9 @@ func rapids_intensity_at(s: float) -> float:
 	return best
 
 func _sample(pos: Vector3, tick: int) -> RiverSample:
-	var hit: Vector3 = _closest(pos)
+	return _sample_from_closest(pos, tick, _closest(pos))
+
+func _sample_from_closest(pos: Vector3, tick: int, hit: Vector3) -> RiverSample:
 	var i: int = int(hit.x)
 	var t: float = hit.y
 	var j: int = mini(i + 1, _pts.size() - 1)

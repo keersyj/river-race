@@ -37,23 +37,36 @@ static func is_compatibility_renderer() -> bool:
 			return true
 	return false
 
+## True on mobile Web browsers (Android Chrome / iOS Safari) where OS.has_feature("mobile") is false.
+static func is_mobile_web() -> bool:
+	if OS.has_feature("web_android") or OS.has_feature("web_ios"):
+		return true
+	if OS.has_feature("web") and DisplayServer.is_touchscreen_available():
+		return true
+	return false
+
 static func is_mobile_or_web() -> bool:
-	return OS.has_feature("web") or OS.has_feature("mobile")
+	return OS.has_feature("web") or OS.has_feature("mobile") or is_mobile_web()
+
+## Default graphics preset: LOW on mobile Web phones, MEDIUM on desktop / non-mobile.
+static func default_preset() -> Preset:
+	return Preset.LOW if is_mobile_web() else Preset.MEDIUM
 
 static func camera_far_distance() -> float:
 	return CAMERA_FAR_M
 
-## Computes a crisp 3D render scale cap for high-DPR phones so 3x DPR screens don't shade
-## 9x pixels unnecessarily while staying sharp (~1.65x effective DPR).
+## Computes a crisp 3D render scale cap for high-DPR phones so 2.6-3.0x DPR screens target
+## ~1.25x effective 3D DPR (~35-50% fewer shaded 3D pixels) while 2D HUD text stays native DPR.
 static func mobile_3d_scale_for(preset: Preset, dpr: float = -1.0) -> float:
 	var base_scale: float = 0.75 if preset == Preset.LOW else 1.0
-	if not is_mobile_or_web():
+	if not is_mobile_or_web() and dpr <= 0.0:
 		return base_scale
 	var eff_dpr: float = dpr if dpr > 0.0 else float(DisplayServer.screen_get_scale())
 	if eff_dpr <= 1.0:
 		return base_scale
-	var target_dpr: float = 1.35 if preset == Preset.LOW else (1.85 if preset == Preset.HIGH else 1.65)
-	return clampf(target_dpr / eff_dpr, 0.65, base_scale)
+	var target_dpr: float = 1.25 if preset == Preset.LOW else (1.75 if preset == Preset.HIGH else 1.45)
+	var min_floor: float = 0.42 if (is_mobile_web() or preset == Preset.LOW) else 0.55
+	return clampf(target_dpr / eff_dpr, min_floor, base_scale)
 
 ## Configures directional sunlight shadows for crisp visuals at minimal mobile GPU cost.
 static func configure_sun_shadows(sun: DirectionalLight3D, preset: Preset) -> void:
@@ -87,6 +100,8 @@ static func configure_sun_shadows(sun: DirectionalLight3D, preset: Preset) -> vo
 ## and on Compatibility/Forward+ renderers with ZERO warnings or editor-only calls.
 static func apply_preset(viewport: Viewport, preset: Preset) -> void:
 	current_preset = preset
+	if OS.has_feature("web"):
+		Engine.max_physics_steps_per_frame = 2
 	if viewport == null:
 		return
 	var compat: bool = is_compatibility_renderer()

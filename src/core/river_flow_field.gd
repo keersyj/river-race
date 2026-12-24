@@ -21,6 +21,11 @@ func sample_at(_pos: Vector3) -> RiverSample:
 func sample_at_tick(pos: Vector3, _tick: int) -> RiverSample:
 	return sample_at(pos)
 
+## Fast local sample near a known centreline arc-length hint s_hint (v0.4.3).
+## Must return the exact same RiverSample as sample_at_tick(pos, tick) (or sample_at when tick < 0).
+func sample_at_near_s(pos: Vector3, _s_hint: float, tick: int = -1) -> RiverSample:
+	return sample_at_tick(pos, tick) if tick >= 0 else sample_at(pos)
+
 ## Total centreline length in metres (start to finish for point-to-point; one lap for loops).
 func get_length() -> float:
 	return 0.0

@@ -140,9 +140,9 @@ func _test_minimap_throttle_and_cache() -> void:
 func _test_version_badge() -> void:
 	var menu_scn: PackedScene = load("res://scenes/main_menu.tscn")
 	var m: Control = menu_scn.instantiate()
-	_check(str(m.get(&"GAME_VERSION")) == "v0.4.2", "MainMenu GAME_VERSION is v0.4.2 (got %s)" % str(m.get(&"GAME_VERSION")))
+	_check(str(m.get(&"GAME_VERSION")) == "v0.4.3", "MainMenu GAME_VERSION is v0.4.2 (got %s)" % str(m.get(&"GAME_VERSION")))
 	get_root().add_child(m)
 	var badge: Label = m.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.find("v0.4.2") >= 0, "MainMenu VersionCornerBadge shows v0.4.2")
+	_check(badge != null and badge.text.find("v0.4.3") >= 0, "MainMenu VersionCornerBadge shows v0.4.2")
 	get_root().remove_child(m)
 	m.free()

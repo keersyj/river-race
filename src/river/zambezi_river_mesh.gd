@@ -333,7 +333,25 @@ func _build_greenery() -> void:
 	var trunk_mat: StandardMaterial3D = _mat(Color(0.36, 0.24, 0.14), 0.9)
 	var leaf_dark: StandardMaterial3D = _mat(Color(0.14, 0.44, 0.16), 0.8)
 	var leaf_bright: StandardMaterial3D = _mat(Color(0.24, 0.58, 0.20), 0.78)
+	# v0.4.3: Shared low-poly meshes (7x4 spheres & 6-seg trunks) + 4 distance-culled chunks along the gorge.
+	var trunk_mesh: CylinderMesh = CylinderMesh.new()
+	trunk_mesh.top_radius = 0.25; trunk_mesh.bottom_radius = 0.42; trunk_mesh.height = 4.2
+	trunk_mesh.radial_segments = 6; trunk_mesh.rings = 1
+	var canopy_small: SphereMesh = SphereMesh.new()
+	canopy_small.radius = 2.8; canopy_small.height = 2.2; canopy_small.radial_segments = 7; canopy_small.rings = 4
+	var canopy_large: SphereMesh = SphereMesh.new()
+	canopy_large.radius = 3.4; canopy_large.height = 2.2; canopy_large.radial_segments = 7; canopy_large.rings = 4
 	var length: float = flow_field.get_length()
+	var chunk_count: int = 4
+	var chunk_len: float = maxf(length / float(chunk_count), 1.0)
+	var chunks: Array[Node3D] = []
+	for ci: int in range(chunk_count):
+		var ch: Node3D = Node3D.new()
+		ch.name = "GreeneryChunk_%d" % ci
+		var mid_s: float = clampf((float(ci) + 0.5) * chunk_len, 0.0, length)
+		ch.position = (_frame(mid_s)[0] as Vector3)
+		root.add_child(ch)
+		chunks.append(ch)
 	var s: float = 30.0
 	var idx: int = 0
 	while s < length - 30.0:
@@ -341,26 +359,23 @@ func _build_greenery() -> void:
 		var center: Vector3 = f[0]
 		var right: Vector3 = f[2]
 		var hw: float = f[3]
+		var ci: int = clampi(int(s / chunk_len), 0, chunk_count - 1)
+		var ch: Node3D = chunks[ci]
 		for side: float in [-1.0, 1.0]:
 			var tree: Node3D = Node3D.new()
 			var ledge_y: float = (CLIFF_MID_HEIGHT + 0.5) if (idx % 2 == 0) else (CLIFF_TOP_HEIGHT + 0.2)
 			var out_dist: float = hw + (6.5 if (idx % 2 == 0) else 13.0) + sin(float(idx) * 2.1) * 1.5
-			tree.position = center + right * (side * out_dist) + Vector3(0.0, ledge_y, 0.0)
-			root.add_child(tree)
+			tree.position = center + right * (side * out_dist) + Vector3(0.0, ledge_y, 0.0) - ch.position
+			ch.add_child(tree)
 
 			var trunk: MeshInstance3D = MeshInstance3D.new()
-			var cm: CylinderMesh = CylinderMesh.new()
-			cm.top_radius = 0.25; cm.bottom_radius = 0.42; cm.height = 4.2
-			trunk.mesh = cm
+			trunk.mesh = trunk_mesh
 			trunk.position = Vector3(0.0, 2.1, 0.0)
 			trunk.material_override = trunk_mat
 			tree.add_child(trunk)
 
 			var canopy: MeshInstance3D = MeshInstance3D.new()
-			var sm: SphereMesh = SphereMesh.new()
-			sm.radius = 2.8 if (idx % 3 != 0) else 3.4
-			sm.height = 2.2
-			canopy.mesh = sm
+			canopy.mesh = canopy_small if (idx % 3 != 0) else canopy_large
 			canopy.position = Vector3(0.0, 4.4, 0.0)
 			canopy.material_override = leaf_bright if ((idx + int(side > 0.0)) % 2 == 0) else leaf_dark
 			tree.add_child(canopy)
@@ -805,6 +820,7 @@ func _build_powerup_buoys() -> void:
 		var base_mi: MeshInstance3D = MeshInstance3D.new()
 		var cm: CylinderMesh = CylinderMesh.new()
 		cm.top_radius = 0.9; cm.bottom_radius = 1.1; cm.height = 0.7
+		cm.radial_segments = 10; cm.rings = 1
 		base_mi.mesh = cm
 		base_mi.position = Vector3(0.0, 0.25, 0.0)
 		base_mi.material_override = _mat(Color(0.96, 0.96, 0.98), 0.35)
@@ -813,6 +829,7 @@ func _build_powerup_buoys() -> void:
 		var orb: MeshInstance3D = MeshInstance3D.new()
 		var sm: SphereMesh = SphereMesh.new()
 		sm.radius = 0.65; sm.height = 1.3
+		sm.radial_segments = 10; sm.rings = 6
 		orb.mesh = sm
 		orb.position = Vector3(0.0, 1.55, 0.0)
 		orb.material_override = ring_mat
@@ -840,6 +857,7 @@ func _build_river_mines() -> void:
 		var body: MeshInstance3D = MeshInstance3D.new()
 		var sm: SphereMesh = SphereMesh.new()
 		sm.radius = 1.05; sm.height = 2.1
+		sm.radial_segments = 12; sm.rings = 6
 		body.mesh = sm
 		body.position = Vector3(0.0, 0.42, 0.0)
 		body.material_override = hull_mat
@@ -849,6 +867,7 @@ func _build_river_mines() -> void:
 			var sp_mi: MeshInstance3D = MeshInstance3D.new()
 			var cm: CylinderMesh = CylinderMesh.new()
 			cm.top_radius = 0.04; cm.bottom_radius = 0.24; cm.height = 0.75
+			cm.radial_segments = 6; cm.rings = 1
 			sp_mi.mesh = cm
 			sp_mi.position = Vector3(0.0, 0.42, 0.0) + dir * 1.15
 			if dir != Vector3.UP:
@@ -1006,12 +1025,19 @@ func _optimize_and_batch_v042() -> void:
 		})
 	var greenery: Node3D = get_node_or_null("TropicalGreenery") as Node3D
 	if greenery != null:
-		MeshBatcher.batch_subtree(greenery, {
-			"batch_prefix": "GreeneryBatched",
-			"detail_texture": grass_tex,
-			"uv_scale": Vector3(2.0, 2.0, 2.0),
-			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_ON,
-		})
+		# v0.4.3: Batch each distance chunk with shadows OFF and visibility_range_end culling.
+		for ch_node: Node in greenery.get_children():
+			if ch_node is Node3D:
+				var created_g: Array[MeshInstance3D] = MeshBatcher.batch_subtree(ch_node as Node3D, {
+					"batch_prefix": ch_node.name + "Batched",
+					"detail_texture": grass_tex,
+					"uv_scale": Vector3(2.0, 2.0, 2.0),
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+				for gmi: MeshInstance3D in created_g:
+					gmi.visibility_range_end = 360.0
+					gmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		MeshBatcher.disable_shadows_recursive(greenery)
 
 	# Waterfalls: batch ChuteRocks and MistPlumes (preserving PlungeSpray) & disable shadows.
 	_mist_groups.clear()

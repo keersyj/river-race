@@ -775,6 +775,8 @@ func _build_hammersmith_bridge(node_name: String, bs: float) -> void:
 			var sm: SphereMesh = SphereMesh.new()
 			sm.radius = 0.34
 			sm.height = 0.68
+			sm.radial_segments = 8
+			sm.rings = 5
 			bulb.mesh = sm
 			bulb.material_override = glow
 			bulb.position = Vector3(lx, deck_y + 4.7, lz)
@@ -1308,6 +1310,8 @@ func _build_finish() -> void:
 		var sph: SphereMesh = SphereMesh.new()
 		sph.radius = 0.45
 		sph.height = 0.9
+		sph.radial_segments = 10
+		sph.rings = 6
 		bm.mesh = sph
 		bm.material_override = buoy_a if i % 2 == 0 else buoy_b
 		bm.position = Vector3(x, 0.2, 0.0)
@@ -1401,8 +1405,8 @@ func _build_powerup_buoys() -> void:
 		var tm: TorusMesh = TorusMesh.new()
 		tm.inner_radius = 0.85
 		tm.outer_radius = 1.35
-		tm.rings = 16
-		tm.ring_segments = 8
+		tm.rings = 12
+		tm.ring_segments = 6
 		base_ring.mesh = tm
 		base_ring.material_override = base_mat
 		base_ring.position = Vector3(0.0, 0.18, 0.0)
@@ -1413,8 +1417,8 @@ func _build_powerup_buoys() -> void:
 		var tm2: TorusMesh = TorusMesh.new()
 		tm2.inner_radius = 1.05
 		tm2.outer_radius = 1.25
-		tm2.rings = 16
-		tm2.ring_segments = 6
+		tm2.rings = 12
+		tm2.ring_segments = 5
 		halo.mesh = tm2
 		halo.material_override = ring_mat
 		halo.position = Vector3(0.0, 1.55, 0.0)
@@ -1465,6 +1469,8 @@ func _build_river_mines() -> void:
 		var sm: SphereMesh = SphereMesh.new()
 		sm.radius = 1.05
 		sm.height = 2.1
+		sm.radial_segments = 12
+		sm.rings = 6
 		sph.mesh = sm
 		sph.material_override = body_mat
 		sph.position = Vector3(0.0, 0.55, 0.0)
@@ -1476,6 +1482,8 @@ func _build_river_mines() -> void:
 		cm.top_radius = 1.09
 		cm.bottom_radius = 1.09
 		cm.height = 0.28
+		cm.radial_segments = 12
+		cm.rings = 1
 		band.mesh = cm
 		band.material_override = stripe_mat
 		band.position = Vector3(0.0, 0.60, 0.0)
@@ -1489,6 +1497,8 @@ func _build_river_mines() -> void:
 			cone.top_radius = 0.04
 			cone.bottom_radius = 0.16
 			cone.height = 0.55
+			cone.radial_segments = 6
+			cone.rings = 1
 			spk.mesh = cone
 			spk.material_override = spike_mat
 			spk.position = Vector3(0.0, 0.55, 0.0) + d * 1.15

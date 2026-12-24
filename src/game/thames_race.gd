@@ -2433,7 +2433,7 @@ func _update_sfx(delta: float, active: Dictionary, local_id: int) -> void:
 
 	# Shallow shoal bottom-drag cue & gentle gravel hull-scrape SFX
 	if river != null and not cur.capsized and not cur.finished and cur.air_height < 0.15 and not cur.submerged:
-		var rs_sh: RiverSample = river.sample_at(cur.position)
+		var rs_sh: RiverSample = river.sample_at_near_s(cur.position, cur.progress_s, -1)
 		if rs_sh.in_river and rs_sh.shallow_factor > 0.18:
 			if _shallow_sfx_cd <= 0.0 and cur.speed > 1.2:
 				sfx_manager.play("shallow_scrape", 0.92, true)

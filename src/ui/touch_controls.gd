@@ -71,6 +71,9 @@ var attachment_active: bool = false
 var _pointers: Dictionary = {}
 var _rects: Dictionary = {}   # Btn -> Rect2
 var _pulse_t: float = 0.0
+var _pulse_redraw_acc: float = 0.0
+var _last_draw_sig: String = ""
+var redraw_count: int = 0
 var toggle_button_visible: bool = true
 
 func _ready() -> void:
@@ -304,7 +307,12 @@ func _to_local(vp_pos: Vector2) -> Vector2:
 func _process(delta: float) -> void:
 	if controls_enabled and attachment_active:
 		_pulse_t += delta * 6.0
-		queue_redraw()
+		_pulse_redraw_acc += delta
+		if _pulse_redraw_acc >= 0.066:
+			_pulse_redraw_acc = 0.0
+			queue_redraw()
+	else:
+		_pulse_redraw_acc = 0.0
 
 # ------------------------------------------------------------------------------
 # Public state accessors for thames_race.gd & tests
@@ -410,6 +418,7 @@ func simulate_release(pointer_id: int = 1) -> void:
 # ------------------------------------------------------------------------------
 
 func _draw() -> void:
+	redraw_count += 1
 	if _rects.is_empty():
 		_layout()
 	var font: Font = ThemeDB.fallback_font

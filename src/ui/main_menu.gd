@@ -20,7 +20,7 @@ var _course_buttons: Dictionary = {}
 var _course_desc_label: Label = null
 var _p1_vessel_id: String = RaceLaunchConfig.p1_vessel_id
 var _p2_vessel_id: String = RaceLaunchConfig.p2_vessel_id
-var _quality_preset: QualitySettings.Preset = RaceLaunchConfig.quality_preset
+var _quality_preset: QualitySettings.Preset = RaceLaunchConfig.ensure_default_quality()
 
 var _vessel_buttons: Dictionary = {}
 var _p2_option: OptionButton = null
@@ -48,7 +48,7 @@ var _launch_buttons: Array[Button] = []
 var _launch_time: float = 0.0
 
 # --- v0.3.7 mobile / small-screen layout ---
-const GAME_VERSION: String = "v0.4.2"
+const GAME_VERSION: String = "v0.4.3"
 ## -1 = auto detect, 0 = force desktop layout, 1 = force mobile layout (tests / QA screenshots).
 static var _compact_mobile_override: int = -1
 var _mobile_ui: bool = false
@@ -431,7 +431,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.4.2  •  Mobile Performance & Visuals  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.4.3  •  Mobile FPS Overhaul  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
@@ -825,6 +825,7 @@ func _on_camera_selected(idx: int) -> void:
 func _on_quality_selected(idx: int) -> void:
 	_quality_preset = idx as QualitySettings.Preset
 	RaceLaunchConfig.quality_preset = _quality_preset
+	RaceLaunchConfig.quality_user_selected = true
 	QualitySettings.apply_preset(get_viewport(), _quality_preset)
 
 func _touch_toggle_text() -> String:

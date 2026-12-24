@@ -121,13 +121,13 @@ static func is_airborne(s: VesselState, river: RiverFlowField) -> bool:
 		return true
 	var water: float = 0.0
 	if river != null:
-		water = river.sample_at_tick(s.position, s.tick).water_height
+		water = river.sample_at_near_s(s.position, s.progress_s, s.tick).water_height
 	return s.position.y > water + 0.001
 
 static func height_above_water(s: VesselState, river: RiverFlowField) -> float:
 	var water: float = 0.0
 	if river != null:
-		water = river.sample_at_tick(s.position, s.tick).water_height
+		water = river.sample_at_near_s(s.position, s.progress_s, s.tick).water_height
 	return maxf(s.position.y - water, 0.0)
 
 static func horizontal_speed_of(s: VesselState) -> float:
@@ -196,7 +196,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 			s.submerge_timer = 0.0
 			s.peak_air_height = 0.0
 
-	var rs: RiverSample = _sample_river(river, prev.position, prev.tick)
+	var rs: RiverSample = _sample_river(river, prev.position, prev.tick, prev.progress_s if prev.tick > 0 else -1.0)
 	var fwd: Vector3 = forward_of(s.yaw)
 	var right: Vector3 = right_of(s.yaw)
 	var vel: Vector3 = Vector3(prev.velocity.x, 0.0, prev.velocity.z)
@@ -645,7 +645,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		s.roll += s.roll_rate * dt
 
 	# --- Vertical position & Jump Trick Landing Resolution ---
-	var rs_after: RiverSample = _sample_river(river, s.position, s.tick)
+	var rs_after: RiverSample = _sample_river(river, s.position, s.tick, rs.progress_s)
 	if airborne:
 		s.position.y = prev.position.y + vy * dt
 		var h_now: float = maxf(s.position.y - rs_after.water_height, 0.0)
@@ -748,13 +748,13 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 # Internals
 # ==============================================================================
 
-static func _sample_river(river: RiverFlowField, pos: Vector3, tick: int) -> RiverSample:
+static func _sample_river(river: RiverFlowField, pos: Vector3, tick: int, s_hint: float = -1.0) -> RiverSample:
 	if river == null:
 		var r: RiverSample = RiverSample.new()
 		r.in_river = true
 		r.bank_distance = 1000.0
 		return r
-	var rs: RiverSample = river.sample_at_tick(pos, tick)
+	var rs: RiverSample = river.sample_at_near_s(pos, s_hint, tick) if s_hint >= 0.0 else river.sample_at_tick(pos, tick)
 	if rs == null:
 		rs = RiverSample.new()
 		rs.in_river = true

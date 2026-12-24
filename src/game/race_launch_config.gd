@@ -29,6 +29,12 @@ static var p2_vessel_id: String = VesselRoster.RUBBER_DUCK
 static var lan_ip: String = "127.0.0.1"
 static var lan_port: int = GameConfig.DEFAULT_PORT
 static var quality_preset: QualitySettings.Preset = QualitySettings.Preset.MEDIUM
+static var quality_user_selected: bool = false
+
+static func ensure_default_quality() -> QualitySettings.Preset:
+	if not quality_user_selected:
+		quality_preset = QualitySettings.default_preset()
+	return quality_preset
 ## Default camera view chosen on the Main Menu (applied to P1 and P2 at race start).
 static var camera_mode: CameraMode = CameraMode.CHASE
 

@@ -10,6 +10,13 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 
 **Engine:** **Godot 4.7.2, locked for Sprint 0** (decided by Greg, 22 Dec 2026).
 
+## What's New in v0.4.3 — Mobile FPS Deep Optimization
+
+- **15x faster Thames river lookups:** Fixed `ThamesRiverFlowField` spatial grid (single midpoint segment registration, zero-alloc search), switched hot per-frame callers to `sample_at_near_s()`, and cached `ThamesTraffic.poses_at_tick()` per simulation tick.
+- **Zero physics catch-up spiral & smart mobile Web defaults:** Capped `max_physics_steps_per_frame.web = 2`, auto-detected Android/iOS mobile Web (`QualitySettings.is_mobile_web()`) to default phones to `LOW`, lowered mobile 3D scale floor to target ~1.25x effective DPR, and capped Web directional shadow maps at `1024`.
+- **Boat batching & massive triangle cuts:** Batched static boat hull details, paddles, and racer torso/legs; turned off shadows on Zambezi greenery and small boat parts; chunked Zambezi `TropicalGreenery` with `visibility_range_end` and low-poly geometry; reduced mine, buoy, `FinishBanner`, and `Bridge2` tessellation; switched river water to opaque rendering; and throttled idle `TouchControlsOverlay` redraws.
+- Main Menu version badge & subtitle now show **v0.4.3**.
+
 ## What's New in v0.4.2
 
 Jasper's playtest notes plus the v0.4.2 Thames obstacles from the roadmap:

@@ -129,7 +129,7 @@ func apply_state(state: VesselState, river: RiverFlowField = null) -> void:
 	_river = river
 	var water: float = state.position.y
 	if river != null:
-		water = river.sample_at_tick(state.position, state.tick).water_height
+		water = river.sample_at_near_s(state.position, state.progress_s, state.tick).water_height
 	_last_water_y = water
 	var hop: float = maxf(state.position.y - water, 0.0)
 	var wp: Vector3 = Vector3(state.position.x, water, state.position.z)
@@ -942,6 +942,10 @@ func _build_paddles() -> void:
 			_add(_oar_l, _cyl(0.030, 0.030, 1.25, 10), duck_yellow, Vector3(-0.52, -0.14, 0.0), Vector3(0.0, 0.0, PI * 0.5 + 0.35))
 			_add(_oar_l, _cyl(0.038, 0.038, 0.22, 10), duck_orange, Vector3(-0.08, -0.02, 0.0), Vector3(0.0, 0.0, PI * 0.5 + 0.35))
 			_add(_oar_l, VesselMeshBuilder.get_kayak_blade_mesh(), duck_orange, Vector3(-1.04, -0.32, 0.0), Vector3(0.0, PI, -0.35), Vector3(0.88, 1.12, 1.1))
+			var tip_l: Node3D = Node3D.new()
+			tip_l.name = "OarBladeTip"
+			tip_l.position = Vector3(-1.04, -0.32, 0.0)
+			_oar_l.add_child(tip_l)
 
 			_oar_r = Node3D.new()
 			_oar_r.name = "DuckOarR"
@@ -950,6 +954,10 @@ func _build_paddles() -> void:
 			_add(_oar_r, _cyl(0.030, 0.030, 1.25, 10), duck_yellow, Vector3(0.52, -0.14, 0.0), Vector3(0.0, 0.0, -PI * 0.5 - 0.35))
 			_add(_oar_r, _cyl(0.038, 0.038, 0.22, 10), duck_orange, Vector3(0.08, -0.02, 0.0), Vector3(0.0, 0.0, -PI * 0.5 - 0.35))
 			_add(_oar_r, VesselMeshBuilder.get_kayak_blade_mesh(), duck_orange, Vector3(1.04, -0.32, 0.0), Vector3(0.0, 0.0, -0.35), Vector3(0.88, 1.12, 1.1))
+			var tip_r: Node3D = Node3D.new()
+			tip_r.name = "OarBladeTip"
+			tip_r.position = Vector3(1.04, -0.32, 0.0)
+			_oar_r.add_child(tip_r)
 		_:
 			# Log Flume sculpted ash-wood canoe paddle with rounded T-grip & teardrop laminated blade!
 			_paddle_rig = Node3D.new()
@@ -1431,7 +1439,7 @@ func is_submerged_visual() -> bool:
 
 ## v0.4.2: Batch hidden/secondary power-up rigs and disable shadows on spray/foam/trails/particles.
 func _optimize_vessel_v042() -> void:
-	for no_sh_n: String in ["WakeSpray", "PaddleSplash", "CapsizeSplash", "GeyserSplash", "SplashFoamRing"]:
+	for no_sh_n: String in ["WakeSpray", "PaddleSplash", "CapsizeSplash", "GeyserSplash", "SplashFoamRing", "DiveBubbles", "BoostAura"]:
 		var pn: Node = get_node_or_null(no_sh_n)
 		if pn != null:
 			MeshBatcher.disable_shadows_recursive(pn)
@@ -1468,6 +1476,48 @@ func _optimize_vessel_v042() -> void:
 				"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 			})
 			MeshBatcher.disable_shadows_recursive(wc)
+
+		# v0.4.3: Batch static hull trim, rivets, rails, eyes, bungees & grabs into 1 mesh per boat
+		# while preserving every named v0.3.3 contract node & PBR main hull material.
+		var powerup_rigs: Array[String] = ["HeavyRamProw", "WaterCannonRig", "OutboardMotorRig", "BowCannonRig", "EnergyDrinkTrail"]
+		var main_hull_shadow: String = "LogOuterHull"
+		match vessel_id:
+			VesselRoster.RUBBER_DUCK:
+				main_hull_shadow = "DuckBodyHull"
+				var duck_preserve: Array[String] = ["DuckBodyHull", "DuckNeckHead", "DuckWingL", "DuckWingR", "DuckBill"]
+				duck_preserve.append_array(powerup_rigs)
+				MeshBatcher.batch_subtree(_hull, {
+					"preserve_names": duck_preserve,
+					"keep_empty_names": ["DuckEyeL", "DuckEyeR"],
+					"batch_prefix": "DuckDetailsBatched",
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+			VesselRoster.KAYAK:
+				main_hull_shadow = "KayakHull"
+				var kayak_preserve: Array[String] = ["KayakHull", "KayakCoaming", "KayakSpraySkirt", "KayakSkegFin"]
+				kayak_preserve.append_array(powerup_rigs)
+				MeshBatcher.batch_subtree(_hull, {
+					"preserve_names": kayak_preserve,
+					"keep_empty_names": ["KayakDeckBungees", "KayakGrabBow", "KayakGrabStern"],
+					"batch_prefix": "KayakDetailsBatched",
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+			_:
+				main_hull_shadow = "LogOuterHull"
+				var log_preserve: Array[String] = ["LogOuterHull", "LogInnerTrough", "LogIronBandBow", "LogIronBandStern"]
+				log_preserve.append_array(powerup_rigs)
+				MeshBatcher.batch_subtree(_hull, {
+					"preserve_names": log_preserve,
+					"keep_empty_names": ["LogBenchSeat", "LogGrabRailL", "LogGrabRailR", "LogBowMooringRing"],
+					"batch_prefix": "LogDetailsBatched",
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+		# Only the primary hull casts a directional shadow on Medium/High; all trim/details have shadows OFF.
+		MeshBatcher.disable_shadows_recursive(_hull)
+		var primary_hull: GeometryInstance3D = _hull.get_node_or_null(main_hull_shadow) as GeometryInstance3D
+		if primary_hull != null:
+			primary_hull.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
 	var ar: Node3D = get_node_or_null("AnchorRig") as Node3D
 	if ar != null:
 		var da: Node3D = ar.get_node_or_null("DroppedAnchor") as Node3D
@@ -1482,13 +1532,11 @@ func _optimize_vessel_v042() -> void:
 			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 		})
 		MeshBatcher.disable_shadows_recursive(ar)
-	# Batch pilot detail parts while preserving all v0.3.3 named contract nodes (PFDVest, HelmetShell, WaterGoggles).
+
+	# v0.4.3: Batch pilot torso/PFD/legs and paddles/oars while preserving all v0.3.3 contract nodes.
 	if _rider != null:
 		var torso: Node3D = _rider.get_node_or_null("Torso") as Node3D
 		if torso != null:
-			var pfd: Node3D = torso.get_node_or_null("PFDVest") as Node3D
-			if pfd != null:
-				MeshBatcher.batch_subtree(pfd, { "batch_prefix": "PFDVestBatched", "cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF })
 			var head: Node3D = torso.get_node_or_null("RacerHead") as Node3D
 			if head != null:
 				MeshBatcher.batch_subtree(head, {
@@ -1501,6 +1549,29 @@ func _optimize_vessel_v042() -> void:
 				var arm: Node3D = torso.get_node_or_null(arm_n) as Node3D
 				if arm != null:
 					MeshBatcher.batch_subtree(arm, { "batch_prefix": arm_n + "Batched", "cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF })
-		var kb: Node3D = _hull.get_node_or_null("KayakDeckBungees") as Node3D if _hull != null else null
-		if kb != null:
-			MeshBatcher.batch_subtree(kb, { "batch_prefix": "BungeesBatched", "cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF })
+					MeshBatcher.disable_shadows_recursive(arm)
+			if _paddle_rig != null:
+				MeshBatcher.batch_subtree(_paddle_rig, {
+					"batch_prefix": _paddle_rig.name + "Batched",
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+				MeshBatcher.disable_shadows_recursive(_paddle_rig)
+			MeshBatcher.batch_subtree(torso, {
+				"preserve_names": ["RacerHead", "ArmL", "ArmR", "KayakPaddle", "CanoePaddle"],
+				"keep_empty_names": ["PFDVest"],
+				"batch_prefix": "TorsoBatched",
+				"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_ON,
+			})
+		for oar_node: Node3D in [_oar_l, _oar_r]:
+			if oar_node != null:
+				MeshBatcher.batch_subtree(oar_node, {
+					"keep_empty_names": ["OarBladeTip"],
+					"batch_prefix": oar_node.name + "Batched",
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+				MeshBatcher.disable_shadows_recursive(oar_node)
+		MeshBatcher.batch_subtree(_rider, {
+			"preserve_names": ["Torso", "DuckOarL", "DuckOarR"],
+			"batch_prefix": "RiderLegsBatched",
+			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		})

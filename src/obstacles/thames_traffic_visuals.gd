@@ -308,8 +308,12 @@ static func build_scull(colorway: int = 0) -> Node3D:
 				"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 			})
 			MeshBatcher.disable_shadows_recursive(piv)
-	var wake_s: Node = root.get_node_or_null("Wake")
+	var wake_s: Node3D = root.get_node_or_null("Wake") as Node3D
 	if wake_s != null:
+		MeshBatcher.batch_subtree(wake_s, {
+			"batch_prefix": "ScullWakeBatched",
+			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		})
 		MeshBatcher.disable_shadows_recursive(wake_s)
 	if slider != null:
 		var hips: Node3D = slider.get_node_or_null("RowerHips") as Node3D

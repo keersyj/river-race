@@ -127,7 +127,9 @@ void fragment() {
 	float sparkle = smoothstep(0.76, 0.95, n_fine) * (0.28 + 0.55 * layer2);
 	col += vec3(1.0, 0.97, 0.88) * (spec_broad * 0.34 + spec_sharp * 0.52 + sparkle * 0.22) * (1.0 - foam * 0.5);
 
-	float base_alpha = mix(opacity, 0.40, shallow_blend);
+	// v0.4.3: Render opaque to avoid full-screen alpha blending overdraw on mobile tile GPUs.
+	// Shallow shoal translucency is baked into ALBEDO as a warm sunlit gravel-bed tint.
+	vec3 shallow_bed = vec3(0.54, 0.56, 0.42);
+	col = mix(col, shallow_bed, shallow_blend * 0.42 * (1.0 - foam * 0.7) * clamp(opacity, 0.4, 1.0));
 	ALBEDO = col;
-	ALPHA = mix(base_alpha, 0.93, clamp(max(foam * 0.65, rapid_foam * 0.60), 0.0, 1.0));
 }

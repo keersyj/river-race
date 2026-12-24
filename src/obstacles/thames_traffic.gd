@@ -88,7 +88,7 @@ static func pose_for_spec(river: RiverFlowField, spec: Array, kind: int, tick: i
 	var fwd: Vector3 = -tan_v
 	var lat_now: float = lat_m
 	var pos: Vector3 = center + right_v * lat_now
-	var rs: RiverSample = river.sample_at_tick(pos, tick)
+	var rs: RiverSample = river.sample_at_near_s(pos, s_pos, tick)
 	if rs != null:
 		pos.y = rs.water_height
 	return {
@@ -111,14 +111,24 @@ static func is_thames(river: RiverFlowField) -> bool:
 	return river is ThamesRiverFlowField
 
 
+static var _cached_river_id: int = 0
+static var _cached_tick: int = -999999
+static var _cached_poses: Array[Dictionary] = []
+
 static func poses_at_tick(river: RiverFlowField, tick: int) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
 	if river == null or not is_thames(river):
-		return out
+		return []
+	var rid: int = river.get_instance_id()
+	if rid == _cached_river_id and tick == _cached_tick:
+		return _cached_poses
+	var out: Array[Dictionary] = []
 	for sp: Array in ROWER_SPECS:
 		out.append(pose_for_spec(river, sp, KIND_ROWER, tick))
 	for nb: Array in NARROWBOAT_SPECS:
 		out.append(pose_for_spec(river, nb, KIND_NARROWBOAT, tick))
+	_cached_river_id = rid
+	_cached_tick = tick
+	_cached_poses = out
 	return out
 
 

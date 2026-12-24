@@ -111,9 +111,9 @@ var _hash: int = 0
 var _grid: Dictionary = {}
 const GRID_CELL: float = 16.0
 ## Cell radius searched around the query cell (covers the widest channel plus margin).
-const GRID_SEARCH_RADIUS_CELLS: int = 3
+const GRID_SEARCH_RADIUS_CELLS: int = 2
 ## If the best candidate is farther than this from the query, fall back to brute force.
-const GRID_TRUST_DISTANCE: float = GRID_CELL * float(GRID_SEARCH_RADIUS_CELLS)
+const GRID_TRUST_DISTANCE: float = GRID_CELL * float(GRID_SEARCH_RADIUS_CELLS) - 1.0
 
 func _init() -> void:
 	_build()
@@ -259,17 +259,17 @@ func _cell_key(x: float, z: float) -> int:
 	return (cx + 100000) * 1000000 + (cz + 100000)
 
 func _build_grid() -> void:
-	# Register every polyline point in the cells within GRID_CELL of it, so a query only needs
-	# to look in its own cell to find candidate segments.
-	for i: int in _pts.size():
-		for ox: int in [-1, 0, 1]:
-			for oz: int in [-1, 0, 1]:
-				var key: int = _cell_key(_pts[i].x + float(ox) * GRID_CELL, _pts[i].z + float(oz) * GRID_CELL)
-				if not _grid.has(key):
-					_grid[key] = PackedInt32Array()
-				var arr: PackedInt32Array = _grid[key]
-				arr.append(i)
-				_grid[key] = arr
+	# v0.4.3: Register each segment ONCE in its midpoint cell (matches ZambeziRiverFlowField),
+	# eliminating 9x-18x duplicate candidate checks per lookup while keeping exact results.
+	_grid.clear()
+	for i: int in range(_pts.size() - 1):
+		var mid: Vector3 = (_pts[i] + _pts[i + 1]) * 0.5
+		var key: int = _cell_key(mid.x, mid.z)
+		if not _grid.has(key):
+			_grid[key] = PackedInt32Array()
+		var arr: PackedInt32Array = _grid[key]
+		arr.append(i)
+		_grid[key] = arr
 
 # ---------------------------------------------------------------------------------------------
 # RiverFlowField contract
@@ -294,53 +294,58 @@ func course_hash() -> int:
 # Sampling
 # ---------------------------------------------------------------------------------------------
 
-## Closest-point result: [segment index, u along segment, clamped flag]
+## Closest-point result: [segment index, u along segment, distance]
 func _closest(pos: Vector3) -> Vector3:
-	var n: int = _pts.size()
-	var candidates: PackedInt32Array = PackedInt32Array()
-	var cx: int = int(floor(pos.x / GRID_CELL))
-	var cz: int = int(floor(pos.z / GRID_CELL))
-	for ox: int in range(-GRID_SEARCH_RADIUS_CELLS, GRID_SEARCH_RADIUS_CELLS + 1):
-		for oz: int in range(-GRID_SEARCH_RADIUS_CELLS, GRID_SEARCH_RADIUS_CELLS + 1):
-			var key: int = (cx + ox + 100000) * 1000000 + (cz + oz + 100000)
-			if _grid.has(key):
-				candidates.append_array(_grid[key])
-	var res: Vector3 = Vector3(-1.0, 0.0, INF)
-	if not candidates.is_empty():
-		res = _search(pos, candidates)
-	if res.x < 0.0 or sqrt(res.z) > GRID_TRUST_DISTANCE:
-		# Far from the river (or nothing registered nearby): exact brute force.
-		var all: PackedInt32Array = PackedInt32Array()
-		all.resize(n)
-		for i: int in n:
-			all[i] = i
-		res = _search(pos, all)
-	return Vector3(res.x, res.y, sqrt(res.z))
-
-## Searches segments adjacent to the candidate points. Returns (best_seg, best_u, best_d2).
-func _search(pos: Vector3, candidates: PackedInt32Array) -> Vector3:
-	var n: int = _pts.size()
+	var px: float = pos.x
+	var pz: float = pos.z
+	var cx: int = int(floor(px / GRID_CELL))
+	var cz: int = int(floor(pz / GRID_CELL))
 	var best_seg: int = -1
 	var best_u: float = 0.0
 	var best_d2: float = INF
-	for idx: int in candidates:
-		for seg: int in [idx - 1, idx]:
-			if seg < 0 or seg >= n - 1:
+	for ox: int in range(-GRID_SEARCH_RADIUS_CELLS, GRID_SEARCH_RADIUS_CELLS + 1):
+		var row_base: int = (cx + ox + 100000) * 1000000
+		for oz: int in range(-GRID_SEARCH_RADIUS_CELLS, GRID_SEARCH_RADIUS_CELLS + 1):
+			var key: int = row_base + (cz + oz + 100000)
+			var bucket: Variant = _grid.get(key, null)
+			if bucket == null:
 				continue
+			var segs: PackedInt32Array = bucket
+			for seg: int in segs:
+				var a: Vector3 = _pts[seg]
+				var b: Vector3 = _pts[seg + 1]
+				var abx: float = b.x - a.x
+				var abz: float = b.z - a.z
+				var len2: float = abx * abx + abz * abz
+				var u: float = 0.0 if len2 <= 0.0 else clampf(((px - a.x) * abx + (pz - a.z) * abz) / len2, 0.0, 1.0)
+				var dx: float = px - (a.x + abx * u)
+				var dz: float = pz - (a.z + abz * u)
+				var dd: float = dx * dx + dz * dz
+				if dd < best_d2 - 1e-9 or (absf(dd - best_d2) <= 1e-9 and (best_seg < 0 or seg < best_seg)):
+					best_d2 = dd
+					best_seg = seg
+					best_u = u
+	if best_seg < 0 or best_d2 > GRID_TRUST_DISTANCE * GRID_TRUST_DISTANCE:
+		# Far from the river (or nothing registered nearby): exact brute force.
+		var n_seg: int = _pts.size() - 1
+		best_seg = -1
+		best_u = 0.0
+		best_d2 = INF
+		for seg: int in range(n_seg):
 			var a: Vector3 = _pts[seg]
 			var b: Vector3 = _pts[seg + 1]
 			var abx: float = b.x - a.x
 			var abz: float = b.z - a.z
 			var len2: float = abx * abx + abz * abz
-			var u: float = 0.0 if len2 <= 0.0 else clampf(((pos.x - a.x) * abx + (pos.z - a.z) * abz) / len2, 0.0, 1.0)
-			var qx: float = a.x + abx * u
-			var qz: float = a.z + abz * u
-			var dd: float = (pos.x - qx) * (pos.x - qx) + (pos.z - qz) * (pos.z - qz)
+			var u: float = 0.0 if len2 <= 0.0 else clampf(((px - a.x) * abx + (pz - a.z) * abz) / len2, 0.0, 1.0)
+			var dx: float = px - (a.x + abx * u)
+			var dz: float = pz - (a.z + abz * u)
+			var dd: float = dx * dx + dz * dz
 			if dd < best_d2 - 1e-9 or (absf(dd - best_d2) <= 1e-9 and (best_seg < 0 or seg < best_seg)):
 				best_d2 = dd
 				best_seg = seg
 				best_u = u
-	return Vector3(float(best_seg), best_u, best_d2)
+	return Vector3(float(best_seg), best_u, sqrt(best_d2))
 
 static func _dist2(a: Vector3, b: Vector3) -> float:
 	return (b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)
@@ -352,20 +357,37 @@ static func _dist2(a: Vector3, b: Vector3) -> float:
 ## built twice => ~30 s launch-screen freeze on desktop, longer on phones).
 const NEAR_SEARCH_WINDOW: int = 6
 
-func sample_at_near_s(pos: Vector3, s_hint: float) -> RiverSample:
-	return _sample_from_closest(pos, -1, _closest_near_s(pos, s_hint))
+func sample_at_near_s(pos: Vector3, s_hint: float, tick: int = -1) -> RiverSample:
+	return _sample_from_closest(pos, tick, _closest_near_s(pos, s_hint))
 
 func _closest_near_s(pos: Vector3, s_hint: float) -> Vector3:
-	var n: int = _pts.size()
-	var ci: int = clampi(int(round(clampf(s_hint, 0.0, _length) / SAMPLE_SPACING)), 0, n - 1)
-	var cands: PackedInt32Array = PackedInt32Array()
-	for k: int in range(maxi(ci - NEAR_SEARCH_WINDOW, 0), mini(ci + NEAR_SEARCH_WINDOW, n - 1) + 1):
-		cands.append(k)
-	var res: Vector3 = _search(pos, cands)
-	# Not confidently local (far from the hint): fall back to the full exact search.
-	if res.x < 0.0 or sqrt(res.z) > GRID_TRUST_DISTANCE:
+	var n_seg: int = _pts.size() - 1
+	var ci: int = clampi(int(round(clampf(s_hint, 0.0, _length) / SAMPLE_SPACING)), 0, n_seg - 1)
+	var lo: int = maxi(ci - NEAR_SEARCH_WINDOW, 0)
+	var hi: int = mini(ci + NEAR_SEARCH_WINDOW, n_seg - 1)
+	var px: float = pos.x
+	var pz: float = pos.z
+	var best_seg: int = -1
+	var best_u: float = 0.0
+	var best_d2: float = INF
+	for seg: int in range(lo, hi + 1):
+		var a: Vector3 = _pts[seg]
+		var b: Vector3 = _pts[seg + 1]
+		var abx: float = b.x - a.x
+		var abz: float = b.z - a.z
+		var len2: float = abx * abx + abz * abz
+		var u: float = 0.0 if len2 <= 0.0 else clampf(((px - a.x) * abx + (pz - a.z) * abz) / len2, 0.0, 1.0)
+		var dx: float = px - (a.x + abx * u)
+		var dz: float = pz - (a.z + abz * u)
+		var dd: float = dx * dx + dz * dz
+		if dd < best_d2 - 1e-9 or (absf(dd - best_d2) <= 1e-9 and (best_seg < 0 or seg < best_seg)):
+			best_d2 = dd
+			best_seg = seg
+			best_u = u
+	# Not confidently local (at window edge or far from the hint): fall back to the full exact search.
+	if best_seg < 0 or best_d2 > GRID_TRUST_DISTANCE * GRID_TRUST_DISTANCE or (best_seg == lo and lo > 0) or (best_seg == hi and hi < n_seg - 1):
 		return _closest(pos)
-	return Vector3(res.x, res.y, sqrt(res.z))
+	return Vector3(float(best_seg), best_u, sqrt(best_d2))
 
 func _sample(pos: Vector3, tick: int) -> RiverSample:
 	return _sample_from_closest(pos, tick, _closest(pos))
