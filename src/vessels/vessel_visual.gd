@@ -115,6 +115,7 @@ func setup(p_vessel_id: String) -> void:
 	_build_bow_cannon()
 	_build_drink_trail()
 	_build_particles()
+	_optimize_vessel_v042()
 	set_particle_scale(_particle_scale)
 
 # ------------------------------------------------------------------------------
@@ -1426,3 +1427,80 @@ func _build_water_cannon() -> void:
 
 func is_submerged_visual() -> bool:
 	return _was_submerged
+
+
+## v0.4.2: Batch hidden/secondary power-up rigs and disable shadows on spray/foam/trails/particles.
+func _optimize_vessel_v042() -> void:
+	for no_sh_n: String in ["WakeSpray", "PaddleSplash", "CapsizeSplash", "GeyserSplash", "SplashFoamRing"]:
+		var pn: Node = get_node_or_null(no_sh_n)
+		if pn != null:
+			MeshBatcher.disable_shadows_recursive(pn)
+	if _hull != null:
+		for rig_name: String in ["HeavyRamProw", "EnergyDrinkTrail"]:
+			var rn: Node3D = _hull.get_node_or_null(rig_name) as Node3D
+			if rn != null:
+				MeshBatcher.batch_subtree(rn, {
+					"batch_prefix": rig_name + "Batched",
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+				MeshBatcher.disable_shadows_recursive(rn)
+		var ob: Node3D = _hull.get_node_or_null("OutboardMotorRig") as Node3D
+		if ob != null:
+			MeshBatcher.batch_subtree(ob, {
+				"preserve_names": ["Propeller", "RoosterTail"],
+				"batch_prefix": "OutboardBatched",
+				"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			})
+			MeshBatcher.disable_shadows_recursive(ob)
+		var bc: Node3D = _hull.get_node_or_null("BowCannonRig") as Node3D
+		if bc != null:
+			MeshBatcher.batch_subtree(bc, {
+				"preserve_names": ["CannonMuzzleFlash"],
+				"batch_prefix": "BowCannonBatched",
+				"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			})
+			MeshBatcher.disable_shadows_recursive(bc)
+		var wc: Node3D = _hull.get_node_or_null("WaterCannonRig") as Node3D
+		if wc != null:
+			MeshBatcher.batch_subtree(wc, {
+				"preserve_names": ["WaterJetBeam"],
+				"batch_prefix": "WaterCannonBatched",
+				"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			})
+			MeshBatcher.disable_shadows_recursive(wc)
+	var ar: Node3D = get_node_or_null("AnchorRig") as Node3D
+	if ar != null:
+		var da: Node3D = ar.get_node_or_null("DroppedAnchor") as Node3D
+		if da != null:
+			MeshBatcher.batch_subtree(da, {
+				"batch_prefix": "DroppedAnchorBatched",
+				"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			})
+		MeshBatcher.batch_subtree(ar, {
+			"preserve_names": ["DroppedAnchor"],
+			"batch_prefix": "AnchorRigBatched",
+			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		})
+		MeshBatcher.disable_shadows_recursive(ar)
+	# Batch pilot detail parts while preserving all v0.3.3 named contract nodes (PFDVest, HelmetShell, WaterGoggles).
+	if _rider != null:
+		var torso: Node3D = _rider.get_node_or_null("Torso") as Node3D
+		if torso != null:
+			var pfd: Node3D = torso.get_node_or_null("PFDVest") as Node3D
+			if pfd != null:
+				MeshBatcher.batch_subtree(pfd, { "batch_prefix": "PFDVestBatched", "cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF })
+			var head: Node3D = torso.get_node_or_null("RacerHead") as Node3D
+			if head != null:
+				MeshBatcher.batch_subtree(head, {
+					"preserve_names": ["HelmetShell", "WaterGoggles"],
+					"batch_prefix": "RacerHeadBatched",
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+				MeshBatcher.disable_shadows_recursive(head)
+			for arm_n: String in ["ArmL", "ArmR"]:
+				var arm: Node3D = torso.get_node_or_null(arm_n) as Node3D
+				if arm != null:
+					MeshBatcher.batch_subtree(arm, { "batch_prefix": arm_n + "Batched", "cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF })
+		var kb: Node3D = _hull.get_node_or_null("KayakDeckBungees") as Node3D if _hull != null else null
+		if kb != null:
+			MeshBatcher.batch_subtree(kb, { "batch_prefix": "BungeesBatched", "cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF })

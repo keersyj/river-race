@@ -48,7 +48,7 @@ var _launch_buttons: Array[Button] = []
 var _launch_time: float = 0.0
 
 # --- v0.3.7 mobile / small-screen layout ---
-const GAME_VERSION: String = "v0.4.1"
+const GAME_VERSION: String = "v0.4.2"
 ## -1 = auto detect, 0 = force desktop layout, 1 = force mobile layout (tests / QA screenshots).
 static var _compact_mobile_override: int = -1
 var _mobile_ui: bool = false
@@ -431,7 +431,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.4.1  •  Thames Obstacles & Dive Controls  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.4.2  •  Mobile Performance & Visuals  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))

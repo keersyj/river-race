@@ -36,6 +36,14 @@ var _sharks: Array = []
 var _bore_s: float = -1.0
 var _pulse_t: float = 0.0
 var _show_badges: bool = false
+var _redraw_accum: float = 0.0
+var _dirty: bool = true
+const REDRAW_INTERVAL_S: float = 0.055 # ~18 Hz redraw throttle (v0.4.2)
+var _panel_sb: StyleBoxFlat = null
+var _cached_ribbon: PackedVector2Array = PackedVector2Array()
+var _cached_closed: PackedVector2Array = PackedVector2Array()
+var _cached_lp: PackedVector2Array = PackedVector2Array()
+var _cached_rp: PackedVector2Array = PackedVector2Array()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -109,11 +117,12 @@ func get_sample_count() -> int:
 ## hook_target (peer id or 0), anchored}.
 func update_racers(racers: Array) -> void:
 	_racers = racers
-	queue_redraw()
+	_dirty = true
 
 ## Live Tidal Bore Wave position along the centreline (negative hides it).
 func set_bore_s(bore_s: float) -> void:
 	_bore_s = bore_s
+	_dirty = true
 
 func get_racers() -> Array:
 	return _racers
@@ -122,19 +131,23 @@ func get_racers() -> Array:
 func set_hazards(whales: Array, sharks: Array) -> void:
 	_whales = whales
 	_sharks = sharks
-	queue_redraw()
+	_dirty = true
 
 func get_hazard_markers() -> Dictionary:
 	return { "whales": _whales, "sharks": _sharks }
 
 func _process(delta: float) -> void:
 	_pulse_t += delta
-	if not _racers.is_empty() or not _whales.is_empty() or not _sharks.is_empty():
+	_redraw_accum += delta
+	if _redraw_accum >= REDRAW_INTERVAL_S and (_dirty or not _racers.is_empty() or not _whales.is_empty() or not _sharks.is_empty()):
+		_redraw_accum = 0.0
+		_dirty = false
 		queue_redraw()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		_refit()
+		_rebuild_static_cache()
 		queue_redraw()
 
 func _section_boundaries() -> PackedFloat32Array:
@@ -161,14 +174,35 @@ func _map_poly(src: PackedVector2Array) -> PackedVector2Array:
 		out.append(_offset + (p - _origin) * _scale)
 	return out
 
+func _rebuild_static_cache() -> void:
+	if _centre.size() < 2:
+		_cached_ribbon.clear()
+		_cached_closed.clear()
+		_cached_lp.clear()
+		_cached_rp.clear()
+		return
+	var lp: PackedVector2Array = _map_poly(_left)
+	var rp: PackedVector2Array = _map_poly(_right)
+	var ribbon: PackedVector2Array = PackedVector2Array()
+	ribbon.append_array(lp)
+	for i: int in range(rp.size() - 1, -1, -1):
+		ribbon.append(rp[i])
+	_cached_ribbon = ribbon
+	var closed: PackedVector2Array = ribbon.duplicate()
+	closed.append(ribbon[0])
+	_cached_closed = closed
+	_cached_lp = lp
+	_cached_rp = rp
+
 func _draw() -> void:
 	var sz: Vector2 = size if size.x > 10.0 and size.y > 10.0 else PANEL_SIZE
-	var sb: StyleBoxFlat = StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.11, 0.18, 0.78)
-	sb.border_color = Color(0.32, 0.72, 0.86, 0.75)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(10)
-	draw_style_box(sb, Rect2(Vector2.ZERO, sz))
+	if _panel_sb == null:
+		_panel_sb = StyleBoxFlat.new()
+		_panel_sb.bg_color = Color(0.04, 0.11, 0.18, 0.78)
+		_panel_sb.border_color = Color(0.32, 0.72, 0.86, 0.75)
+		_panel_sb.set_border_width_all(1)
+		_panel_sb.set_corner_radius_all(10)
+	draw_style_box(_panel_sb, Rect2(Vector2.ZERO, sz))
 
 	var font: Font = get_theme_default_font()
 	var title_str: String = course.display_name.to_upper() if (course != null and not course.display_name.is_empty()) else "THE THAMES"
@@ -177,16 +211,14 @@ func _draw() -> void:
 
 	if _centre.size() < 2:
 		return
+	if _cached_ribbon.is_empty():
+		_rebuild_static_cache()
 
-	# River ribbon: dark bank outline then bright turquoise water.
-	var ribbon: PackedVector2Array = PackedVector2Array()
-	var lp: PackedVector2Array = _map_poly(_left)
-	var rp: PackedVector2Array = _map_poly(_right)
-	ribbon.append_array(lp)
-	for i: int in range(rp.size() - 1, -1, -1):
-		ribbon.append(rp[i])
-	var closed: PackedVector2Array = ribbon.duplicate()
-	closed.append(ribbon[0])
+	# River ribbon: cached static bank outline & bright turquoise water.
+	var lp: PackedVector2Array = _cached_lp
+	var rp: PackedVector2Array = _cached_rp
+	var ribbon: PackedVector2Array = _cached_ribbon
+	var closed: PackedVector2Array = _cached_closed
 	draw_colored_polygon(ribbon, Color(0.16, 0.78, 0.86, 0.92))
 	draw_polyline(closed, Color(0.02, 0.06, 0.09, 0.95), 3.0, true)
 	draw_polyline(_map_poly(_centre), Color(0.70, 0.98, 1.0, 0.35), 1.0, true)

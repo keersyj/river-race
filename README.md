@@ -10,9 +10,9 @@ Race downstream with friends on a **log flume**, **giant SUP**, **kayak**, **sur
 
 **Engine:** **Godot 4.7.2, locked for Sprint 0** (decided by Greg, 22 Dec 2026).
 
-## What's New in v0.4.1
+## What's New in v0.4.2
 
-Jasper's playtest notes plus the v0.4.1 Thames obstacles from the roadmap:
+Jasper's playtest notes plus the v0.4.2 Thames obstacles from the roadmap:
 
 - **Paired Power-Up Buoys (The Thames & Zambezi Gorge):** Fewer buoy stations (9 per course instead of 16 scattered buoys). **4 stations on each course are side-by-side pairs**: two buoys at exactly the same distance along the river, about 8 m apart across the channel, so two racers side by side can each grab one, or you choose left or right. 13 buoys per course, all in open navigable water. Driving between a pair collects only the closest buoy, never both.
 - **Backflip moved off `Space`:** `Space` (P2 `.`, gamepad `A`, touch **JUMP / DIVE**) now **only hops and dives underwater**, so you can dive cleanly under Humpback Whales and Sharks without accidentally flipping. **Backflip** is now **`B`** for P1, **`;`** for P2 in split-screen, **R3** (right stick click) on gamepad, and a dedicated **FLIP** touch button.
@@ -20,7 +20,7 @@ Jasper's playtest notes plus the v0.4.1 Thames obstacles from the roadmap:
 - **Cruising Thames Narrowboats:** 3 classic narrowboats (forest green or crimson, cream coachline and gold trim, curved cabin roof, brass chimney, brass-rimmed portholes, bow cratch with coiled rope, stern tiller and foam wake) cruise slowly upriver along the bank lanes at 2.0–2.4 m/s. Bumping the side deflects and slows you with a wooden hull thud; a head-on hit knocks you back. You are always pushed clear, so a narrowboat never traps you.
 - **Fully deterministic traffic:** every scull and narrowboat position comes only from the race clock, so Solo, Split-Screen and LAN stay in sync with no extra network traffic.
 - **Incoming Whale / Shark dive warning:** when a Whale or Shark is homing in on you and within about 55 m (around 2 seconds before impact), a pulsing banner reads **WHALE INCOMING — PRESS SPACE TO DIVE!** or **SHARK INCOMING — PRESS SPACE TO DIVE!** (touch: **HOLD JUMP TO DIVE!**), with a short two-tone warning sound. It disappears as soon as the creature passes, is dodged, or hits.
-- Main Menu version badge & subtitle now show **v0.4.1**.
+- Main Menu version badge & subtitle now show **v0.4.2**.
 
 ## What's New in v0.4.0
 

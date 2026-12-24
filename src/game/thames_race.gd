@@ -323,23 +323,28 @@ func _setup_environment() -> void:
 	var sky: Sky = Sky.new()
 	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
 	var is_zambezi: bool = RaceLaunchConfig.course_id == RaceLaunchConfig.COURSE_ZAMBEZI
-	sky_mat.sky_top_color = Color(0.14, 0.44, 0.84) if is_zambezi else Color(0.20, 0.54, 0.88)
-	sky_mat.sky_horizon_color = Color(0.98, 0.82, 0.60) if is_zambezi else Color(0.74, 0.88, 0.97)
-	sky_mat.sky_curve = 0.14
-	sky_mat.ground_bottom_color = Color(0.16, 0.24, 0.18)
-	sky_mat.ground_horizon_color = Color(0.62, 0.68, 0.60) if is_zambezi else Color(0.55, 0.72, 0.64)
+	# v0.4.2: Cohesive sunlit sky, warm sunlight with cool sky fill, ACES tonemap & smooth horizon depth fog.
+	sky_mat.sky_top_color = Color(0.10, 0.36, 0.78) if is_zambezi else Color(0.13, 0.42, 0.82)
+	sky_mat.sky_horizon_color = Color(0.97, 0.78, 0.56) if is_zambezi else Color(0.72, 0.84, 0.94)
+	sky_mat.sky_curve = 0.18
+	sky_mat.ground_bottom_color = Color(0.18, 0.22, 0.16)
+	sky_mat.ground_horizon_color = Color(0.64, 0.60, 0.50) if is_zambezi else Color(0.52, 0.68, 0.62)
 	sky_mat.sun_angle_max = 26.0
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.72
+	env.ambient_light_energy = 0.56
+	env.ambient_light_sky_contribution = 0.82
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 0.95
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.86, 0.88, 0.84) if is_zambezi else Color(0.74, 0.88, 0.95)
-	env.fog_aerial_perspective = 0.35
-	env.fog_density = 0.0014
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Color(0.90, 0.80, 0.66) if is_zambezi else Color(0.72, 0.84, 0.94)
+	env.fog_aerial_perspective = 0.40
+	env.fog_depth_begin = 155.0
+	env.fog_depth_end = 355.0
+	env.fog_depth_curve = 1.45
 
 	var we: WorldEnvironment = WorldEnvironment.new()
 	we.name = "WorldEnvironment"
@@ -348,11 +353,10 @@ func _setup_environment() -> void:
 
 	var sun: DirectionalLight3D = DirectionalLight3D.new()
 	sun.name = "SunLight"
-	sun.light_color = Color(1.0, 0.94, 0.82) if is_zambezi else Color(1.0, 0.97, 0.90)
-	sun.light_energy = 1.48 if is_zambezi else 1.38
+	sun.light_color = Color(1.0, 0.93, 0.80) if is_zambezi else Color(1.0, 0.96, 0.88)
+	sun.light_energy = 1.32 if is_zambezi else 1.18
 	sun.rotation_degrees = Vector3(-40.0, -34.0, 0.0)
-	sun.shadow_enabled = RaceLaunchConfig.quality_preset != QualitySettings.Preset.LOW
-	sun.shadow_blur = 1.5
+	QualitySettings.configure_sun_shadows(sun, RaceLaunchConfig.quality_preset)
 	add_child(sun)
 
 # ==============================================================================
@@ -564,7 +568,7 @@ func _setup_cameras_and_hud() -> void:
 
 		_cam_p1 = Camera3D.new()
 		_cam_p1.fov = 68.0
-		_cam_p1.far = 900.0
+		_cam_p1.far = QualitySettings.camera_far_distance()
 		_vp1.add_child(_cam_p1)
 		_cam_p1.current = true
 
@@ -584,7 +588,7 @@ func _setup_cameras_and_hud() -> void:
 
 		_cam_p2 = Camera3D.new()
 		_cam_p2.fov = 68.0
-		_cam_p2.far = 900.0
+		_cam_p2.far = QualitySettings.camera_far_distance()
 		_vp2.add_child(_cam_p2)
 		_cam_p2.current = true
 
@@ -594,7 +598,7 @@ func _setup_cameras_and_hud() -> void:
 		_cam_p1 = Camera3D.new()
 		_cam_p1.name = "ChaseCamera"
 		_cam_p1.fov = 68.0
-		_cam_p1.far = 900.0
+		_cam_p1.far = QualitySettings.camera_far_distance()
 		add_child(_cam_p1)
 		_cam_p1.current = true
 		_hud_p1 = _build_player_hud("", 0.0, 1.0, "R", "Tab/X")
@@ -1900,11 +1904,15 @@ func _update_hud() -> void:
 	if _lan_banner != null:
 		_lan_banner.text = _lan_status_text
 
+static func _set_lbl(lbl: Label, txt: String) -> void:
+	if lbl != null and lbl.text != txt:
+		lbl.text = txt
+
 func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dictionary, tag: String) -> void:
 	var rank: int = _rank_of(pid, active)
 	var prefix: String = (tag + "  ") if not tag.is_empty() else ""
-	(hud["pos"] as Label).text = "%s%s / %d" % [prefix, _ordinal(rank), maxi(active.size(), 1)]
-	(hud["sec"] as Label).text = "Section %d / %d  •  %s" % [st.section, course.section_count, _fmt_time(race_elapsed)]
+	_set_lbl(hud["pos"] as Label, "%s%s / %d" % [prefix, _ordinal(rank), maxi(active.size(), 1)])
+	_set_lbl(hud["sec"] as Label, "Section %d / %d  •  %s" % [st.section, course.section_count, _fmt_time(race_elapsed)])
 
 	var sp: Dictionary = section_splits.get(pid, {})
 	var split_txt: String = "%d / %d m" % [int(clampf(st.progress_s, 0.0, course.course_length_m)), int(course.course_length_m)]
@@ -1912,16 +1920,16 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 		split_txt += "  •  S1 %s" % _fmt_time(float(sp[1]))
 	if sp.has(2):
 		split_txt += "  •  S2 %s" % _fmt_time(float(sp[2]))
-	(hud["split"] as Label).text = split_txt
+	_set_lbl(hud["split"] as Label, split_txt)
 
 	var fps: int = Engine.get_frames_per_second()
 	if net_session != null:
-		(hud["perf"] as Label).text = "%d FPS  •  Ping %.0f ms  •  Esc" % [fps, net_session.get_ping_ms()]
+		_set_lbl(hud["perf"] as Label, "%d FPS  •  Ping %.0f ms  •  Esc" % [fps, net_session.get_ping_ms()])
 	else:
-		(hud["perf"] as Label).text = "%d FPS  •  Esc: Menu" % fps
+		_set_lbl(hud["perf"] as Label, "%d FPS  •  Esc: Menu" % fps)
 
 	var kmh: float = st.speed * 3.6
-	(hud["speed"] as Label).text = "%.0f km/h  (%.1f m/s)" % [kmh, st.speed]
+	_set_lbl(hud["speed"] as Label, "%.0f km/h  (%.1f m/s)" % [kmh, st.speed])
 
 	# Boost / Stamina Bar
 	(hud["stamina_bar"] as ProgressBar).value = clampf(st.stamina / VesselSimulation.STAMINA_MAX, 0.0, 1.0)

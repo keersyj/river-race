@@ -64,6 +64,7 @@ func build(field: ThamesRiverFlowField) -> void:
 	_build_jump_ramps()
 	_build_powerup_buoys()
 	_build_river_mines()
+	_optimize_and_batch_v042()
 	apply_quality_detail()
 
 ## Sets the material water_detail from the current QualitySettings preset (0 Low, 1 Medium, 2 High).
@@ -1501,26 +1502,58 @@ func _build_river_mines() -> void:
 		_mine_nodes.append(root_node)
 
 ## Animates floating power-up buoys and river mines each frame (bobbing, rotating, submerging while on cooldown).
+var _buoy_mmi: MultiMeshInstance3D = null
+var _buoy_base_pos: Array[Vector3] = []
+var _mine_mmi: MultiMeshInstance3D = null
+var _mine_base_pos: Array[Vector3] = []
+
 func update_props(time_sec: float, buoy_cooldowns: Dictionary = {}, mine_cooldowns: Dictionary = {}) -> void:
-	for i: int in _buoy_nodes.size():
-		var bn: Node3D = _buoy_nodes[i]
-		var cd: float = float(buoy_cooldowns.get(i, 0.0))
-		bn.visible = cd <= 0.01
-		if bn.visible:
-			bn.position.y = sin(time_sec * 2.8 + float(i) * 1.3) * 0.18
-			if i < _buoy_cores.size():
-				_buoy_cores[i].rotation.y = time_sec * 2.2 + float(i)
-	for j: int in _mine_nodes.size():
-		var mn: Node3D = _mine_nodes[j]
-		var mcd: float = float(mine_cooldowns.get(j, 0.0))
-		if mcd > 0.01:
-			# Briefly submerged after detonation
-			mn.position.y = -2.2
-			mn.visible = false
-		else:
-			mn.visible = true
-			mn.position.y = sin(time_sec * 2.1 + float(j) * 1.7) * 0.14
-			mn.rotation.z = sin(time_sec * 1.5 + float(j)) * 0.10
+	if _buoy_mmi != null and _buoy_mmi.multimesh != null:
+		var mm: MultiMesh = _buoy_mmi.multimesh
+		for i: int in _buoy_base_pos.size():
+			var cd: float = float(buoy_cooldowns.get(i, 0.0))
+			if cd > 0.01:
+				mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -50.0, 0.0)))
+			else:
+				var p: Vector3 = _buoy_base_pos[i]
+				p.y += sin(time_sec * 2.8 + float(i) * 1.3) * 0.18
+				var b: Basis = Basis(Vector3.UP, time_sec * 1.8 + float(i))
+				mm.set_instance_transform(i, Transform3D(b, p))
+	else:
+		for i: int in _buoy_nodes.size():
+			var bn: Node3D = _buoy_nodes[i]
+			if not is_instance_valid(bn):
+				continue
+			var cd: float = float(buoy_cooldowns.get(i, 0.0))
+			bn.visible = cd <= 0.01
+			if bn.visible:
+				bn.position.y = sin(time_sec * 2.8 + float(i) * 1.3) * 0.18
+				if i < _buoy_cores.size() and is_instance_valid(_buoy_cores[i]):
+					_buoy_cores[i].rotation.y = time_sec * 2.2 + float(i)
+	if _mine_mmi != null and _mine_mmi.multimesh != null:
+		var mmm: MultiMesh = _mine_mmi.multimesh
+		for j: int in _mine_base_pos.size():
+			var mcd: float = float(mine_cooldowns.get(j, 0.0))
+			if mcd > 0.01:
+				mmm.set_instance_transform(j, Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -50.0, 0.0)))
+			else:
+				var mp: Vector3 = _mine_base_pos[j]
+				mp.y += sin(time_sec * 2.1 + float(j) * 1.7) * 0.14
+				var mb: Basis = Basis(Vector3.FORWARD, sin(time_sec * 1.5 + float(j)) * 0.10)
+				mmm.set_instance_transform(j, Transform3D(mb, mp))
+	else:
+		for j: int in _mine_nodes.size():
+			var mn: Node3D = _mine_nodes[j]
+			if not is_instance_valid(mn):
+				continue
+			var mcd: float = float(mine_cooldowns.get(j, 0.0))
+			if mcd > 0.01:
+				mn.position.y = -2.2
+				mn.visible = false
+			else:
+				mn.visible = true
+				mn.position.y = sin(time_sec * 2.1 + float(j) * 1.7) * 0.14
+				mn.rotation.z = sin(time_sec * 1.5 + float(j)) * 0.10
 
 # ------------------------------------------------------------------------------
 # v0.2.1 Tidal Bore Wave visual: sweeping foamy white/turquoise wall of water
@@ -1631,3 +1664,143 @@ func update_tidal_bore(tick: int, time_sec: float) -> void:
 	var t: Vector3 = flow_field.tangent_at_s(bs)
 	_bore_root.position = t * shift + Vector3(0.0, 0.08 * sin(time_sec * 5.0), 0.0)
 	_bore_root.visible = bs > -30.0 and bs < flow_field.get_length() + 60.0
+
+
+## v0.4.2: Mobile WebGL2 draw-call batching, shadow-caster pruning & procedural detail textures.
+func _optimize_and_batch_v042() -> void:
+	var grass_tex: ImageTexture = SceneryTextures.get_grass_detail()
+	var masonry_tex: ImageTexture = SceneryTextures.get_masonry_detail()
+
+	for no_sh_name: String in ["Water", "Embankments", "ShallowSandbars", "ShallowPebbles", "TidalBoreWave"]:
+		var n: Node = get_node_or_null(no_sh_name)
+		if n != null:
+			MeshBatcher.disable_shadows_recursive(n)
+
+	var banks_mi: MeshInstance3D = get_node_or_null("Embankments") as MeshInstance3D
+	if banks_mi != null:
+		banks_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var bm: StandardMaterial3D = banks_mi.material_override as StandardMaterial3D
+		if bm != null:
+			bm.albedo_texture = grass_tex
+			bm.uv1_scale = Vector3(14.0, 14.0, 14.0)
+	var walls_mi: MeshInstance3D = get_node_or_null("ThamesWalls") as MeshInstance3D
+	if walls_mi != null:
+		var wm: StandardMaterial3D = walls_mi.material_override as StandardMaterial3D
+		if wm != null:
+			wm.albedo_texture = masonry_tex
+			wm.uv1_scale = Vector3(8.0, 2.0, 8.0)
+
+	# Batch Hammersmith Bridge (Bridge2: 228 meshes -> 1-2 batched meshes).
+	var b2: Node3D = get_node_or_null("Bridge2") as Node3D
+	if b2 != null:
+		MeshBatcher.batch_subtree(b2, {
+			"batch_prefix": "Bridge2Batched",
+			"detail_texture": masonry_tex,
+			"uv_scale": Vector3(2.0, 2.0, 2.0),
+			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_ON,
+		})
+
+	# Batch ThamesRiversideScenery while preserving HarrodsDepository contract nodes & MultiMesh trees.
+	var scenery: Node3D = get_node_or_null("ThamesRiversideScenery") as Node3D
+	if scenery != null:
+		var harrods: Node3D = scenery.get_node_or_null("HarrodsDepository") as Node3D
+		if harrods != null:
+			for hsub: String in ["HarrodsTerracottaWing", "HarrodsCreamWing", "HarrodsQuay"]:
+				var hn: Node3D = harrods.get_node_or_null(hsub) as Node3D
+				if hn != null:
+					MeshBatcher.batch_subtree(hn, {
+						"batch_prefix": hsub + "Batched",
+						"detail_texture": masonry_tex,
+						"uv_scale": Vector3(2.5, 2.5, 2.5),
+						"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_ON,
+					})
+			for tsub: String in ["HarrodsTurretInner", "HarrodsTurretFarRight"]:
+				var tn: Node3D = harrods.get_node_or_null(tsub) as Node3D
+				if tn != null:
+					MeshBatcher.batch_subtree(tn, {
+						"preserve_names": ["CupolaDome", "Flagpole"],
+						"batch_prefix": tsub + "Batched",
+						"detail_texture": masonry_tex,
+						"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_ON,
+					})
+		MeshBatcher.batch_subtree(scenery, {
+			"preserve_names": ["HarrodsDepository", "ThamesTreeTrunks", "LondonPlaneTrees", "WeepingWillows"],
+			"keep_empty_names": ["PutneyBoathouse_0", "ChiswickMall_0"],
+			"batch_prefix": "SceneryBatched",
+			"detail_texture": masonry_tex,
+			"uv_scale": Vector3(2.0, 2.0, 2.0),
+			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_ON,
+		})
+		var trunks: Node = scenery.get_node_or_null("ThamesTreeTrunks")
+		if trunks != null:
+			MeshBatcher.disable_shadows_recursive(trunks)
+
+	# Batch arches, finish banner & jump ramps.
+	for child: Node in get_children():
+		if not (child is Node3D):
+			continue
+		var cn: String = child.name
+		if cn == "Section2Arch" or cn == "Section3Arch" or cn == "FinishBanner" or cn.begins_with("JumpRamp_"):
+			MeshBatcher.batch_subtree(child as Node3D, {
+				"batch_prefix": cn + "Batched",
+				"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			})
+			MeshBatcher.disable_shadows_recursive(child)
+
+	# Pack all PowerUpBuoys into ONE MultiMeshInstance3D (13+ nodes -> 1 draw call).
+	_buoy_base_pos.clear()
+	_buoy_mmi = _pack_prop_list_to_multimesh(_buoy_nodes, _buoy_base_pos, "PowerUpBuoysMMI")
+	_buoy_nodes.clear()
+	_buoy_cores.clear()
+
+	# Pack all RiverMines into ONE MultiMeshInstance3D (10+ nodes -> 1 draw call).
+	_mine_base_pos.clear()
+	_mine_mmi = _pack_prop_list_to_multimesh(_mine_nodes, _mine_base_pos, "RiverMinesMMI")
+	_mine_nodes.clear()
+
+func _pack_prop_list_to_multimesh(nodes: Array[Node3D], out_positions: Array[Vector3], mmi_name: String) -> MultiMeshInstance3D:
+	if nodes.is_empty():
+		return null
+	# Build a single prototype ArrayMesh from the first node (at origin).
+	var proto_node: Node3D = nodes[0]
+	var proto_pos: Vector3 = proto_node.position
+	proto_node.position = Vector3.ZERO
+	proto_node.rotation = Vector3.ZERO
+	var created: Array[MeshInstance3D] = MeshBatcher.batch_subtree(proto_node, {
+		"batch_prefix": mmi_name + "Proto",
+		"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+	})
+	proto_node.position = proto_pos
+	if created.is_empty() or created[0].mesh == null:
+		return null
+	# Merge all created proto surfaces into one ArrayMesh if multiple buckets exist, or use primary.
+	var proto_mesh: ArrayMesh = created[0].mesh as ArrayMesh
+	var proto_mat: Material = created[0].material_override
+	for k: int in range(1, created.size()):
+		var extra: MeshInstance3D = created[k]
+		if extra.mesh != null and extra.mesh.get_surface_count() > 0:
+			var arr: Array = extra.mesh.surface_get_arrays(0)
+			var sidx: int = proto_mesh.get_surface_count()
+			proto_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			if extra.material_override != null:
+				proto_mesh.surface_set_material(sidx, extra.material_override)
+	if proto_mat != null:
+		proto_mesh.surface_set_material(0, proto_mat)
+
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = proto_mesh
+	mm.instance_count = nodes.size()
+	for i: int in range(nodes.size()):
+		var p: Vector3 = nodes[i].position
+		out_positions.append(p)
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p))
+		remove_child(nodes[i])
+		nodes[i].free()
+
+	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi.name = mmi_name
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	return mmi

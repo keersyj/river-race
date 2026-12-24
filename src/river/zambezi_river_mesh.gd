@@ -50,6 +50,7 @@ func build(field: ZambeziRiverFlowField) -> void:
 	_build_jump_ramps()
 	_build_powerup_buoys()
 	_build_river_mines()
+	_optimize_and_batch_v042()
 	apply_quality_detail()
 
 func apply_quality_detail() -> void:
@@ -857,39 +858,47 @@ func _build_river_mines() -> void:
 
 		_mine_nodes[idx] = {"node": holder, "base_y": holder.position.y}
 
+var _buoy_mmi: MultiMeshInstance3D = null
+var _buoy_keys: Array = []
+var _buoy_base_pos: Array[Vector3] = []
+var _mine_mmi: MultiMeshInstance3D = null
+var _mine_keys: Array = []
+var _mine_base_pos: Array[Vector3] = []
+var _whirlpool_spinners: Array[Dictionary] = []
+var _mist_groups: Array[Dictionary] = []
+
 func update_props(time_sec: float, buoy_cooldowns: Dictionary = {}, mine_cooldowns: Dictionary = {}) -> void:
-	for wp: Dictionary in _whirlpool_nodes:
-		var flecks: Array = wp["flecks"]
-		for fl: Dictionary in flecks:
-			var n: Node3D = fl["node"]
-			var ang: float = float(fl["base_ang"]) + time_sec * float(fl["omega"]) * 0.55
-			var rad: float = float(fl["r"])
-			n.position = Vector3(cos(ang) * rad, float(fl["y"]) + sin(time_sec * 3.5 + ang) * 0.05, sin(ang) * rad)
-			n.rotation.y = -ang
+	for sp: Dictionary in _whirlpool_spinners:
+		var node: Node3D = sp["node"]
+		if is_instance_valid(node):
+			node.rotation.y = time_sec * float(sp["omega"]) * 0.55
 
-	for m_info: Dictionary in _mist_nodes:
-		var puff: Node3D = m_info["node"]
-		var ph: float = float(m_info["phase"])
-		puff.position.y = float(m_info["base_y"]) + sin(time_sec * 1.4 + ph) * 0.85
+	for mg: Dictionary in _mist_groups:
+		var mnode: Node3D = mg["node"]
+		if is_instance_valid(mnode):
+			mnode.position.y = float(mg["base_y"]) + sin(time_sec * 1.4 + float(mg["phase"])) * 0.55
 
-	for idx: Variant in _buoy_nodes.keys():
-		var info: Dictionary = _buoy_nodes[idx]
-		var holder: Node3D = info["node"]
-		var hidden: bool = buoy_cooldowns.has(idx)
-		holder.visible = not hidden
-		if not hidden:
-			holder.position.y = float(info["base_y"]) + sin(time_sec * 2.8 + float(idx) * 0.9) * 0.16
-			var orb: Node3D = info["orb"]
-			orb.rotation.y = time_sec * 2.2 + float(idx)
+	if _buoy_mmi != null and _buoy_mmi.multimesh != null:
+		var mm: MultiMesh = _buoy_mmi.multimesh
+		for i: int in range(_buoy_keys.size()):
+			var idx: Variant = _buoy_keys[i]
+			if buoy_cooldowns.has(idx):
+				mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -50.0, 0.0)))
+			else:
+				var p: Vector3 = _buoy_base_pos[i]
+				p.y += sin(time_sec * 2.8 + float(idx) * 0.9) * 0.16
+				mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, time_sec * 1.8 + float(idx)), p))
 
-	for midx: Variant in _mine_nodes.keys():
-		var minfo: Dictionary = _mine_nodes[midx]
-		var mholder: Node3D = minfo["node"]
-		var mhidden: bool = mine_cooldowns.has(midx)
-		mholder.visible = not mhidden
-		if not mhidden:
-			mholder.position.y = float(minfo["base_y"]) + sin(time_sec * 2.4 + float(midx) * 1.3) * 0.14
-			mholder.rotation.y = time_sec * 0.75 + float(midx)
+	if _mine_mmi != null and _mine_mmi.multimesh != null:
+		var mmm: MultiMesh = _mine_mmi.multimesh
+		for j: int in range(_mine_keys.size()):
+			var midx: Variant = _mine_keys[j]
+			if mine_cooldowns.has(midx):
+				mmm.set_instance_transform(j, Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -50.0, 0.0)))
+			else:
+				var mp: Vector3 = _mine_base_pos[j]
+				mp.y += sin(time_sec * 2.4 + float(midx) * 1.3) * 0.14
+				mmm.set_instance_transform(j, Transform3D(Basis(Vector3.UP, time_sec * 0.75 + float(midx)), mp))
 
 func _build_shallow_beds() -> void:
 	var zones: Array[Dictionary] = flow_field.get_shallow_zones()
@@ -966,3 +975,170 @@ func _build_shallow_beds() -> void:
 		mmi.multimesh = mm
 		mmi.material_override = _mat(Color(0.46, 0.38, 0.30), 0.92)
 		add_child(mmi)
+
+
+## v0.4.2: Mobile WebGL2 draw-call batching, shadow-caster pruning & procedural detail textures.
+func _optimize_and_batch_v042() -> void:
+	var grass_tex: ImageTexture = SceneryTextures.get_grass_detail()
+	var masonry_tex: ImageTexture = SceneryTextures.get_masonry_detail()
+
+	for no_sh_name: String in ["WaterMesh", "ZambeziShallowBeds", "ZambeziShallowPebbles", "JumpRamps", "PowerUpBuoys", "RiverMines"]:
+		var n: Node = get_node_or_null(no_sh_name)
+		if n != null:
+			MeshBatcher.disable_shadows_recursive(n)
+
+	for rock_name: String in ["BasaltWalls", "CanyonCliffs"]:
+		var rmi: MeshInstance3D = get_node_or_null(rock_name) as MeshInstance3D
+		if rmi != null:
+			rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var rm: StandardMaterial3D = rmi.material_override as StandardMaterial3D
+			if rm != null:
+				rm.albedo_texture = masonry_tex
+				rm.uv1_scale = Vector3(10.0, 4.0, 10.0)
+
+	var boulders: Node3D = get_node_or_null("BankBoulders") as Node3D
+	if boulders != null:
+		MeshBatcher.batch_subtree(boulders, {
+			"batch_prefix": "BouldersBatched",
+			"detail_texture": masonry_tex,
+			"uv_scale": Vector3(2.0, 2.0, 2.0),
+			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_ON,
+		})
+	var greenery: Node3D = get_node_or_null("TropicalGreenery") as Node3D
+	if greenery != null:
+		MeshBatcher.batch_subtree(greenery, {
+			"batch_prefix": "GreeneryBatched",
+			"detail_texture": grass_tex,
+			"uv_scale": Vector3(2.0, 2.0, 2.0),
+			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_ON,
+		})
+
+	# Waterfalls: batch ChuteRocks and MistPlumes (preserving PlungeSpray) & disable shadows.
+	_mist_groups.clear()
+	_mist_nodes.clear()
+	var wf_root: Node3D = get_node_or_null("Waterfalls") as Node3D
+	if wf_root != null:
+		MeshBatcher.disable_shadows_recursive(wf_root)
+		var wf_i: int = 0
+		for wf: Node in wf_root.get_children():
+			var cr: Node3D = wf.get_node_or_null("ChuteRocks") as Node3D
+			if cr != null:
+				MeshBatcher.batch_subtree(cr, {
+					"batch_prefix": "ChuteRocksBatched",
+					"detail_texture": masonry_tex,
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+			var mp: Node3D = wf.get_node_or_null("MistPlumes") as Node3D
+			if mp != null:
+				MeshBatcher.batch_subtree(mp, {
+					"preserve_names": ["PlungeSpray"],
+					"batch_prefix": "MistPlumesBatched",
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+				_mist_groups.append({"node": mp, "base_y": mp.position.y, "phase": float(wf_i) * 1.7})
+			wf_i += 1
+
+	# Whirlpools: batch flecks into 1 rotating mesh per whirlpool (VortexFunnel uses ShaderMaterial so stays intact).
+	_whirlpool_spinners.clear()
+	var wp_root: Node3D = get_node_or_null("Whirlpools") as Node3D
+	if wp_root != null:
+		var wp_i: int = 0
+		for wp: Node in wp_root.get_children():
+			if wp is Node3D:
+				var created_wp: Array[MeshInstance3D] = MeshBatcher.batch_subtree(wp as Node3D, {
+					"preserve_names": ["VortexFunnel"],
+					"batch_prefix": "WhirlpoolFlecks",
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+				MeshBatcher.disable_shadows_recursive(wp)
+				var omega: float = 2.6 if (wp_i % 2 == 0) else -2.6
+				if wp_i < _whirlpool_nodes.size():
+					var fl_arr: Array = _whirlpool_nodes[wp_i].get("flecks", [])
+					if not fl_arr.is_empty():
+						omega = float((fl_arr[0] as Dictionary).get("omega", omega))
+				for cmi: MeshInstance3D in created_wp:
+					_whirlpool_spinners.append({"node": cmi, "omega": omega})
+			wp_i += 1
+	_whirlpool_nodes.clear()
+
+	# Pack all PowerUpBuoys and RiverMines into 2 MultiMeshInstance3Ds.
+	_buoy_keys.clear()
+	_buoy_base_pos.clear()
+	_buoy_mmi = _pack_dict_props_to_multimesh(_buoy_nodes, _buoy_keys, _buoy_base_pos, "PowerUpBuoys", "ZambeziBuoysMMI")
+	_buoy_nodes.clear()
+
+	_mine_keys.clear()
+	_mine_base_pos.clear()
+	_mine_mmi = _pack_dict_props_to_multimesh(_mine_nodes, _mine_keys, _mine_base_pos, "RiverMines", "ZambeziMinesMMI")
+	_mine_nodes.clear()
+
+	# Batch JumpRamps into 1 mesh & section gates.
+	var jr: Node3D = get_node_or_null("JumpRamps") as Node3D
+	if jr != null:
+		MeshBatcher.batch_subtree(jr, {
+			"batch_prefix": "JumpRampsBatched",
+			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		})
+	for gate_name: String in ["SectionGate_1", "SectionGate_2", "FinishLine"]:
+		var gn: Node3D = get_node_or_null(gate_name) as Node3D
+		if gn != null:
+			MeshBatcher.batch_subtree(gn, {
+				"batch_prefix": gate_name + "Batched",
+				"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			})
+
+func _pack_dict_props_to_multimesh(prop_dict: Dictionary, out_keys: Array, out_positions: Array[Vector3], group_name: String, mmi_name: String) -> MultiMeshInstance3D:
+	if prop_dict.is_empty():
+		return null
+	var keys: Array = prop_dict.keys()
+	var first_info: Dictionary = prop_dict[keys[0]]
+	var proto_node: Node3D = first_info["node"] as Node3D
+	if proto_node == null:
+		return null
+	var orig_pos: Vector3 = proto_node.position
+	proto_node.position = Vector3.ZERO
+	proto_node.rotation = Vector3.ZERO
+	var created: Array[MeshInstance3D] = MeshBatcher.batch_subtree(proto_node, {
+		"batch_prefix": mmi_name + "Proto",
+		"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+	})
+	proto_node.position = orig_pos
+	if created.is_empty() or created[0].mesh == null:
+		return null
+	var proto_mesh: ArrayMesh = created[0].mesh as ArrayMesh
+	if created[0].material_override != null:
+		proto_mesh.surface_set_material(0, created[0].material_override)
+	for k: int in range(1, created.size()):
+		var extra: MeshInstance3D = created[k]
+		if extra.mesh != null and extra.mesh.get_surface_count() > 0:
+			var arr: Array = extra.mesh.surface_get_arrays(0)
+			var sidx: int = proto_mesh.get_surface_count()
+			proto_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			if extra.material_override != null:
+				proto_mesh.surface_set_material(sidx, extra.material_override)
+
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = proto_mesh
+	mm.instance_count = keys.size()
+	for i: int in range(keys.size()):
+		var info: Dictionary = prop_dict[keys[i]]
+		var h: Node3D = info["node"] as Node3D
+		var p: Vector3 = h.position
+		out_keys.append(keys[i])
+		out_positions.append(p)
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p))
+		if h.get_parent() != null:
+			h.get_parent().remove_child(h)
+		h.free()
+
+	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi.name = mmi_name
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var grp: Node = get_node_or_null(group_name)
+	if grp != null:
+		grp.add_child(mmi)
+	else:
+		add_child(mmi)
+	return mmi

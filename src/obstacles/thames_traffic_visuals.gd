@@ -291,6 +291,63 @@ static func build_scull(colorway: int = 0) -> Node3D:
 		slider.add_child(_mi(_cyl(0.022, 0.022, 0.02, 8), dark, Vector3(wx, -0.02, -0.06), Vector3(0.0, 0.0, PI * 0.5)))
 
 	_build_rower(slider)
+	# v0.4.2: batch static scull shell, oars & animated rower bones for minimal mobile draw calls
+	var wood_tex: ImageTexture = SceneryTextures.get_wood_detail()
+	MeshBatcher.batch_subtree(root, {
+		"preserve_names": ["Slider", "OarPivotL", "OarPivotR", "Wake"],
+		"batch_prefix": "ScullShellBatched",
+		"detail_texture": wood_tex,
+		"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_ON,
+	})
+	for piv_name: String in ["OarPivotL", "OarPivotR"]:
+		var piv: Node3D = root.get_node_or_null(piv_name) as Node3D
+		if piv != null:
+			MeshBatcher.batch_subtree(piv, {
+				"preserve_names": ["BladeL", "BladeR", "SplashL", "SplashR"],
+				"batch_prefix": piv_name + "Batched",
+				"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			})
+			MeshBatcher.disable_shadows_recursive(piv)
+	var wake_s: Node = root.get_node_or_null("Wake")
+	if wake_s != null:
+		MeshBatcher.disable_shadows_recursive(wake_s)
+	if slider != null:
+		var hips: Node3D = slider.get_node_or_null("RowerHips") as Node3D
+		if hips != null:
+			var torso: Node3D = hips.get_node_or_null("RowerTorso") as Node3D
+			if torso != null:
+				MeshBatcher.batch_subtree(torso, {
+					"preserve_names": ["ShoulderL", "ShoulderR"],
+					"batch_prefix": "RowerTorsoBatched",
+					"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				})
+				for sh_n: String in ["ShoulderL", "ShoulderR"]:
+					var sh: Node3D = torso.get_node_or_null(sh_n) as Node3D
+					if sh != null:
+						MeshBatcher.batch_subtree(sh, {
+							"preserve_names": ["Elbow"],
+							"batch_prefix": sh_n + "Batched",
+							"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+						})
+						var el: Node3D = sh.get_node_or_null("Elbow") as Node3D
+						if el != null:
+							MeshBatcher.batch_subtree(el, { "batch_prefix": "ElbowBatched", "cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF })
+			for leg_n: String in ["LegHipL", "LegHipR"]:
+				var leg: Node3D = hips.get_node_or_null(leg_n) as Node3D
+				if leg != null:
+					MeshBatcher.batch_subtree(leg, {
+						"preserve_names": ["Knee"],
+						"batch_prefix": leg_n + "Batched",
+						"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+					})
+					var kn: Node3D = leg.get_node_or_null("Knee") as Node3D
+					if kn != null:
+						MeshBatcher.batch_subtree(kn, { "batch_prefix": "KneeBatched", "cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF })
+		MeshBatcher.batch_subtree(slider, {
+			"preserve_names": ["RowerHips"],
+			"batch_prefix": "SliderBatched",
+			"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		})
 	return root
 
 static func _scull_beam_at(z: float) -> float:
@@ -614,6 +671,18 @@ static func build_narrowboat(colorway: int = 0) -> Node3D:
 	root.add_child(bowfoam)
 	for side2: float in [-1.0, 1.0]:
 		bowfoam.add_child(_mi(_box(Vector3(0.22, 0.02, 2.2)), foam2, Vector3(side2 * 0.75, 0.03, -6.6), Vector3(0.0, side2 * 0.35, 0.0)))
+	# v0.4.2: batch entire narrowboat static hull + cabin into 1-2 draw calls; disable shadows on wake/smoke
+	MeshBatcher.batch_subtree(root, {
+		"preserve_names": ["Wake", "Smoke"],
+		"batch_prefix": "NarrowboatBatched",
+		"detail_texture": SceneryTextures.get_wood_detail(),
+		"cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_ON,
+	})
+	for no_sh_nb: String in ["Wake", "Smoke"]:
+		var nbn: Node = root.get_node_or_null(no_sh_nb)
+		if nbn != null:
+			MeshBatcher.batch_subtree(nbn as Node3D, { "batch_prefix": no_sh_nb + "Batched", "cast_shadow": GeometryInstance3D.SHADOW_CASTING_SETTING_OFF })
+			MeshBatcher.disable_shadows_recursive(nbn)
 	return root
 
 static func _nb_beam_at(z: float) -> float:
