@@ -48,7 +48,7 @@ var _launch_buttons: Array[Button] = []
 var _launch_time: float = 0.0
 
 # --- v0.3.7 mobile / small-screen layout ---
-const GAME_VERSION: String = "v0.4.3"
+const GAME_VERSION: String = "v0.4.4"
 ## -1 = auto detect, 0 = force desktop layout, 1 = force mobile layout (tests / QA screenshots).
 static var _compact_mobile_override: int = -1
 var _mobile_ui: bool = false
@@ -150,8 +150,40 @@ func _ready() -> void:
 		ver_badge.add_theme_font_size_override(&"font_size", 20)
 		ver_badge.add_theme_font_override(&"font", _bold())
 		ver_badge.add_theme_color_override(&"font_color", Color(0.98, 0.94, 0.62, 1.0))
+	_build_fullscreen_button()
 	_build_launch_overlay()
 	_select_course(_course_id)
+
+## v0.4.4: Fullscreen toggle in the top-right corner, just left of the version badge.
+func _build_fullscreen_button() -> void:
+	var fs_btn: FullscreenToggleButton = FullscreenToggleButton.new()
+	fs_btn.anchor_left = 1.0
+	fs_btn.anchor_right = 1.0
+	fs_btn.anchor_top = 0.0
+	fs_btn.anchor_bottom = 0.0
+	var badge: Label = get_node_or_null("VersionCornerBadge") as Label
+	if _mobile_ui:
+		# ~84x80 logical px = 45x43 CSS px on an 844x390 landscape phone; sits in the compact header row.
+		fs_btn.offset_right = -16.0
+		fs_btn.offset_left = -16.0 - 84.0
+		fs_btn.offset_top = 4.0
+		fs_btn.offset_bottom = 4.0 + 80.0
+		if badge != null:
+			badge.offset_right = -112.0
+			badge.offset_left = -236.0
+	else:
+		fs_btn.offset_right = -12.0
+		fs_btn.offset_left = -12.0 - 50.0
+		fs_btn.offset_top = 8.0
+		fs_btn.offset_bottom = 8.0 + 40.0
+		if badge != null:
+			badge.offset_right = -72.0
+			badge.offset_left = -152.0
+			badge.offset_top = 14.0
+			badge.offset_bottom = 42.0
+			badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	add_child(fs_btn)
+	move_child(fs_btn, get_child_count() - 1)
 	_select_vessel(_p1_vessel_id)
 
 func _process(delta: float) -> void:
@@ -431,7 +463,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.4.3  •  Mobile FPS Overhaul  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.4.4  •  Fullscreen Button + Mobile FPS  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))

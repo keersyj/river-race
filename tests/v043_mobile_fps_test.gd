@@ -1,4 +1,4 @@
-## Keersy River Race v0.4.3 Test Suite: Mobile FPS Deep Optimization
+## Keersy River Race v0.4.4 Test Suite: Mobile FPS Deep Optimization
 ## Verifies:
 ##   - ThamesRiverFlowField.sample_at & sample_at_near_s fast lookup budget + exact determinism
 ##   - Thames full simulation tick + _process CPU budget (< 8 ms/frame headless)
@@ -9,7 +9,7 @@
 ##     vessel mesh nodes drastically reduced, Zambezi greenery shadows OFF)
 ##   - Water shader renders opaque (no ALPHA assignment)
 ##   - TouchControlsOverlay does not unconditionally redraw every frame when idle
-##   - MainMenu shows v0.4.3
+##   - MainMenu shows v0.4.4
 extends SceneTree
 
 var _pass: int = 0
@@ -27,7 +27,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	print("=== v0.4.3 Mobile FPS Deep Optimization Suite ===")
+	print("=== v0.4.4 Mobile FPS Deep Optimization Suite ===")
 	_test_thames_lookup_speed_and_accuracy()
 	_test_traffic_pose_cache()
 	_test_quality_and_project_web_overrides()
@@ -36,7 +36,7 @@ func _run() -> void:
 	_test_thames_cpu_frame_budget()
 	_test_water_opaque_and_touch_idle()
 	_test_version_badge()
-	print("=== v0.4.3 Summary: %d passed, %d failed ===" % [_pass, _fail])
+	print("=== v0.4.4 Summary: %d passed, %d failed ===" % [_pass, _fail])
 	quit(0 if _fail == 0 else 1)
 
 func _mesh_tris(m: Mesh) -> int:
@@ -227,9 +227,9 @@ func _test_water_opaque_and_touch_idle() -> void:
 func _test_version_badge() -> void:
 	var menu_scn: PackedScene = load("res://scenes/main_menu.tscn")
 	var m: Control = menu_scn.instantiate()
-	_check(str(m.get(&"GAME_VERSION")) == "v0.4.3", "MainMenu GAME_VERSION is v0.4.3 (got %s)" % str(m.get(&"GAME_VERSION")))
+	_check(str(m.get(&"GAME_VERSION")) == "v0.4.4", "MainMenu GAME_VERSION is v0.4.4 (got %s)" % str(m.get(&"GAME_VERSION")))
 	get_root().add_child(m)
 	var badge: Label = m.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.find("v0.4.3") >= 0, "MainMenu VersionCornerBadge shows v0.4.3")
+	_check(badge != null and badge.text.find("v0.4.4") >= 0, "MainMenu VersionCornerBadge shows v0.4.4")
 	get_root().remove_child(m)
 	m.free()

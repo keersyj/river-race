@@ -730,6 +730,29 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 		_mute_btn = m_btn
 		tr_panel.offset_left -= 76
 
+		# v0.4.4: Fullscreen toggle (vector 4-corner icon).
+		var fs_btn: FullscreenToggleButton = FullscreenToggleButton.new()
+		if _fullscreen_button_mobile():
+			# Phones render the 720-tall logical canvas at ~0.54x: a standalone 80x80 logical px
+			# button (~43x43 CSS px) placed just left of the top-right bar, clear of the minimap.
+			fs_btn.custom_minimum_size = Vector2(80, 80)
+			fs_btn.anchor_left = 1.0
+			fs_btn.anchor_right = 1.0
+			fs_btn.anchor_top = 0.0
+			fs_btn.anchor_bottom = 0.0
+			# Also stay left of the touch-controls CAM pill (which spans ~326..222 logical px from the right edge).
+			fs_btn.offset_right = minf(tr_panel.offset_left - 10.0, -336.0)
+			fs_btn.offset_left = fs_btn.offset_right - 80.0
+			fs_btn.offset_top = 12.0
+			fs_btn.offset_bottom = 92.0
+			root.add_child(fs_btn)
+		else:
+			# Desktop: inside the top-right bar, right next to SFX ON.
+			fs_btn.custom_minimum_size = Vector2(46, 34)
+			fs_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			tr_h.add_child(fs_btn)
+			tr_panel.offset_left -= 54
+
 	# Bottom-left: v0.4.0 Two-Slot FIFO Power-Up Queue (BIGGER Primary Slot 1 + SMALLER Queued Slot 2)
 	var bl_panel: PanelContainer = PanelContainer.new()
 	bl_panel.anchor_left = 0.0
@@ -2197,6 +2220,18 @@ func _make_toast_label(top_anchor: float, bottom_anchor: float, y_frac: float, f
 	_hud_layer.add_child(lbl)
 	return lbl
 
+## v0.4.4: phones / touch screens get a larger in-race fullscreen button.
+func _fullscreen_button_mobile() -> bool:
+	if QualitySettings.is_mobile_web() or OS.has_feature("mobile") or DisplayServer.is_touchscreen_available():
+		return true
+	if OS.get_cmdline_user_args().has("--fs-mobile-ui"):
+		return true
+	if OS.has_feature("web"):
+		var js: String = "(function(){try{var coarse=!!(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches);var small=Math.min(window.screen.width||9999,window.screen.height||9999)<=500;var ua=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||'');return coarse||small||ua;}catch(e){return false;}})()"
+		var v: Variant = JavaScriptBridge.eval(js, true)
+		return (v is bool and v) or str(v).to_lower() == "true"
+	return false
+
 func _build_minimap_and_overlays() -> void:
 	var split: bool = play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN
 	minimap = CourseMinimap.new()
@@ -2217,8 +2252,10 @@ func _build_minimap_and_overlays() -> void:
 		# Solo / LAN: top-right, just below the FPS / Esc panel.
 		minimap.anchor_top = 0.0
 		minimap.anchor_bottom = 0.0
-		minimap.offset_top = 62.0
-		minimap.offset_bottom = 62.0 + CourseMinimap.PANEL_SIZE.y
+		# v0.4.4: the top-right bar grows with the larger mobile fullscreen button.
+		var mm_top: float = 112.0 if _fullscreen_button_mobile() else 70.0
+		minimap.offset_top = mm_top
+		minimap.offset_bottom = mm_top + CourseMinimap.PANEL_SIZE.y
 	minimap.offset_left = -CourseMinimap.PANEL_SIZE.x - 16.0
 	minimap.offset_right = -16.0
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
