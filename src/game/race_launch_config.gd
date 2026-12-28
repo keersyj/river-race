@@ -10,6 +10,7 @@ enum CameraMode { CHASE = 0, PILOT_POV = 1, WIDE = 2 }
 ## v0.3.0 selectable courses.
 const COURSE_THAMES: String = "thames"
 const COURSE_ZAMBEZI: String = "zambezi"
+const COURSE_MOUNTAIN: String = "mountain"
 
 static func camera_mode_name(mode: int) -> String:
 	match mode:
@@ -20,6 +21,7 @@ static func camera_mode_name(mode: int) -> String:
 static func course_display_name(cid: String) -> String:
 	match cid:
 		COURSE_ZAMBEZI: return "Zambezi Gorge"
+		COURSE_MOUNTAIN: return "Mountain Torrent"
 		_: return "The Thames"
 
 static var play_mode: PlayMode = PlayMode.SOLO

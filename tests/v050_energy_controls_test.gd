@@ -80,7 +80,7 @@ func _test_circle_controller_tap_and_hold() -> void:
 		cc.step_keys(false, false, false, false, DT)
 	_check(cc.pointer.length() < 0.005, "3 taps on S brings pointer back to 0 (%.4f)" % cc.pointer.length())
 
-	# v0.5.1: continuous hold steps one discrete level every 1.0 s (1/3 now, 2/3 at 1 s, full at 2 s)
+	# v0.5.5: continuous hold steps one discrete level every 1.0 s (1/3 now, 2/3 at 1 s, full at 2 s)
 	cc.reset()
 	for tick: int in range(30): # 0.50 s
 		cc.step_keys(true, false, false, false, DT)
@@ -92,7 +92,7 @@ func _test_circle_controller_tap_and_hold() -> void:
 		cc.step_keys(true, false, false, false, DT)
 	_check(absf(cc.pointer.y - 1.0) < 0.002, "Holding W for 2.0 s steps to full 1.0 (%.4f)" % cc.pointer.y)
 
-	# v0.5.1: axes are independent; exhausted cap applies to throttle only
+	# v0.5.5: axes are independent; exhausted cap applies to throttle only
 	cc.set_pointer_direct(Vector2(1.0, 1.0))
 	_check(absf(cc.pointer.x - 1.0) < 0.002 and absf(cc.pointer.y - 1.0) < 0.002, "Diagonal input keeps full steer and full throttle (%.3f, %.3f)" % [cc.pointer.x, cc.pointer.y])
 	var eff: Vector2 = cc.get_effective_pointer(true)
@@ -117,12 +117,12 @@ func _test_energy_timings_and_cap() -> void:
 		var sec: float = float(empty_tick) * DT
 		_check(absf(sec - 4.0) <= 0.05, "Full effort (%.2f, %.2f) empties energy in %.2f s (expected 4.00 s)" % [vec.x, vec.y, sec])
 
-	# v0.5.1: full steering with no throttle costs no energy
+	# v0.5.5: full steering with no throttle costs no energy
 	var ss: VesselState = VesselSimulation.make_initial_state(1, Vector3.ZERO, 0.0, river)
 	for t: int in range(600):
 		ss = VesselSimulation.step(ss, VesselInput.create(t, 0.0, 1.0, 0.0, false), stats, river, null, course, DT)
 	_check(is_equal_approx(ss.stamina, 100.0) and not ss.exhausted, "Full steering alone costs no energy (%.1f)" % ss.stamina)
-	# v0.5.1: diagonal full steer + full throttle drains like full throttle (4.0 s), steering does not reduce throttle
+	# v0.5.5: diagonal full steer + full throttle drains like full throttle (4.0 s), steering does not reduce throttle
 	var sd: VesselState = VesselSimulation.make_initial_state(1, Vector3.ZERO, 0.0, river)
 	var diag_tick: int = -1
 	for t: int in range(300):
@@ -287,7 +287,7 @@ func _test_hud_layout_and_mobile_touch() -> void:
 	var menu: Node = menu_sc.instantiate()
 	root.add_child(menu)
 	await process_frame
-	_check(str(menu.get(&"GAME_VERSION")) == "v0.5.1", "MainMenu.GAME_VERSION == v0.5.0")
+	_check(str(menu.get(&"GAME_VERSION")) == "v0.5.5", "MainMenu.GAME_VERSION == v0.5.0")
 	menu.queue_free()
 	await process_frame
 

@@ -48,7 +48,7 @@ var _launch_buttons: Array[Button] = []
 var _launch_time: float = 0.0
 
 # --- v0.3.7 mobile / small-screen layout ---
-const GAME_VERSION: String = "v0.5.1"
+const GAME_VERSION: String = "v0.5.5"
 ## -1 = auto detect, 0 = force desktop layout, 1 = force mobile layout (tests / QA screenshots).
 static var _compact_mobile_override: int = -1
 var _mobile_ui: bool = false
@@ -65,6 +65,7 @@ var _mobile_vessel_traits: Dictionary = {}
 const MOBILE_COURSE_SUBS: Dictionary = {
 	RaceLaunchConfig.COURSE_THAMES: "Bridges & Harrods",
 	RaceLaunchConfig.COURSE_ZAMBEZI: "Waterfalls & Whirlpools",
+	RaceLaunchConfig.COURSE_MOUNTAIN: "Rocks, Eddies & Waves",
 }
 const MOBILE_VESSEL_TRAITS: Dictionary = {
 	VesselRoster.LOG_FLUME: "Heavy & steady\nStrong bumps",
@@ -463,7 +464,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.5.1  •  Circle Controller, Energy & Currents  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.5.5  •  Mountain Torrent, Circle Controller & Energy  •  Thames, Zambezi & Alpine Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
@@ -612,7 +613,7 @@ func _build_ui() -> void:
 	c_row.add_theme_constant_override(&"separation", 10)
 	right_v.add_child(c_row)
 
-	for cid: String in [RaceLaunchConfig.COURSE_THAMES, RaceLaunchConfig.COURSE_ZAMBEZI]:
+	for cid: String in [RaceLaunchConfig.COURSE_THAMES, RaceLaunchConfig.COURSE_ZAMBEZI, RaceLaunchConfig.COURSE_MOUNTAIN]:
 		var cb: Button = Button.new()
 		cb.text = RaceLaunchConfig.course_display_name(cid)
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -804,6 +805,8 @@ func _select_course(cid: String) -> void:
 	if _course_desc_label != null:
 		if cid == RaceLaunchConfig.COURSE_ZAMBEZI:
 			_course_desc_label.text = "Zambezi Gorge: Tight canyon S-bends, 2 huge waterfalls, 4 spinning whirlpools & surging whitewater rapids!"
+		elif cid == RaceLaunchConfig.COURSE_MOUNTAIN:
+			_course_desc_label.text = "Mountain Torrent: Steep, narrow alpine gorge with boulder gardens, a fallen tree, trapping eddies & capsizing standing waves!"
 		else:
 			_course_desc_label.text = "The Thames: Classic London bends, bridge narrows, fast outer currents & rolling Tidal Bore Wave."
 	if _mobile_ui:
@@ -812,7 +815,7 @@ func _select_course(cid: String) -> void:
 	for k: String in _course_buttons.keys():
 		var cb: Button = _course_buttons[k]
 		if k == cid:
-			var col: Color = Color(0.76, 0.36, 0.16) if k == RaceLaunchConfig.COURSE_ZAMBEZI else Color(0.14, 0.52, 0.68)
+			var col: Color = Color(0.76, 0.36, 0.16) if k == RaceLaunchConfig.COURSE_ZAMBEZI else (Color(0.16, 0.50, 0.44) if k == RaceLaunchConfig.COURSE_MOUNTAIN else Color(0.14, 0.52, 0.68))
 			_style_button(cb, col.darkened(0.10), col, Color(1.0, 0.95, 0.60), 15)
 		else:
 			_style_button(cb, Color(0.10, 0.24, 0.35), Color(0.16, 0.34, 0.48), Color(0.28, 0.52, 0.66), 14)
@@ -1021,13 +1024,13 @@ func _build_mobile_ui() -> void:
 	var c_row: HBoxContainer = HBoxContainer.new()
 	c_row.add_theme_constant_override(&"separation", 14)
 	left_v.add_child(c_row)
-	for cid: String in [RaceLaunchConfig.COURSE_THAMES, RaceLaunchConfig.COURSE_ZAMBEZI]:
+	for cid: String in [RaceLaunchConfig.COURSE_THAMES, RaceLaunchConfig.COURSE_ZAMBEZI, RaceLaunchConfig.COURSE_MOUNTAIN]:
 		var cb: Button = Button.new()
 		cb.name = "MobileCourse_" + cid
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cb.custom_minimum_size = Vector2(0, 72)
-		var ct: Label = _mk_label(RaceLaunchConfig.course_display_name(cid), 26, Color(1, 1, 1), true, true)
-		var cs: Label = _mk_label(str(MOBILE_COURSE_SUBS.get(cid, "")), 17, Color(0.84, 0.95, 1.0), true, true)
+		var ct: Label = _mk_label(RaceLaunchConfig.course_display_name(cid), 22, Color(1, 1, 1), true, true)
+		var cs: Label = _mk_label(str(MOBILE_COURSE_SUBS.get(cid, "")), 16, Color(0.84, 0.95, 1.0), true, true)
 		_mobile_stack(cb, [ct, cs])
 		_mobile_course_titles[cid] = ct
 		_mobile_course_subs[cid] = cs
@@ -1227,7 +1230,7 @@ func _restyle_mobile_selection() -> void:
 	for k: String in _course_buttons.keys():
 		var cb: Button = _course_buttons[k]
 		var sel: bool = k == _course_id
-		var col: Color = Color(0.76, 0.36, 0.16) if k == RaceLaunchConfig.COURSE_ZAMBEZI else Color(0.14, 0.52, 0.68)
+		var col: Color = Color(0.76, 0.36, 0.16) if k == RaceLaunchConfig.COURSE_ZAMBEZI else (Color(0.16, 0.50, 0.44) if k == RaceLaunchConfig.COURSE_MOUNTAIN else Color(0.14, 0.52, 0.68))
 		if sel:
 			_style_mobile_card(cb, col, col.lightened(0.3), true)
 		else:

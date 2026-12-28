@@ -327,6 +327,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 					var jolt_s: float = 1.0 if n_world.dot(right) >= 0.0 else -1.0
 					s.roll_rate += jolt_s * clampf(impact_spd * 0.22, 0.8, 2.8) * stab_scale
 					break
+		vel = _resolve_boulder_and_tree_collisions(s, vel, right, stats, river, stab_scale, false)
 	else:
 		if s.invuln_timer > 0.0:
 			s.invuln_timer = maxf(s.invuln_timer - dt, 0.0)
@@ -634,6 +635,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 					var jolt_s: float = 1.0 if n_world.dot(right) >= 0.0 else -1.0
 					s.roll_rate += jolt_s * clampf(impact_spd * 0.22, 0.8, 2.8) * stab_scale
 					break
+		vel = _resolve_boulder_and_tree_collisions(s, vel, right, stats, river, stab_scale, airborne)
 
 		# --- Vertical motion ---
 		if airborne:
@@ -669,6 +671,35 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 				var escape_mult: float = 0.42 if can_boost else 1.0
 				roll_acc += w_dir * (14.5 + 11.5 * w_int) * stab_scale * escape_mult
 				s.yaw_rate += w_dir * (3.8 * w_int) * dt
+
+		# --- v0.5.5: Mountain Torrent trapping eddies (orbital spin until player paddles out) ---
+		if not airborne and not s.finished and river != null and river.has_method(&"sample_eddy_zone"):
+			var ed_z: Dictionary = river.call(&"sample_eddy_zone", prev.position)
+			if bool(ed_z.get("in_eddy", false)):
+				var ed_int: float = float(ed_z.get("intensity", 0.0))
+				var ed_dir: float = float(ed_z.get("spin_dir", 1.0))
+				var spin_damp: float = 0.35 if absf(throttle) >= 0.60 else 1.0
+				s.yaw_rate += ed_dir * (2.5 * ed_int * spin_damp) * dt
+
+		# --- v0.5.5: Mountain Torrent standing waves (hold & capsize if slow; punch cleanly if fast) ---
+		if not airborne and not s.finished and s.invuln_timer <= 0.0 and river != null and river.has_method(&"sample_standing_wave"):
+			var sw_z: Dictionary = river.call(&"sample_standing_wave", prev.position)
+			if bool(sw_z.get("in_wave", false)):
+				var w_int: float = float(sw_z.get("intensity", 0.0))
+				var hold_str: float = float(sw_z.get("hold_strength", 1.0))
+				var w_tan: Vector3 = sw_z.get("tangent", rs.tangent)
+				var down_spd: float = vel.dot(w_tan)
+				var punch_spd: float = stats.top_speed * 1.12
+				var is_punching: bool = down_spd >= punch_spd or (throttle >= 0.78 and down_spd >= stats.top_speed * 0.88)
+				if is_punching:
+					vel -= w_tan * (3.2 * w_int * hold_str * dt)
+					roll_acc += sin(float(s.tick) * 0.35 + float(s.peer_id)) * 2.2 * w_int * stab_scale
+				else:
+					var retain_target: float = -1.2
+					var retain_pull: float = maxf(down_spd - retain_target, 0.0) * (5.4 * w_int * hold_str)
+					vel -= w_tan * minf(retain_pull * dt, maxf(down_spd - retain_target, 0.0))
+					var wave_roll_dir: float = 1.0 if s.roll > 0.03 else (-1.0 if s.roll < -0.03 else (1.0 if (s.peer_id % 2 == 0) else -1.0))
+					roll_acc += wave_roll_dir * (24.0 + 18.0 * w_int) * hold_str * maxf(stab_scale, 0.75)
 
 		# --- v0.3.1: Post-bump violent water deceleration drives capsize ---
 		if s.bump_skid_timer > 0.0 and absf(s.bump_decel_torque) > 0.1 and not airborne:
@@ -827,3 +858,71 @@ static func _toward_centre_lateral_sign(rs: RiverSample, pos: Vector3) -> float:
 	var right: Vector3 = Vector3.UP.cross(rs.tangent)
 	var d: float = to_centre.dot(right)
 	return -signf(d) if absf(d) > 0.0001 else 0.0
+
+
+static func _resolve_boulder_and_tree_collisions(s: VesselState, vel: Vector3, right: Vector3, stats: VesselStats, river: RiverFlowField, stab_scale: float, airborne: bool) -> Vector3:
+	if s.finished or river == null:
+		return vel
+	var rad: float = stats.collision_radius
+	if river.has_method(&"get_river_boulders"):
+		var boulders: Array = river.call(&"get_river_boulders")
+		for b: Dictionary in boulders:
+			var b_pos: Vector3 = b["pos"]
+			var b_rad: float = float(b["radius"])
+			var b_h: float = float(b.get("height", 2.2))
+			if airborne and s.position.y > b_pos.y + b_h * 0.75:
+				continue
+			var dx: float = s.position.x - b_pos.x
+			var dz: float = s.position.z - b_pos.z
+			var min_d: float = rad + b_rad
+			var d2: float = dx * dx + dz * dz
+			if d2 < min_d * min_d:
+				var dist: float = sqrt(maxf(d2, 1e-8))
+				var n_world: Vector3 = Vector3(dx / dist, 0.0, dz / dist) if dist > 1e-4 else right
+				var push_d: float = (min_d - dist) + 0.08
+				s.position.x += n_world.x * push_d
+				s.position.z += n_world.z * push_d
+				var vn: float = vel.dot(n_world)
+				var v_tang: Vector3 = vel - n_world * vn
+				var impact: float = maxf(-vn, 0.0)
+				var bounce: float = clampf(impact * 0.30, 0.65, 2.8)
+				var side_s: float = 1.0 if n_world.dot(right) >= -0.10 else -1.0
+				var glance_dir: Vector3 = right * side_s
+				var glance: float = 4.2 if v_tang.length() < 3.0 else 0.0
+				s.position.x += glance_dir.x * (0.22 if glance > 0.0 else 0.0)
+				s.position.z += glance_dir.z * (0.22 if glance > 0.0 else 0.0)
+				vel = v_tang * 0.85 + n_world * bounce + glance_dir * glance
+				var jolt_s: float = 1.0 if n_world.dot(right) >= 0.0 else -1.0
+				s.roll_rate += jolt_s * clampf(impact * 0.24, 0.7, 2.6) * stab_scale
+	if river.has_method(&"get_fallen_trees"):
+		var trees: Array = river.call(&"get_fallen_trees")
+		for ft: Dictionary in trees:
+			var t_pos: Vector3 = ft["pos"]
+			var axis: Vector3 = ft["axis"]
+			var t_norm: Vector3 = ft["normal"]
+			var half_l: float = float(ft["half_len"])
+			var t_rad: float = float(ft["radius"])
+			if airborne and s.position.y > t_pos.y + t_rad * 1.9:
+				continue
+			var d_t: Vector3 = s.position - t_pos
+			d_t.y = 0.0
+			var proj: float = clampf(d_t.dot(axis), -half_l, half_l)
+			var closest: Vector3 = t_pos + axis * proj
+			var dx: float = s.position.x - closest.x
+			var dz: float = s.position.z - closest.z
+			var min_d: float = rad + t_rad
+			var d2: float = dx * dx + dz * dz
+			if d2 < min_d * min_d:
+				var dist: float = sqrt(maxf(d2, 1e-8))
+				var n_world: Vector3 = Vector3(dx / dist, 0.0, dz / dist) if dist > 1e-4 else t_norm
+				var push_d: float = (min_d - dist) + 0.10
+				s.position.x += n_world.x * push_d
+				s.position.z += n_world.z * push_d
+				var vn: float = vel.dot(n_world)
+				var v_tang: Vector3 = vel - n_world * vn
+				var impact: float = maxf(-vn, 0.0)
+				var bounce: float = clampf(impact * 0.28, 0.75, 2.6)
+				vel = v_tang * 0.72 + n_world * bounce
+				var jolt_s: float = 1.0 if n_world.dot(right) >= 0.0 else -1.0
+				s.roll_rate += jolt_s * clampf(impact * 0.26, 0.8, 2.8) * stab_scale
+	return vel

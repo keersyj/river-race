@@ -241,6 +241,9 @@ func _build_course_flow() -> void:
 	if RaceLaunchConfig.course_id == RaceLaunchConfig.COURSE_ZAMBEZI:
 		river = ZambeziRiverFlowField.new()
 		course = (river as ZambeziRiverFlowField).make_course_config()
+	elif RaceLaunchConfig.course_id == RaceLaunchConfig.COURSE_MOUNTAIN:
+		river = MountainRiverFlowField.new()
+		course = (river as MountainRiverFlowField).make_course_config()
 	else:
 		river = ThamesRiverFlowField.new()
 		course = (river as ThamesRiverFlowField).make_course_config()
@@ -254,6 +257,13 @@ func _build_course_mesh() -> void:
 		add_child(zm)
 		zm.build(zf)
 		river_mesh = zm
+	elif river is MountainRiverFlowField:
+		var mf: MountainRiverFlowField = river as MountainRiverFlowField
+		var mm: MountainRiverMesh = MountainRiverMesh.new()
+		mm.name = "MountainRiverMesh"
+		mm.build(mf)
+		add_child(mm)
+		river_mesh = mm
 	else:
 		var tf: ThamesRiverFlowField = river as ThamesRiverFlowField
 		var tm: ThamesRiverMesh = ThamesRiverMesh.new()
@@ -330,9 +340,10 @@ func _setup_environment() -> void:
 	var sky: Sky = Sky.new()
 	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
 	var is_zambezi: bool = RaceLaunchConfig.course_id == RaceLaunchConfig.COURSE_ZAMBEZI
-	# v0.4.2: Cohesive sunlit sky, warm sunlight with cool sky fill, ACES tonemap & smooth horizon depth fog.
-	sky_mat.sky_top_color = Color(0.10, 0.36, 0.78) if is_zambezi else Color(0.13, 0.42, 0.82)
-	sky_mat.sky_horizon_color = Color(0.97, 0.78, 0.56) if is_zambezi else Color(0.72, 0.84, 0.94)
+	var is_mountain: bool = RaceLaunchConfig.course_id == RaceLaunchConfig.COURSE_MOUNTAIN
+	# v0.4.2+: Cohesive sunlit sky, ACES tonemap & smooth horizon depth fog.
+	sky_mat.sky_top_color = Color(0.10, 0.36, 0.78) if is_zambezi else (Color(0.08, 0.34, 0.78) if is_mountain else Color(0.13, 0.42, 0.82))
+	sky_mat.sky_horizon_color = Color(0.97, 0.78, 0.56) if is_zambezi else (Color(0.76, 0.88, 0.96) if is_mountain else Color(0.72, 0.84, 0.94))
 	sky_mat.sky_curve = 0.18
 	sky_mat.ground_bottom_color = Color(0.18, 0.22, 0.16)
 	sky_mat.ground_horizon_color = Color(0.64, 0.60, 0.50) if is_zambezi else Color(0.52, 0.68, 0.62)
@@ -360,8 +371,8 @@ func _setup_environment() -> void:
 
 	var sun: DirectionalLight3D = DirectionalLight3D.new()
 	sun.name = "SunLight"
-	sun.light_color = Color(1.0, 0.93, 0.80) if is_zambezi else Color(1.0, 0.96, 0.88)
-	sun.light_energy = 1.32 if is_zambezi else 1.18
+	sun.light_color = Color(1.0, 0.93, 0.80) if is_zambezi else (Color(1.0, 0.98, 0.93) if is_mountain else Color(1.0, 0.96, 0.88))
+	sun.light_energy = 1.32 if is_zambezi else (1.24 if is_mountain else 1.18)
 	sun.rotation_degrees = Vector3(-40.0, -34.0, 0.0)
 	QualitySettings.configure_sun_shadows(sun, RaceLaunchConfig.quality_preset)
 	add_child(sun)
@@ -1381,6 +1392,26 @@ func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float
 					target_lat = 0.0 if absf(plat) > 0.30 else clampf(plat + (0.32 if plat <= 0.0 else -0.32), -0.60, 0.60)
 				break
 
+	# v0.5.5: Dodge mid-stream boulders, steer around fallen pine trees, avoid trapping eddies
+	if river.has_method(&"get_river_boulders"):
+		for b: Dictionary in river.call(&"get_river_boulders"):
+			var bs: float = float(b["s"])
+			if bs > st.progress_s - 2.0 and bs < st.progress_s + 30.0:
+				var blat: float = float(b["lat"])
+				if absf(target_lat - blat) < 0.36:
+					target_lat = clampf(blat + (0.48 if blat < 0.0 else -0.48), -0.74, 0.74)
+					break
+	if river.has_method(&"get_fallen_trees"):
+		for ft: Dictionary in river.call(&"get_fallen_trees"):
+			var ts: float = float(ft["s"])
+			if ts > st.progress_s - 3.0 and ts < st.progress_s + 46.0:
+				target_lat = float(ft["gap_lat"])
+				break
+	if river.has_method(&"sample_eddy_zone"):
+		var cand_ed: Dictionary = river.call(&"sample_eddy_zone", river.call(&"point_at", look_s, target_lat))
+		if bool(cand_ed.get("in_eddy", false)):
+			target_lat = clampf(-signf(target_lat) * 0.22 if absf(target_lat) > 0.1 else 0.0, -0.5, 0.5)
+
 	var target: Vector3 = river.call(&"point_at", look_s, target_lat)
 	var to_t: Vector3 = target - st.position
 	to_t.y = 0.0
@@ -1395,8 +1426,31 @@ func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float
 	var local_rs: RiverSample = river.sample_at_near_s(st.position, st.progress_s, tick)
 	var local_dn: float = local_rs.flow_velocity.dot(local_rs.tangent)
 	var ai_effort: float
-	# v0.5.1: once exhausted, the 1/3 cap lasts until energy is back to 100%, so cruise until then.
-	if st.exhausted or st.stamina < 32.0:
+	# v0.5.5: Detect if trapped in an eddy or approaching/inside a standing wave
+	var in_eddy: bool = false
+	if river.has_method(&"sample_eddy_zone"):
+		var cur_ed: Dictionary = river.call(&"sample_eddy_zone", st.position)
+		if bool(cur_ed.get("in_eddy", false)):
+			in_eddy = true
+			var esc_dir: Vector3 = cur_ed.get("escape_dir", local_rs.tangent)
+			var esc_yaw: float = atan2(-esc_dir.x, -esc_dir.z)
+			yaw_err = wrapf(esc_yaw - st.yaw, -PI, PI)
+			steer = clampf(-yaw_err * 1.65, -1.0, 1.0)
+
+	var near_wave: bool = false
+	if river.has_method(&"get_standing_waves"):
+		for sw: Dictionary in river.call(&"get_standing_waves"):
+			var sw_s: float = float(sw["s"])
+			if sw_s >= st.progress_s - 6.0 and sw_s <= st.progress_s + 34.0:
+				near_wave = true
+				break
+
+	# v0.5.1 / v0.5.5: once exhausted, the 1/3 cap lasts until energy is back to 100%, so cruise until then.
+	if st.exhausted:
+		ai_effort = VesselSimulation.EFFORT_SUSTAIN
+	elif (near_wave or in_eddy) and st.stamina > 12.0:
+		ai_effort = 0.98
+	elif st.stamina < 32.0:
 		ai_effort = VesselSimulation.EFFORT_SUSTAIN
 	elif local_dn < 4.2 and st.stamina > 52.0 and absf(yaw_err) < 0.35:
 		ai_effort = clampf(pace, 0.82, 0.98)

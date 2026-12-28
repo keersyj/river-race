@@ -5,7 +5,7 @@
 ##   - focus_mode == FOCUS_NONE, tap-friendly non-zero size, tooltip text
 ##   - Toggling tracks state without errors; icon state flag flips back on second toggle
 ##   - Buttons never overlap the version badge / minimap
-##   - MainMenu.GAME_VERSION == "v0.5.1"
+##   - MainMenu.GAME_VERSION == "v0.5.5"
 extends SceneTree
 
 var _pass: int = 0
@@ -34,7 +34,7 @@ func _run() -> void:
 	print("=== v0.5.0 Fullscreen Toggle Button Suite ===")
 	_check(ClassDB.class_exists("FullscreenToggleButton") or ResourceLoader.exists("res://src/ui/fullscreen_toggle_button.gd"), "FullscreenToggleButton script exists")
 	var menu_script: Script = load("res://src/ui/main_menu.gd")
-	_check(str(menu_script.get_script_constant_map().get("GAME_VERSION", "")) == "v0.5.1", "MainMenu.GAME_VERSION == v0.5.0")
+	_check(str(menu_script.get_script_constant_map().get("GAME_VERSION", "")) == "v0.5.5", "MainMenu.GAME_VERSION == v0.5.0")
 
 	for mobile: int in [0, 1]:
 		menu_script.call("set_compact_mobile_override", mobile)

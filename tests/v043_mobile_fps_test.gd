@@ -227,9 +227,9 @@ func _test_water_opaque_and_touch_idle() -> void:
 func _test_version_badge() -> void:
 	var menu_scn: PackedScene = load("res://scenes/main_menu.tscn")
 	var m: Control = menu_scn.instantiate()
-	_check(str(m.get(&"GAME_VERSION")) == "v0.5.1", "MainMenu GAME_VERSION is v0.5.0 (got %s)" % str(m.get(&"GAME_VERSION")))
+	_check(str(m.get(&"GAME_VERSION")) == "v0.5.5", "MainMenu GAME_VERSION is v0.5.0 (got %s)" % str(m.get(&"GAME_VERSION")))
 	get_root().add_child(m)
 	var badge: Label = m.get_node_or_null("VersionCornerBadge") as Label
-	_check(badge != null and badge.text.find("v0.5.1") >= 0, "MainMenu VersionCornerBadge shows v0.5.0")
+	_check(badge != null and badge.text.find("v0.5.5") >= 0, "MainMenu VersionCornerBadge shows v0.5.0")
 	get_root().remove_child(m)
 	m.free()
