@@ -27,7 +27,7 @@ const ENERGY_DRAIN_TWO_THIRDS: float = 100.0 / 12.0  # 100 -> 0 in 12.0 s at eff
 const ENERGY_DRAIN_FULL: float = 25.0            # 100 -> 0 in 4.0 s at effort = 1.0
 const STAMINA_REFILL_RATE: float = ENERGY_RECOVER_RATE
 const STAMINA_DRAIN_RATE: float = ENERGY_DRAIN_FULL
-const STAMINA_RECOVER_THRESHOLD: float = 25.0    # 1.0 s recovery before lifting 1/3 cap
+const STAMINA_RECOVER_THRESHOLD: float = ENERGY_MAX  # v0.5.1: 1/3 cap lifts only once energy is back to 100%
 const BOOST_BUTTON_BONUS: float = 0.0            # Legacy boost button removed in v0.5.0
 
 # --- Hop & Jump Tricks (v0.2.0) -----------------------------------------------
@@ -361,14 +361,12 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		# --- v0.5.0 Energy Bar & Effort Cap (replaces Boost button) ---
 		if s.exhausted and s.stamina >= STAMINA_RECOVER_THRESHOLD:
 			s.exhausted = false
-		var ctrl_vec: Vector2 = Vector2(steer, throttle)
-		if ctrl_vec.length_squared() > 1.0:
-			ctrl_vec = ctrl_vec.normalized()
-		if s.exhausted and ctrl_vec.length() > EFFORT_SUSTAIN:
-			ctrl_vec = ctrl_vec.normalized() * EFFORT_SUSTAIN
-		steer = ctrl_vec.x
-		throttle = ctrl_vec.y
-		var effort: float = 0.0 if (s.finished or is_clearing) else ctrl_vec.length()
+		# v0.5.1: steering and throttle are independent. No unit-circle normalization, so
+		# steering never reduces throttle, and effort / energy depends only on |throttle|.
+		# The exhaustion cap applies only to throttle; steering keeps full strength.
+		if s.exhausted and absf(throttle) > EFFORT_SUSTAIN:
+			throttle = signf(throttle) * EFFORT_SUSTAIN
+		var effort: float = 0.0 if (s.finished or is_clearing) else absf(throttle)
 		var energy_rate: float = energy_rate_for_effort(effort)
 		s.stamina = clampf(s.stamina + energy_rate * dt, 0.0, ENERGY_MAX)
 		if s.stamina <= 0.001 and energy_rate < 0.0:

@@ -1218,17 +1218,20 @@ func _sample_p1_input(tick: int) -> VesselInput:
 		item_now = false
 		clr = Input.is_action_pressed(&"clear_hazard") if InputMap.has_action(&"clear_hazard") else false
 
-	# v0.5.0 Keyboard Circle Controller: tap = 1/3, hold = smooth 0->1 in 1.0 s, stays where left.
+	# v0.5.1 Keyboard: momentary full steering while held; discrete throttle levels (-3..+3).
 	_p1_circle.step_keys(kb_up, kb_down, kb_left, kb_right, GameConfig.TICK_DT)
 
-	# Gamepad left stick maps directly into the circle controller.
+	# Gamepad left stick: decoupled axes (diagonal can give full throttle + full steering).
 	var j: Array = _read_joy(_joy_for_player(1))
 	var joy_vec: Vector2 = Vector2(float(j[1]), float(j[0]))
 	if joy_vec.length() > 0.02:
-		_p1_circle.set_pointer_direct(joy_vec)
+		_p1_circle.set_stick(joy_vec)
 		_p1_joy_was_active = true
 	elif _p1_joy_was_active:
-		_p1_circle.set_pointer_direct(Vector2.ZERO)
+		# Stick released: throttle returns to centre (0); steering follows the keys.
+		_p1_circle.set_throttle_level(0)
+		_p1_circle.pointer.x = (1.0 if kb_right else 0.0) - (1.0 if kb_left else 0.0)
+		_p1_circle.display_pointer = _p1_circle.pointer
 		_p1_joy_was_active = false
 	ln = _merge_axis(ln, float(j[2]))
 	drf = drf or bool(j[4])
@@ -1267,15 +1270,18 @@ func _sample_p1_input(tick: int) -> VesselInput:
 	if touch_controls != null and touch_controls.is_active():
 		if touch_controls.is_stick_touched():
 			var tv: Vector2 = touch_controls.get_stick_control_vector()
-			_p1_circle.set_pointer_direct(tv)
+			_p1_circle.set_stick(tv)
 			_p1_touch_was_active = true
 			thr = _p1_circle.pointer.y
 			str_v = _p1_circle.pointer.x
 		elif _p1_touch_was_active:
-			_p1_circle.set_pointer_direct(Vector2.ZERO)
+			# Touch released: throttle returns to centre (0); steering follows the keys.
+			_p1_circle.set_throttle_level(0)
+			_p1_circle.pointer.x = (1.0 if kb_right else 0.0) - (1.0 if kb_left else 0.0)
+			_p1_circle.display_pointer = _p1_circle.pointer
 			_p1_touch_was_active = false
 			thr = 0.0
-			str_v = 0.0
+			str_v = _p1_circle.pointer.x
 		if touch_controls.is_unhook_held():
 			clr = true
 			thr = 0.0
@@ -1305,10 +1311,12 @@ func _sample_p2_input(tick: int) -> VesselInput:
 	var j: Array = _read_joy(_joy_for_player(2))
 	var joy_vec: Vector2 = Vector2(float(j[1]), float(j[0]))
 	if joy_vec.length() > 0.02:
-		_p2_circle.set_pointer_direct(joy_vec)
+		_p2_circle.set_stick(joy_vec)
 		_p2_joy_was_active = true
 	elif _p2_joy_was_active:
-		_p2_circle.set_pointer_direct(Vector2.ZERO)
+		_p2_circle.set_throttle_level(0)
+		_p2_circle.pointer.x = (1.0 if kb_right else 0.0) - (1.0 if kb_left else 0.0)
+		_p2_circle.display_pointer = _p2_circle.pointer
 		_p2_joy_was_active = false
 	ln = _merge_axis(ln, float(j[2]))
 	drf = drf or bool(j[4])
@@ -1387,6 +1395,7 @@ func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float
 	var local_rs: RiverSample = river.sample_at_near_s(st.position, st.progress_s, tick)
 	var local_dn: float = local_rs.flow_velocity.dot(local_rs.tangent)
 	var ai_effort: float
+	# v0.5.1: once exhausted, the 1/3 cap lasts until energy is back to 100%, so cruise until then.
 	if st.exhausted or st.stamina < 32.0:
 		ai_effort = VesselSimulation.EFFORT_SUSTAIN
 	elif local_dn < 4.2 and st.stamina > 52.0 and absf(yaw_err) < 0.35:
@@ -1400,10 +1409,8 @@ func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float
 		steer = clampf(steer + sin(float(tick) * 0.25 + float(st.peer_id)) * 0.75, -0.85, 0.85)
 		ai_effort = minf(ai_effort, 0.55)
 
-	# Keep total (steer, throttle) vector within target effort
-	var max_steer: float = minf(absf(steer), ai_effort * 0.85)
-	steer = signf(steer) * max_steer
-	var thr: float = sqrt(maxf(ai_effort * ai_effort - steer * steer, 0.0))
+	# v0.5.1: steering costs no energy and never reduces throttle, so AI throttle = chosen effort.
+	var thr: float = ai_effort
 	return VesselInput.create(tick, thr, steer, lean, false, false, false, use_item, false)
 
 # ==============================================================================
@@ -2030,7 +2037,7 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 	var s_fill: StyleBoxFlat = hud["stamina_fill"]
 	var s_lbl: Label = hud["stamina_lbl"]
 	if st.exhausted:
-		s_lbl.text = "ENERGY EMPTY (CAP 1/3)  %.0f%%" % st.stamina
+		s_lbl.text = "ENERGY CAP 1/3 (TO 100%%)  %.0f%%" % st.stamina
 		s_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.38, 0.26))
 		s_fill.bg_color = Color(0.92, 0.24, 0.20, 1.0) if int(race_elapsed * 8.0) % 2 == 0 else Color(0.55, 0.32, 0.26, 1.0)
 	elif st.landing_boost_timer > 0.0:
@@ -2232,11 +2239,11 @@ func _update_touch_controls() -> void:
 	var active_st: Dictionary = _get_active_states()
 	var st1_cc: VesselState = active_st.get(1, null)
 	if st1_cc != null:
-		touch_controls.set_display_pointer(_p1_circle.pointer, st1_cc.exhausted)
+		touch_controls.set_display_pointer(_p1_circle.display_pointer, st1_cc.exhausted)
 	if play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN:
 		var st2_cc: VesselState = active_st.get(2, null)
 		if st2_cc != null:
-			touch_controls.set_p2_display_pointer(_p2_circle.pointer, st2_cc.exhausted, true)
+			touch_controls.set_p2_display_pointer(_p2_circle.display_pointer, st2_cc.exhausted, true)
 
 	# Hide the touch buttons while the finish screen is up so its buttons stay easy to tap.
 	touch_controls.visible = not _finish_shown

@@ -539,14 +539,15 @@ func _draw_circle_controller(c: Vector2, r: float, ptr: Vector2, exhausted: bool
 		_draw_centered_text(font, c + Vector2(-r * 0.68, -r * 0.68), badge, lbl_sz, Color(0.95, 0.98, 1.0, 0.85))
 
 	# Convert ptr (x=steer, y=+fwd) to screen offset (x=steer, y=-fwd)
-	var raw_scr: Vector2 = Vector2(ptr.x, -ptr.y)
-	if raw_scr.length_squared() > 1.0:
-		raw_scr = raw_scr.normalized()
+	# v0.5.1: axes are independent. Do not pull the pointer inside the circle, so a keyboard
+	# (full steer, full throttle) pointer stays at the selected throttle level.
+	var raw_scr: Vector2 = Vector2(clampf(ptr.x, -1.0, 1.0), -clampf(ptr.y, -1.0, 1.0))
 	var eff_scr: Vector2 = raw_scr
-	if exhausted and eff_scr.length() > EFFORT_ONE_THIRD:
-		eff_scr = eff_scr.normalized() * EFFORT_ONE_THIRD
+	# Exhaustion caps only the throttle axis; steering stays where it is set.
+	if exhausted and absf(eff_scr.y) > EFFORT_ONE_THIRD:
+		eff_scr.y = signf(eff_scr.y) * EFFORT_ONE_THIRD
 
-	var effort: float = eff_scr.length()
+	var effort: float = absf(eff_scr.y)
 	var knob_fill: Color
 	var knob_ring: Color
 	if exhausted:
@@ -563,10 +564,12 @@ func _draw_circle_controller(c: Vector2, r: float, ptr: Vector2, exhausted: bool
 		knob_ring = Color(0.82, 1.0, 0.92, 0.92)
 
 	# Ghost target dot if user requested > 1/3 while exhausted
-	if exhausted and raw_scr.length() > EFFORT_ONE_THIRD + 0.04:
+	# Ghost marks the set throttle while the solid knob shows the capped effective throttle.
+	if exhausted and absf(raw_scr.y) > EFFORT_ONE_THIRD + 0.04:
 		var ghost_pos: Vector2 = c + raw_scr * r
-		draw_line(c + eff_scr * r, ghost_pos, Color(1.0, 0.45, 0.30, 0.35), 1.5 * s, true)
-		draw_circle(ghost_pos, r * 0.08, Color(1.0, 0.45, 0.30, 0.35))
+		draw_line(c + eff_scr * r, ghost_pos, Color(1.0, 0.55, 0.36, 0.62), 1.8 * s, true)
+		draw_circle(ghost_pos, r * 0.09, Color(1.0, 0.55, 0.36, 0.55))
+		draw_arc(ghost_pos, r * 0.11, 0.0, TAU, 20, Color(1.0, 0.78, 0.62, 0.9), 1.8 * s, true)
 
 	# Vector stem + active pointer knob
 	var knob_pos: Vector2 = c + eff_scr * r

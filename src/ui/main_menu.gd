@@ -48,7 +48,7 @@ var _launch_buttons: Array[Button] = []
 var _launch_time: float = 0.0
 
 # --- v0.3.7 mobile / small-screen layout ---
-const GAME_VERSION: String = "v0.5.0"
+const GAME_VERSION: String = "v0.5.1"
 ## -1 = auto detect, 0 = force desktop layout, 1 = force mobile layout (tests / QA screenshots).
 static var _compact_mobile_override: int = -1
 var _mobile_ui: bool = false
@@ -463,7 +463,7 @@ func _build_ui() -> void:
 	header.add_child(title)
 
 	var subtitle: Label = Label.new()
-	subtitle.text = "v0.5.0  •  Circle Controller, Energy & Currents  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
+	subtitle.text = "v0.5.1  •  Circle Controller, Energy & Currents  •  The Thames & Zambezi Gorge  •  60 Hz Physics"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override(&"font_size", 16)
 	subtitle.add_theme_color_override(&"font_color", Color(0.76, 0.93, 0.99))
@@ -778,17 +778,17 @@ func _build_ui() -> void:
 	legend_panel.add_child(legend_v)
 
 	var p1_ctrl: Label = Label.new()
-	p1_ctrl.text = "P1: WASD/Arrows Circle Controller (tap = 1/3 effort, hold 1s = full) • Shift Drift/Spin • Space Hop / Hold Dive • B Backflip • Q/E Lean • Tab/X Item • Hold R Clear Anchor • V/C View"
+	p1_ctrl.text = "P1: WASD/Arrows (Left/Right steer while held; Up/Down step throttle 1/3, 2/3, full) • Shift Drift/Spin • Space Hop / Hold Dive • B Backflip • Q/E Lean • Tab/X Item • Hold R Clear Anchor • V/C View"
 	p1_ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p1_ctrl.add_theme_font_size_override(&"font_size", 13)
 	p1_ctrl.add_theme_color_override(&"font_color", Color(0.90, 0.97, 1.0))
 	legend_v.add_child(p1_ctrl)
 
 	var p2_ctrl: Label = Label.new()
-	p2_ctrl.text = "P2 SPLIT: Arrows or I/J/K/L Circle Controller (tap = 1/3, hold = smooth) • RShift Drift/Spin • . Hop / Hold Dive • ; Backflip • ,/' Lean • / Item • Hold Backspace Clear • M View"
+	p2_ctrl.text = "P2 SPLIT: Arrows or I/J/K/L (steer while held; throttle steps 1/3) • RShift Drift/Spin • . Hop / Hold Dive • ; Backflip • ,/' Lean • / Item • Hold Backspace Clear • M View"
 
 	var pad_ctrl: Label = Label.new()
-	pad_ctrl.text = "GAMEPAD: Left Stick Circle Controller (distance = effort) • A Hop / Hold Dive • R3 Backflip • B Drift/Spin • LB/RB Lean • LT or Y Item • L3 Clear Anchor  |  Darker Blue Water = Stronger Current"
+	pad_ctrl.text = "GAMEPAD: Left Stick Circle Controller (steering costs no energy) • A Hop / Hold Dive • R3 Backflip • B Drift/Spin • LB/RB Lean • LT or Y Item • L3 Clear Anchor  |  Darker Blue Water = Stronger Current"
 	pad_ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pad_ctrl.add_theme_font_size_override(&"font_size", 12)
 	pad_ctrl.add_theme_color_override(&"font_color", Color(0.98, 0.88, 0.60))

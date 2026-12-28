@@ -160,6 +160,9 @@ func _straight_speed_after(id: String, ticks: int) -> float:
 	var stats: VesselStats = VesselRoster.get_stats(id)
 	var s: VesselState = _start(1, river)
 	for t: int in ticks:
+		# v0.5.1: exhaustion lasts until energy is back to 100%, so keep energy full to measure the 2/3 pace.
+		s.stamina = VesselSimulation.ENERGY_MAX
+		s.exhausted = false
 		s = VesselSimulation.step(s, _inp(t, 0.66), stats, river, null, _course(), DT)
 	return s.speed
 

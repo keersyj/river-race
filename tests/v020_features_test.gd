@@ -87,10 +87,13 @@ func _test_stamina_exhaustion_bar() -> void:
 		s = VesselSimulation.step(s, VesselInput.create(241 + tick, 1.0, 0.0, 0.0, false), stats, river, null, course, DT)
 	_check(s.stamina > st_before + 10.0 and s.exhausted, "exhausted cap recovers energy while holding full effort")
 
-	# Refill past 25% (at 1/3 or less effort) -> lockout clears!
+	# v0.5.1: refilling past 25% does NOT clear the lockout; it lasts until energy is back to 100%.
 	for tick: int in range(45):
 		s = VesselSimulation.step(s, VesselInput.create(271 + tick, 0.33, 0.0, 0.0, false), stats, river, null, course, DT)
-	_check(not s.exhausted and s.stamina >= 25.0, "exhausted clears once energy refills past 25%% (%.1f)" % s.stamina)
+	_check(s.exhausted and s.stamina >= 25.0 and s.stamina < 99.9, "exhausted stays capped past 25%% (%.1f)" % s.stamina)
+	for tick: int in range(240):
+		s = VesselSimulation.step(s, VesselInput.create(316 + tick, 0.33, 0.0, 0.0, false), stats, river, null, course, DT)
+	_check(not s.exhausted and s.stamina >= 99.9, "exhausted clears once energy is back to 100%% (%.1f)" % s.stamina)
 
 func _test_jump_ramps_and_tricks() -> void:
 	print("[Feature 3: Jump Ramps, Mid-Air Tricks & Skew Landing Capsize]")
