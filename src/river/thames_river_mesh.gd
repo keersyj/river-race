@@ -134,7 +134,8 @@ func _build_water() -> void:
 			var smp: RiverSample = flow_field.sample_at_near_s(c + right * (lat * hw), s)
 			p.y = smp.water_height - 0.02
 			st.set_uv(Vector2(lat * (1.0 + ext), s))
-			st.set_color(Color(smp.flow_velocity.length() / base / SPEED_COLOR_SCALE, smp.turbulence, smp.shallow_factor, 1.0))
+			var fwd_spd: float = maxf(smp.flow_velocity.dot(smp.tangent), 0.0)
+			st.set_color(Color(clampf(fwd_spd / base / 2.5, 0.0, 1.0), smp.turbulence, smp.shallow_factor, 1.0))
 			st.set_normal(Vector3.UP)
 			st.add_vertex(p)
 	var stride: int = cols + 1

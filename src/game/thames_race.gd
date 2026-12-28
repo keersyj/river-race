@@ -92,7 +92,14 @@ var _view_toast_p2_timer: float = 0.0
 var _bore_warn_p1: Label = null
 var _bore_warn_p2: Label = null
 
-# --- v0.3.0 Android / Web on-screen touch controls ---
+# --- v0.5.0 Circle Controller state (P1 + split-screen P2) ---
+var _p1_circle: CircleControllerState = CircleControllerState.new()
+var _p2_circle: CircleControllerState = CircleControllerState.new()
+var _p1_touch_was_active: bool = false
+var _p1_joy_was_active: bool = false
+var _p2_joy_was_active: bool = false
+
+# --- v0.3.0 / v0.5.0 Always-visible Circle Controller + optional mobile touch buttons ---
 var touch_controls: TouchControlsOverlay = null
 var _touch_layer: CanvasLayer = null
 var _touch_layout_active: bool = false
@@ -753,15 +760,21 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 			tr_h.add_child(fs_btn)
 			tr_panel.offset_left -= 54
 
-	# Bottom-left: v0.4.0 Two-Slot FIFO Power-Up Queue (BIGGER Primary Slot 1 + SMALLER Queued Slot 2)
+	# Bottom-left: v0.4.0 Two-Slot FIFO Power-Up Queue, placed clear of the v0.5.0 Circle Controller.
 	var bl_panel: PanelContainer = PanelContainer.new()
 	bl_panel.anchor_left = 0.0
 	bl_panel.anchor_top = 1.0
 	bl_panel.anchor_bottom = 1.0
-	bl_panel.offset_left = 16
-	bl_panel.offset_right = 332
-	bl_panel.offset_top = -124
-	bl_panel.offset_bottom = -14
+	if play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN:
+		bl_panel.offset_left = 148
+		bl_panel.offset_right = 464
+		bl_panel.offset_top = -124
+		bl_panel.offset_bottom = -14
+	else:
+		bl_panel.offset_left = 16
+		bl_panel.offset_right = 332
+		bl_panel.offset_top = -366
+		bl_panel.offset_bottom = -256
 	bl_panel.add_theme_stylebox_override(&"panel", _hud_box_style())
 	root.add_child(bl_panel)
 
@@ -893,7 +906,7 @@ func _build_player_hud(tag: String, top_anchor: float, bottom_anchor: float, cle
 	br_v.add_child(speed_lbl)
 
 	var stamina_lbl: Label = Label.new()
-	stamina_lbl.text = "Boost / Stamina  [F]"
+	stamina_lbl.text = "Energy  100%"
 	stamina_lbl.add_theme_font_size_override(&"font_size", 12)
 	stamina_lbl.add_theme_color_override(&"font_color", Color(0.45, 0.95, 1.0))
 	br_v.add_child(stamina_lbl)
@@ -1167,45 +1180,57 @@ func _sample_p1_input(tick: int) -> VesselInput:
 	if autopilot_p1:
 		var st: VesselState = _get_active_states().get(1, null)
 		if st != null:
-			return _compute_ai_input(st, tick, 0.0, 0.92)
-		return VesselInput.create(tick, 1.0, 0.0, 0.0, false)
+			var ai_in: VesselInput = _compute_ai_input(st, tick, 0.0, 0.92)
+			_p1_circle.set_pointer_direct(Vector2(ai_in.steer, ai_in.throttle))
+			return ai_in
+		return VesselInput.create(tick, 0.66, 0.0, 0.0, false)
 
 	var split: bool = play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN
-	var thr: float
-	var str_v: float
+	var kb_up: bool
+	var kb_down: bool
+	var kb_left: bool
+	var kb_right: bool
 	var ln: float
-	var bst: bool
 	var drf: bool
 	var hop_now: bool
 	var item_now: bool
 	var clr: bool
 	var flip_now: bool = false
 	if split:
-		thr = (1.0 if _pk(KEY_W) else 0.0) - (1.0 if _pk(KEY_S) else 0.0)
-		str_v = (1.0 if _pk(KEY_D) else 0.0) - (1.0 if _pk(KEY_A) else 0.0)
+		kb_up = _pk(KEY_W)
+		kb_down = _pk(KEY_S)
+		kb_left = _pk(KEY_A)
+		kb_right = _pk(KEY_D)
 		ln = (1.0 if _pk(KEY_E) else 0.0) - (1.0 if _pk(KEY_Q) else 0.0)
-		bst = _pk(KEY_F) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 		drf = _lshift_held
 		hop_now = _pk(KEY_SPACE)
 		item_now = _pk(KEY_TAB) or _pk(KEY_X)
 		clr = _pk(KEY_R)
 		flip_now = _pk(KEY_B)
 	else:
-		var m: VesselInput = VesselInput.from_input_map(tick)
-		thr = m.throttle
-		str_v = m.steer
-		ln = m.lean
-		bst = m.boost_pressed
-		drf = m.drift_held
+		kb_up = Input.is_action_pressed(&"throttle")
+		kb_down = Input.is_action_pressed(&"brake")
+		kb_left = Input.is_action_pressed(&"steer_left")
+		kb_right = Input.is_action_pressed(&"steer_right")
+		ln = Input.get_axis(&"lean_left", &"lean_right")
+		drf = Input.is_action_pressed(&"drift")
 		hop_now = false
 		item_now = false
-		clr = m.clear_held
+		clr = Input.is_action_pressed(&"clear_hazard") if InputMap.has_action(&"clear_hazard") else false
 
+	# v0.5.0 Keyboard Circle Controller: tap = 1/3, hold = smooth 0->1 in 1.0 s, stays where left.
+	_p1_circle.step_keys(kb_up, kb_down, kb_left, kb_right, GameConfig.TICK_DT)
+
+	# Gamepad left stick maps directly into the circle controller.
 	var j: Array = _read_joy(_joy_for_player(1))
-	thr = _merge_axis(thr, float(j[0]))
-	str_v = _merge_axis(str_v, float(j[1]))
+	var joy_vec: Vector2 = Vector2(float(j[1]), float(j[0]))
+	if joy_vec.length() > 0.02:
+		_p1_circle.set_pointer_direct(joy_vec)
+		_p1_joy_was_active = true
+	elif _p1_joy_was_active:
+		_p1_circle.set_pointer_direct(Vector2.ZERO)
+		_p1_joy_was_active = false
 	ln = _merge_axis(ln, float(j[2]))
-	bst = bst or bool(j[3])
 	drf = drf or bool(j[4])
 	clr = clr or bool(j[7])
 
@@ -1226,7 +1251,6 @@ func _sample_p1_input(tick: int) -> VesselInput:
 	item_edge = item_edge or (ji and not _p1_joy_item_prev)
 	_p1_joy_item_prev = ji
 	var p1_hop_held: bool = (hop_now if split else Input.is_action_pressed(&"hop")) or jh
-	# v0.4.1 dedicated Backflip (never Space!)
 	var flip_edge: bool
 	if split:
 		flip_edge = flip_now and not _p1_flip_prev
@@ -1236,45 +1260,57 @@ func _sample_p1_input(tick: int) -> VesselInput:
 	var jf: bool = bool(j[8])
 	flip_edge = flip_edge or (jf and not _p1_joy_flip_prev)
 	_p1_joy_flip_prev = jf
-	# v0.3.0 touch controls (Android / Web): merged on top, never overriding keyboard / gamepad.
-	if touch_controls != null and touch_controls.is_active() and not _finish_shown:
-		var t_thr: float = touch_controls.get_throttle()
+
+	# v0.5.0 Mobile touch circle controller: follows thumb while held, returns to centre on release.
+	var thr: float = _p1_circle.pointer.y
+	var str_v: float = _p1_circle.pointer.x
+	if touch_controls != null and touch_controls.is_active():
+		if touch_controls.is_stick_touched():
+			var tv: Vector2 = touch_controls.get_stick_control_vector()
+			_p1_circle.set_pointer_direct(tv)
+			_p1_touch_was_active = true
+			thr = _p1_circle.pointer.y
+			str_v = _p1_circle.pointer.x
+		elif _p1_touch_was_active:
+			_p1_circle.set_pointer_direct(Vector2.ZERO)
+			_p1_touch_was_active = false
+			thr = 0.0
+			str_v = 0.0
 		if touch_controls.is_unhook_held():
-			# Holding UNHOOK automatically stops paddling so the 2.5 s clear can run.
-			thr = minf(t_thr, 0.0)
 			clr = true
-		elif touch_controls.stop_held:
-			thr = -1.0
-		elif absf(thr) < 0.05 and t_thr > 0.0:
-			thr = t_thr
-		var t_str: float = touch_controls.get_steer()
-		if absf(str_v) < 0.05 and absf(t_str) > 0.0:
-			str_v = t_str
-		bst = bst or touch_controls.is_boost_held()
+			thr = 0.0
+			str_v = 0.0
 		drf = drf or touch_controls.is_trick_held()
 		hop_edge = touch_controls.consume_jump_edge() or hop_edge
 		item_edge = touch_controls.consume_item_edge() or item_edge
 		p1_hop_held = p1_hop_held or touch_controls.is_jump_held()
 		flip_edge = touch_controls.consume_flip_edge() or flip_edge
-	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr, p1_hop_held, flip_edge)
+	return VesselInput.create(tick, thr, str_v, ln, false, drf, hop_edge, item_edge, clr, p1_hop_held, flip_edge)
 
 func _sample_p2_input(tick: int) -> VesselInput:
-	# Arrow keys OR I/J/K/L (alternate layout, less laptop keyboard ghosting with WASD).
-	var thr: float = (1.0 if (_pk(KEY_UP) or _pk(KEY_I)) else 0.0) - (1.0 if (_pk(KEY_DOWN) or _pk(KEY_K)) else 0.0)
-	var str_v: float = (1.0 if (_pk(KEY_RIGHT) or _pk(KEY_L)) else 0.0) - (1.0 if (_pk(KEY_LEFT) or _pk(KEY_J)) else 0.0)
+	# Arrow keys OR I/J/K/L drive P2's Circle Controller in split-screen.
+	var kb_up: bool = _pk(KEY_UP) or _pk(KEY_I)
+	var kb_down: bool = _pk(KEY_DOWN) or _pk(KEY_K)
+	var kb_left: bool = _pk(KEY_LEFT) or _pk(KEY_J)
+	var kb_right: bool = _pk(KEY_RIGHT) or _pk(KEY_L)
 	var ln: float = (1.0 if _pk(KEY_APOSTROPHE) else 0.0) - (1.0 if _pk(KEY_COMMA) else 0.0)
-	var bst: bool = _pk(KEY_ENTER) or _pk(KEY_KP_ENTER) or _rctrl_held
 	var drf: bool = _rshift_held
 	var hop_now: bool = _pk(KEY_PERIOD)
 	var item_now: bool = _pk(KEY_SLASH)
 	var clr: bool = _pk(KEY_BACKSPACE)
 	var flip_now2: bool = _pk(KEY_SEMICOLON)
 
+	_p2_circle.step_keys(kb_up, kb_down, kb_left, kb_right, GameConfig.TICK_DT)
+
 	var j: Array = _read_joy(_joy_for_player(2))
-	thr = _merge_axis(thr, float(j[0]))
-	str_v = _merge_axis(str_v, float(j[1]))
+	var joy_vec: Vector2 = Vector2(float(j[1]), float(j[0]))
+	if joy_vec.length() > 0.02:
+		_p2_circle.set_pointer_direct(joy_vec)
+		_p2_joy_was_active = true
+	elif _p2_joy_was_active:
+		_p2_circle.set_pointer_direct(Vector2.ZERO)
+		_p2_joy_was_active = false
 	ln = _merge_axis(ln, float(j[2]))
-	bst = bst or bool(j[3])
 	drf = drf or bool(j[4])
 	clr = clr or bool(j[7])
 
@@ -1294,15 +1330,32 @@ func _sample_p2_input(tick: int) -> VesselInput:
 	var jf2: bool = bool(j[8])
 	flip_edge2 = flip_edge2 or (jf2 and not _p2_joy_flip_prev)
 	_p2_joy_flip_prev = jf2
-	return VesselInput.create(tick, thr, str_v, ln, bst, drf, hop_edge, item_edge, clr, p2_hop_held, flip_edge2)
+	return VesselInput.create(tick, _p2_circle.pointer.y, _p2_circle.pointer.x, ln, false, drf, hop_edge, item_edge, clr, p2_hop_held, flip_edge2)
 
 func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float) -> VesselInput:
-	# If hooked or anchored, AI smartly stops paddling and holds Clear to remove it!
+	# If hooked or anchored, AI stops paddling and holds Clear to remove it!
 	if st.hooked_by_peer > 0 or st.anchored:
 		return VesselInput.create(tick, 0.0, 0.0, 0.0, false, false, false, false, true)
 
-	var look_s: float = clampf(st.progress_s + 22.0, 0.0, river.get_length())
-	var target_lat: float = lane_bias
+	var look_s: float = clampf(st.progress_s + 26.0, 0.0, river.get_length())
+	# v0.5.0: Seek the strongest downstream current lane ahead (outer bends, fast chutes, downstream whirlpool rims).
+	var best_lat: float = lane_bias
+	var best_score: float = -1e9
+	var has_wp: bool = river.has_method(&"sample_whirlpool_zone")
+	for cand_lat: float in [-0.68, -0.34, 0.0, 0.34, 0.68]:
+		var cpos: Vector3 = river.call(&"point_at", look_s, cand_lat)
+		var crs: RiverSample = river.sample_at_near_s(cpos, look_s, tick)
+		var dn_flow: float = crs.flow_velocity.dot(crs.tangent)
+		var score: float = dn_flow - absf(cand_lat - lane_bias) * 0.45 - crs.shallow_factor * 4.0
+		if has_wp:
+			var wpz: Dictionary = river.call(&"sample_whirlpool_zone", cpos)
+			if str(wpz.get("zone", "none")) == "core":
+				score -= 18.0
+		if score > best_score:
+			best_score = score
+			best_lat = cand_lat
+	var target_lat: float = best_lat
+
 	# Dodge nearby floating river mines ahead!
 	for mine: Dictionary in river.get_river_mines():
 		var ms: float = float(mine["s"])
@@ -1325,15 +1378,33 @@ func _compute_ai_input(st: VesselState, tick: int, lane_bias: float, pace: float
 	to_t.y = 0.0
 	var desired_yaw: float = atan2(-to_t.x, -to_t.z)
 	var yaw_err: float = wrapf(desired_yaw - st.yaw, -PI, PI)
-	var steer: float = clampf(-yaw_err * 1.4, -1.0, 1.0)
+	var steer: float = clampf(-yaw_err * 1.35, -0.85, 0.85)
 	var lean: float = clampf(-st.roll * 1.8, -1.0, 1.0)
-	var use_boost: bool = (not st.exhausted) and st.stamina > 65.0 and absf(yaw_err) < 0.25
 	var use_item: bool = st.held_item != VesselState.ITEM_NONE and (tick % 30 == 0)
-	var ai_pace: float = pace
+
+	# v0.5.0 Energy management: burst across calm water to catch the next strong current,
+	# and ease back to sustainable 1/3 cruise while riding strong current or recovering energy.
+	var local_rs: RiverSample = river.sample_at_near_s(st.position, st.progress_s, tick)
+	var local_dn: float = local_rs.flow_velocity.dot(local_rs.tangent)
+	var ai_effort: float
+	if st.exhausted or st.stamina < 32.0:
+		ai_effort = VesselSimulation.EFFORT_SUSTAIN
+	elif local_dn < 4.2 and st.stamina > 52.0 and absf(yaw_err) < 0.35:
+		ai_effort = clampf(pace, 0.82, 0.98)
+	elif local_dn >= 5.8 and st.stamina < 85.0:
+		ai_effort = VesselSimulation.EFFORT_SUSTAIN
+	else:
+		ai_effort = clampf(pace * 0.68, VesselSimulation.EFFORT_SUSTAIN, 0.72)
+
 	if st.water_blind_timer > 0.0:
-		steer = clampf(steer + sin(float(tick) * 0.25 + float(st.peer_id)) * 0.85, -1.0, 1.0)
-		ai_pace *= 0.68
-	return VesselInput.create(tick, ai_pace, steer, lean, use_boost, false, false, use_item, false)
+		steer = clampf(steer + sin(float(tick) * 0.25 + float(st.peer_id)) * 0.75, -0.85, 0.85)
+		ai_effort = minf(ai_effort, 0.55)
+
+	# Keep total (steer, throttle) vector within target effort
+	var max_steer: float = minf(absf(steer), ai_effort * 0.85)
+	steer = signf(steer) * max_steer
+	var thr: float = sqrt(maxf(ai_effort * ai_effort - steer * steer, 0.0))
+	return VesselInput.create(tick, thr, steer, lean, false, false, false, use_item, false)
 
 # ==============================================================================
 # 60 Hz Simulation Step
@@ -1954,20 +2025,20 @@ func _update_single_hud(hud: Dictionary, pid: int, st: VesselState, active: Dict
 	var kmh: float = st.speed * 3.6
 	_set_lbl(hud["speed"] as Label, "%.0f km/h  (%.1f m/s)" % [kmh, st.speed])
 
-	# Boost / Stamina Bar
-	(hud["stamina_bar"] as ProgressBar).value = clampf(st.stamina / VesselSimulation.STAMINA_MAX, 0.0, 1.0)
+	# v0.5.0 Energy Bar
+	(hud["stamina_bar"] as ProgressBar).value = clampf(st.stamina / VesselSimulation.ENERGY_MAX, 0.0, 1.0)
 	var s_fill: StyleBoxFlat = hud["stamina_fill"]
 	var s_lbl: Label = hud["stamina_lbl"]
 	if st.exhausted:
-		s_lbl.text = "EXHAUSTED! Recovering..."
-		s_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.35, 0.30))
-		s_fill.bg_color = Color(0.92, 0.24, 0.20, 1.0) if int(race_elapsed * 8.0) % 2 == 0 else Color(0.45, 0.45, 0.48, 1.0)
+		s_lbl.text = "ENERGY EMPTY (CAP 1/3)  %.0f%%" % st.stamina
+		s_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.38, 0.26))
+		s_fill.bg_color = Color(0.92, 0.24, 0.20, 1.0) if int(race_elapsed * 8.0) % 2 == 0 else Color(0.55, 0.32, 0.26, 1.0)
 	elif st.landing_boost_timer > 0.0:
-		s_lbl.text = "TRICK LANDING BOOST!  %.0f%%" % st.stamina
+		s_lbl.text = "Energy  %.0f%%  •  TRICK BOOST!" % st.stamina
 		s_lbl.add_theme_color_override(&"font_color", Color(1.0, 0.90, 0.25))
 		s_fill.bg_color = Color(1.0, 0.84, 0.14, 1.0)
 	else:
-		s_lbl.text = "Boost / Stamina  %.0f%%" % st.stamina
+		s_lbl.text = "Energy  %.0f%%" % st.stamina
 		s_lbl.add_theme_color_override(&"font_color", Color(0.45, 0.95, 1.0))
 		s_fill.bg_color = Color(0.15, 0.88, 1.0, 1.0) if st.stamina > 30.0 else Color(0.96, 0.68, 0.16, 1.0)
 
@@ -2157,6 +2228,16 @@ func _update_touch_controls() -> void:
 	var p1_id: int = net_session.local_peer_id if net_session != null and net_session.local_peer_id > 0 else 1
 	var st: VesselState = active.get(p1_id, null)
 	touch_controls.attachment_active = st != null and (st.hooked_by_peer > 0 or st.anchored) and not st.finished
+	# Sync v0.5.0 Circle Controller pointer & empty-energy 1/3 cap (diff-checked, 0 idle redraws).
+	var active_st: Dictionary = _get_active_states()
+	var st1_cc: VesselState = active_st.get(1, null)
+	if st1_cc != null:
+		touch_controls.set_display_pointer(_p1_circle.pointer, st1_cc.exhausted)
+	if play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN:
+		var st2_cc: VesselState = active_st.get(2, null)
+		if st2_cc != null:
+			touch_controls.set_p2_display_pointer(_p2_circle.pointer, st2_cc.exhausted, true)
+
 	# Hide the touch buttons while the finish screen is up so its buttons stay easy to tap.
 	touch_controls.visible = not _finish_shown
 	var on: bool = touch_controls.is_active() and not _finish_shown
@@ -2164,16 +2245,21 @@ func _update_touch_controls() -> void:
 		_touch_layout_active = on
 		_apply_touch_hud_layout(on)
 
-## When touch buttons are shown, lift the bottom HUD panels (item slot, speed/stamina) above them.
+## When right-side touch action buttons are shown, shift br_panel left of ITEM so nothing overlaps
+## at 844x390 or 1280x720 (bl_panel is already placed cleanly above the always-visible Circle Controller).
 func _apply_touch_hud_layout(on: bool) -> void:
 	for hud: Dictionary in [_hud_p1, _hud_p2]:
-		for key: String in ["bl_panel", "br_panel"]:
-			var panel: PanelContainer = hud.get(key, null)
-			if panel == null:
-				continue
-			var h: float = panel.offset_bottom - panel.offset_top
-			panel.offset_bottom = -236.0 if on else -14.0
-			panel.offset_top = panel.offset_bottom - h
+		var br: PanelContainer = hud.get("br_panel", null)
+		if br == null:
+			continue
+		var w: float = br.offset_right - br.offset_left
+		if on and play_mode != RaceLaunchConfig.PlayMode.SPLIT_SCREEN:
+			br.offset_right = -356.0
+			br.offset_left = br.offset_right - w
+		else:
+			var shift: float = SPLIT_MINIMAP_SHIFT if (play_mode == RaceLaunchConfig.PlayMode.SPLIT_SCREEN and hud == _hud_p1) else 0.0
+			br.offset_right = -16.0 - shift
+			br.offset_left = br.offset_right - w
 
 func _return_to_menu() -> void:
 	if net_session != null:

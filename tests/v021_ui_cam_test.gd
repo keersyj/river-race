@@ -120,13 +120,15 @@ func _test_split_input_and_focus() -> void:
 			stack.append(ch)
 	_check(focusable == 0, "no race HUD control can take keyboard focus (%d focusable)" % focusable)
 
-	# Simultaneous P1 W+D and P2 Up+Left
+	# Simultaneous P1 W+D and P2 Up+Left (v0.5.0 Circle Controller: 1 tap = 1/3 step)
+	race._p1_circle.reset()
+	race._p2_circle.reset()
 	for k: Key in [KEY_W, KEY_D, KEY_UP, KEY_LEFT]:
 		_key(k, true)
 	var p1: VesselInput = race._sample_p1_input(0)
 	var p2: VesselInput = race._sample_p2_input(0)
-	_check(p1.throttle > 0.9 and p1.steer > 0.9, "P1 W+D read while P2 holds arrows (thr %.1f steer %.1f)" % [p1.throttle, p1.steer])
-	_check(p2.throttle > 0.9 and p2.steer < -0.9, "P2 Up+Left read while P1 holds WASD (thr %.1f steer %.1f)" % [p2.throttle, p2.steer])
+	_check(p1.throttle > 0.30 and p1.steer > 0.30, "P1 W+D steps circle controller while P2 holds arrows (thr %.2f steer %.2f)" % [p1.throttle, p1.steer])
+	_check(p2.throttle > 0.30 and p2.steer < -0.30, "P2 Up+Left steps circle controller while P1 holds WASD (thr %.2f steer %.2f)" % [p2.throttle, p2.steer])
 
 	# Tab (P1 item) must not disturb turning
 	var tab: InputEventKey = InputEventKey.new()
@@ -138,31 +140,40 @@ func _test_split_input_and_focus() -> void:
 	p1 = race._sample_p1_input(1)
 	p2 = race._sample_p2_input(1)
 	_check(p1.use_item_pressed, "Tab registers as P1 use-item")
-	_check(p1.steer > 0.9 and p2.steer < -0.9, "pressing Tab does not swallow P1/P2 turning")
+	_check(p1.steer > 0.30 and p2.steer < -0.30, "pressing Tab does not swallow P1/P2 turning")
 	_check(root.gui_get_focus_owner() == null, "Tab does not move keyboard focus to any control")
 	for k: Key in [KEY_W, KEY_D, KEY_UP, KEY_LEFT, KEY_TAB]:
 		_key(k, false)
+	# Step 1 idle tick so key release is registered before next tap
+	race._sample_p1_input(2)
+	race._sample_p2_input(2)
 
 	# P2 alternate IJKL: I + L
+	race._p1_circle.reset()
+	race._p2_circle.reset()
 	for k: Key in [KEY_W, KEY_A, KEY_I, KEY_L]:
 		_key(k, true)
-	p1 = race._sample_p1_input(2)
-	p2 = race._sample_p2_input(2)
-	_check(p2.throttle > 0.9 and p2.steer > 0.9, "P2 alternate I+L accelerates and steers right")
-	_check(p1.throttle > 0.9 and p1.steer < -0.9, "P1 W+A unaffected by P2 IJKL")
+	p1 = race._sample_p1_input(3)
+	p2 = race._sample_p2_input(3)
+	_check(p2.throttle > 0.30 and p2.steer > 0.30, "P2 alternate I+L steps forward and right")
+	_check(p1.throttle > 0.30 and p1.steer < -0.30, "P1 W+A unaffected by P2 IJKL")
 	for k: Key in [KEY_W, KEY_A, KEY_I, KEY_L]:
 		_key(k, false)
+	race._sample_p1_input(4)
+	race._sample_p2_input(4)
+	race._p2_circle.reset()
 	_key(KEY_J, true)
 	_key(KEY_K, true)
-	p2 = race._sample_p2_input(3)
-	_check(p2.throttle < -0.9 and p2.steer < -0.9, "P2 alternate K+J brakes and steers left")
+	p2 = race._sample_p2_input(5)
+	_check(p2.throttle < -0.30 and p2.steer < -0.30, "P2 alternate K+J steps back and left")
 	_key(KEY_J, false)
 	_key(KEY_K, false)
 
 	# Gamepad: helpers exist and merge cleanly with no pads connected
 	_check(race._joy_for_player(1) == -1 and race._joy_for_player(2) == -1 or not Input.get_connected_joypads().is_empty(), "no gamepad -> keyboard only")
-	p1 = race._sample_p1_input(4)
-	_check(absf(p1.throttle) < 0.01 and absf(p1.steer) < 0.01, "released keys read neutral")
+	var held_thr: float = p1.throttle
+	p1 = race._sample_p1_input(6)
+	_check(absf(p1.throttle - held_thr) < 0.01, "released keys keep circle pointer steady (%.2f)" % p1.throttle)
 	race.queue_free()
 	await process_frame
 

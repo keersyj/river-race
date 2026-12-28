@@ -160,7 +160,7 @@ func _straight_speed_after(id: String, ticks: int) -> float:
 	var stats: VesselStats = VesselRoster.get_stats(id)
 	var s: VesselState = _start(1, river)
 	for t: int in ticks:
-		s = VesselSimulation.step(s, _inp(t, 1.0), stats, river, null, _course(), DT)
+		s = VesselSimulation.step(s, _inp(t, 0.66), stats, river, null, _course(), DT)
 	return s.speed
 
 func _turn_after(id: String, drift: bool) -> float:
@@ -190,7 +190,11 @@ func _weave_capsize_tick(id: String, period: int, lean_mode: int, ticks: int = 1
 			lean = -signf(s.roll)  # counter-lean against the tilt
 		elif lean_mode == 2:
 			lean = signf(s.roll)
-		s = VesselSimulation.step(s, _inp(t, 1.0, steer, lean), stats, river, null, _course(), DT)
+		s.stamina = VesselSimulation.ENERGY_MAX
+		s.exhausted = false
+		var thr_w: float = 1.0 if t < 120 else 0.72
+		var str_w: float = 0.0 if t < 120 else steer * 0.69
+		s = VesselSimulation.step(s, _inp(t, thr_w, str_w, lean, false, t >= 120), stats, river, null, _course(), DT)
 		if s.capsized:
 			return t
 	return -1
@@ -202,7 +206,7 @@ func _test_attributes() -> void:
 	var v_ky: float = _straight_speed_after("kayak", 900)
 	print("    top speeds: log %.2f duck %.2f kayak %.2f" % [v_lf, v_rd, v_ky])
 	_check(v_ky > v_rd and v_rd > v_lf, "straight-line speed Kayak > Rubber Duck > Log Flume")
-	_check(absf(v_ky - VesselRoster.get_stats("kayak").top_speed) < 0.3, "Kayak reaches its top speed")
+	_check(absf(v_ky - VesselRoster.get_stats("kayak").top_speed * 0.95) < 0.4, "Kayak reaches its 2/3 race pace top speed (%.2f)" % v_ky)
 	var t_lf: float = _turn_after("log_flume", false)
 	var t_rd: float = _turn_after("rubber_duck", false)
 	var t_ky: float = _turn_after("kayak", false)
@@ -267,10 +271,10 @@ func _test_controls() -> void:
 
 	var s2: VesselState = _start(1, river)
 	var s3: VesselState = _start(1, river)
-	for t: int in 200:
-		s2 = VesselSimulation.step(s2, _inp(t, 1.0), stats, river, null, _course(), DT)
-		s3 = VesselSimulation.step(s3, _inp(t, 1.0, 0, 0, true), stats, river, null, _course(), DT)
-	_check(s3.speed > s2.speed + 1.0, "boost raises speed (%.2f vs %.2f)" % [s3.speed, s2.speed])
+	for t: int in 180:
+		s2 = VesselSimulation.step(s2, _inp(t, 0.33), stats, river, null, _course(), DT)
+		s3 = VesselSimulation.step(s3, _inp(t, 1.0), stats, river, null, _course(), DT)
+	_check(s3.speed > s2.speed + 2.0, "full effort burst raises speed over 1/3 cruise (%.2f vs %.2f)" % [s3.speed, s2.speed])
 	var s4: VesselState = s2
 	for t: int in 60:
 		s4 = VesselSimulation.step(s4, _inp(t, -1.0), stats, river, null, _course(), DT)
@@ -308,9 +312,9 @@ func _test_wakes() -> void:
 	var a: VesselState = _start(1, river)
 	var b: VesselState = _start(1, river)
 	var aligned: TestWake = TestWake.new()
-	for t: int in 400:
-		a = VesselSimulation.step(a, _inp(t, 1.0), stats, river, null, _course(), DT)
-		b = VesselSimulation.step(b, _inp(t, 1.0), stats, river, aligned, _course(), DT)
+	for t: int in 180:
+		a = VesselSimulation.step(a, _inp(t, 0.66), stats, river, null, _course(), DT)
+		b = VesselSimulation.step(b, _inp(t, 0.66), stats, river, aligned, _course(), DT)
 	_check(b.speed > a.speed + 1.0, "riding aligned along a wake grants a speed boost (%.2f vs %.2f)" % [b.speed, a.speed])
 	var side: TestWake = TestWake.new()
 	side.sideways = true

@@ -1,11 +1,11 @@
-## Keersy River Race v0.4.4 Test Suite: Fullscreen Toggle Button
+## Keersy River Race v0.5.0 Test Suite: Fullscreen Toggle Button
 ## Verifies:
 ##   - FullscreenToggleButton (class_name) exists on the Main Menu (desktop + mobile layouts)
 ##     and on the live race HUD (thames_race.tscn), right next to the SFX ON button
 ##   - focus_mode == FOCUS_NONE, tap-friendly non-zero size, tooltip text
 ##   - Toggling tracks state without errors; icon state flag flips back on second toggle
 ##   - Buttons never overlap the version badge / minimap
-##   - MainMenu.GAME_VERSION == "v0.4.4"
+##   - MainMenu.GAME_VERSION == "v0.5.0"
 extends SceneTree
 
 var _pass: int = 0
@@ -31,10 +31,10 @@ func _find_fs(n: Node) -> Array[FullscreenToggleButton]:
 	return out
 
 func _run() -> void:
-	print("=== v0.4.4 Fullscreen Toggle Button Suite ===")
+	print("=== v0.5.0 Fullscreen Toggle Button Suite ===")
 	_check(ClassDB.class_exists("FullscreenToggleButton") or ResourceLoader.exists("res://src/ui/fullscreen_toggle_button.gd"), "FullscreenToggleButton script exists")
 	var menu_script: Script = load("res://src/ui/main_menu.gd")
-	_check(str(menu_script.get_script_constant_map().get("GAME_VERSION", "")) == "v0.4.4", "MainMenu.GAME_VERSION == v0.4.4")
+	_check(str(menu_script.get_script_constant_map().get("GAME_VERSION", "")) == "v0.5.0", "MainMenu.GAME_VERSION == v0.5.0")
 
 	for mobile: int in [0, 1]:
 		menu_script.call("set_compact_mobile_override", mobile)
@@ -90,5 +90,5 @@ func _run() -> void:
 	get_root().remove_child(race)
 	race.free()
 
-	print("=== v0.4.4 Summary: %d passed, %d failed ===" % [_pass, _fail])
+	print("=== v0.5.0 Summary: %d passed, %d failed ===" % [_pass, _fail])
 	quit(0 if _fail == 0 else 1)

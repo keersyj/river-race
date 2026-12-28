@@ -17,12 +17,18 @@ const REVERSE_FRACTION: float = 0.25
 const LOW_SPEED_STEER: float = 0.35
 const FULL_STEER_SPEED: float = 3.0
 
-# --- Exhaustion / Stamina Boost Bar (v0.2.0) ----------------------------------
-const STAMINA_MAX: float = 100.0
-const STAMINA_REFILL_RATE: float = 11.5
-const STAMINA_DRAIN_RATE: float = 32.0
-const STAMINA_RECOVER_THRESHOLD: float = 25.0
-const BOOST_BUTTON_BONUS: float = 4.2
+# --- v0.5.0 Energy & Effort System (replaces Boost button & old stamina) ------
+const ENERGY_MAX: float = 100.0
+const STAMINA_MAX: float = ENERGY_MAX
+const EFFORT_SUSTAIN: float = 1.0 / 3.0
+const EFFORT_TWO_THIRDS: float = 2.0 / 3.0
+const ENERGY_RECOVER_RATE: float = 25.0          # 0 -> 100 in 4.0 s at effort <= 1/3
+const ENERGY_DRAIN_TWO_THIRDS: float = 100.0 / 12.0  # 100 -> 0 in 12.0 s at effort = 2/3
+const ENERGY_DRAIN_FULL: float = 25.0            # 100 -> 0 in 4.0 s at effort = 1.0
+const STAMINA_REFILL_RATE: float = ENERGY_RECOVER_RATE
+const STAMINA_DRAIN_RATE: float = ENERGY_DRAIN_FULL
+const STAMINA_RECOVER_THRESHOLD: float = 25.0    # 1.0 s recovery before lifting 1/3 cap
+const BOOST_BUTTON_BONUS: float = 0.0            # Legacy boost button removed in v0.5.0
 
 # --- Hop & Jump Tricks (v0.2.0) -----------------------------------------------
 const HOP_SPEED: float = 4.2
@@ -34,8 +40,8 @@ const TRICK_DUR_SPIN: float = 0.68
 const TRICK_DUR_FLIP: float = 0.82
 const LANDING_BOOST_BONUS: float = 4.0
 # --- v0.3.0: Stamina-Cost Jumping & Hold-Jump Underwater Dive ----------------
-const HOP_STAMINA_COST: float = 12.0
-const HOP_EXHAUSTED_SCALE: float = 0.68
+const HOP_STAMINA_COST: float = 8.0
+const HOP_EXHAUSTED_SCALE: float = 0.72
 const DIVE_MIN_PEAK_HEIGHT: float = 0.45
 const DIVE_BASE_SEC: float = 0.55
 const DIVE_SEC_PER_M: float = 0.22
@@ -141,6 +147,33 @@ static func recovery_progress(s: VesselState, stats: VesselStats) -> float:
 		return 0.0
 	var total: float = maxf(stats.capsize_recovery_sec, 0.01)
 	return clampf(1.0 - s.capsize_timer / total, 0.0, 1.0)
+
+## v0.5.0: Net energy change rate (units/sec) as a smooth function of effort in [0, 1].
+##   effort <= 1/3  -> +25.0 / s (sustainable indefinitely; empty -> full in 4.0 s)
+##   effort = 2/3   -> -100/12 / s (full -> empty in 12.0 s)
+##   effort = 1.0   -> -25.0 / s (full -> empty in 4.0 s)
+static func energy_rate_for_effort(effort: float) -> float:
+	var e: float = clampf(effort, 0.0, 1.0)
+	if e <= EFFORT_SUSTAIN:
+		return ENERGY_RECOVER_RATE
+	if e <= EFFORT_TWO_THIRDS:
+		var t: float = (e - EFFORT_SUSTAIN) / (EFFORT_TWO_THIRDS - EFFORT_SUSTAIN)
+		return lerpf(ENERGY_RECOVER_RATE, -ENERGY_DRAIN_TWO_THIRDS, t)
+	var t2: float = (e - EFFORT_TWO_THIRDS) / (1.0 - EFFORT_TWO_THIRDS)
+	return lerpf(-ENERGY_DRAIN_TWO_THIRDS, -ENERGY_DRAIN_FULL, t2)
+
+## v0.5.0: Maps |throttle| in [0, 1] to a smooth speed multiplier on top_speed.
+##   0    -> 0.00 (drift with current)
+##   1/3  -> 0.55 (modest sustainable cruise)
+##   2/3  -> 0.95 (strong race pace)
+##   1.0  -> 1.32 (strong sprint burst)
+static func throttle_speed_factor(abs_throttle: float) -> float:
+	var a: float = clampf(abs_throttle, 0.0, 1.0)
+	if a <= EFFORT_SUSTAIN:
+		return lerpf(0.0, 0.55, a / EFFORT_SUSTAIN)
+	if a <= EFFORT_TWO_THIRDS:
+		return lerpf(0.55, 0.95, (a - EFFORT_SUSTAIN) / (EFFORT_TWO_THIRDS - EFFORT_SUSTAIN))
+	return lerpf(0.95, 1.32, (a - EFFORT_TWO_THIRDS) / (1.0 - EFFORT_TWO_THIRDS))
 
 static func _trick_duration(t_type: int) -> float:
 	match t_type:
@@ -325,19 +358,25 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		else:
 			s.clear_progress = 0.0
 
-		# --- Exhaustion / Stamina Boost Bar ---
+		# --- v0.5.0 Energy Bar & Effort Cap (replaces Boost button) ---
 		if s.exhausted and s.stamina >= STAMINA_RECOVER_THRESHOLD:
 			s.exhausted = false
-		var can_boost: bool = input.boost_pressed and (not s.finished) and (not s.exhausted) and (s.stamina > 0.0) and (not is_clearing)
-		if can_boost:
-			s.stamina = maxf(s.stamina - STAMINA_DRAIN_RATE * dt, 0.0)
-			if s.stamina <= 0.001:
-				s.stamina = 0.0
-				s.exhausted = true
-		else:
-			s.stamina = minf(s.stamina + STAMINA_REFILL_RATE * dt, STAMINA_MAX)
-			if s.exhausted and s.stamina >= STAMINA_RECOVER_THRESHOLD:
-				s.exhausted = false
+		var ctrl_vec: Vector2 = Vector2(steer, throttle)
+		if ctrl_vec.length_squared() > 1.0:
+			ctrl_vec = ctrl_vec.normalized()
+		if s.exhausted and ctrl_vec.length() > EFFORT_SUSTAIN:
+			ctrl_vec = ctrl_vec.normalized() * EFFORT_SUSTAIN
+		steer = ctrl_vec.x
+		throttle = ctrl_vec.y
+		var effort: float = 0.0 if (s.finished or is_clearing) else ctrl_vec.length()
+		var energy_rate: float = energy_rate_for_effort(effort)
+		s.stamina = clampf(s.stamina + energy_rate * dt, 0.0, ENERGY_MAX)
+		if s.stamina <= 0.001 and energy_rate < 0.0:
+			s.stamina = 0.0
+			s.exhausted = true
+		elif s.exhausted and s.stamina >= STAMINA_RECOVER_THRESHOLD:
+			s.exhausted = false
+		var can_boost: bool = (not s.exhausted) and effort > EFFORT_TWO_THIRDS
 
 		# --- Hop & Jump Ramps ---
 		var carried: Vector3 = flow * stats.current_sensitivity * (ANCHOR_SPEED_MULT if s.anchored else 1.0)
@@ -459,7 +498,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 		var top_spd: float = stats.top_speed * spd_mult
 		if s.anchored:
 			top_spd *= ANCHOR_SPEED_MULT
-		var bonus: float = (BOOST_BUTTON_BONUS if can_boost else 0.0) + (DIVE_GLIDE_BONUS if s.submerged else 0.0) \
+		var bonus: float = (DIVE_GLIDE_BONUS if s.submerged else 0.0) \
 			+ (LANDING_BOOST_BONUS if s.landing_boost_timer > 0.0 else 0.0) \
 			+ (OUTBOARD_MOTOR_BONUS if has_motor_boost else (ENERGY_DRINK_BONUS if has_drink_boost else 0.0)) \
 			+ surf_boost
@@ -474,7 +513,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 			+ (SURF_ACCEL_BONUS if surf_boost > 0.0 else 0.0)
 
 		if throttle > 0.0 and not is_clearing:
-			var target: float = top_spd * throttle + bonus
+			var target: float = top_spd * throttle_speed_factor(throttle) + bonus
 			if drifting:
 				target *= DRIFT_SPEED_MULT
 			if v_fwd > target:
@@ -482,7 +521,7 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 			else:
 				v_fwd = move_toward(v_fwd, target, accel * dt)
 		elif throttle < 0.0 and not is_clearing:
-			var rtarget: float = top_spd * REVERSE_FRACTION * throttle
+			var rtarget: float = -top_spd * REVERSE_FRACTION * throttle_speed_factor(absf(throttle))
 			if v_fwd > 0.2:
 				v_fwd = move_toward(v_fwd, 0.0, accel * BRAKE_MULT * dt)
 			else:
@@ -624,9 +663,10 @@ static func step(prev: VesselState, input: VesselInput, stats: VesselStats, rive
 			var zone: String = str(wp_z.get("zone", "none"))
 			var w_int: float = float(wp_z.get("intensity", 0.0))
 			var w_dir: float = float(wp_z.get("spin_dir", 1.0))
-			if zone == "rim" and w_int > 0.20:
+			var swirl_dn: float = float(wp_z.get("swirl_downstream", 0.0))
+			if zone == "rim" and w_int > 0.20 and swirl_dn > 0.20:
 				s.landing_boost_timer = maxf(s.landing_boost_timer, 0.55)
-				vel += fwd * (4.5 * w_int * dt)
+				vel += rs.tangent * (4.5 * w_int * swirl_dn * dt)
 			elif zone == "core":
 				var escape_mult: float = 0.42 if can_boost else 1.0
 				roll_acc += w_dir * (14.5 + 11.5 * w_int) * stab_scale * escape_mult

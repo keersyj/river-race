@@ -8,11 +8,11 @@ render_mode unshaded, cull_disabled;
 
 uniform float water_detail : hint_range(0.0, 2.0) = 1.0;
 
-uniform vec4 eddy_color : source_color = vec4(0.02, 0.17, 0.25, 1.0);
-uniform vec4 deep_color : source_color = vec4(0.02, 0.22, 0.36, 1.0);
-uniform vec4 mid_color : source_color = vec4(0.05, 0.37, 0.48, 1.0);
-uniform vec4 bank_color : source_color = vec4(0.11, 0.50, 0.50, 1.0);
-uniform vec4 fast_color : source_color = vec4(0.07, 0.49, 0.62, 1.0);
+uniform vec4 eddy_color : source_color = vec4(0.24, 0.66, 0.76, 1.0);
+uniform vec4 deep_color : source_color = vec4(0.04, 0.26, 0.52, 1.0);
+uniform vec4 mid_color : source_color = vec4(0.12, 0.49, 0.66, 1.0);
+uniform vec4 bank_color : source_color = vec4(0.20, 0.58, 0.64, 1.0);
+uniform vec4 fast_color : source_color = vec4(0.01, 0.10, 0.32, 1.0);
 uniform vec4 foam_color : source_color = vec4(0.96, 0.99, 1.0, 1.0);
 uniform vec4 sky_color : source_color = vec4(0.68, 0.86, 0.98, 1.0);
 
@@ -78,22 +78,23 @@ void fragment() {
 	float calm_scale = mix(0.45, 1.0, 1.0 - v_shallow * 0.60);
 	vec3 surf_n = normalize(NORMAL + vec3(sx, 0.0, sz) * (0.50 + 0.40 * v_turb) * calm_scale);
 
-	// --- Rich Depth-Tinted River Colour ---
-	float edge_break = (n_broad - 0.5) * 0.24 + (n_fine - 0.5) * 0.12;
-	float fast_amt = smoothstep(1.05, 1.85, speed + edge_break * 0.40);
-	float slow_amt = smoothstep(0.88, 0.38, speed - edge_break * 0.32);
+	// --- v0.5.0 Current-Driven Water Colour (stronger current = darker blue!) ---
+	float edge_break = (n_broad - 0.5) * 0.22 + (n_fine - 0.5) * 0.10;
+	float slow_amt = smoothstep(0.78, 0.20, speed - edge_break * 0.25);
+	float med_fast = smoothstep(0.55, 1.45, speed + edge_break * 0.25);
+	float fast_amt = smoothstep(1.20, 2.20, speed + edge_break * 0.22);
 	float shallow_blend = smoothstep(0.05, 0.82, v_shallow + edge_break * 0.50);
 	float turb_blend = smoothstep(0.16, 0.86, v_turb + edge_break * 0.40);
 
 	float edge = clamp(abs(lat) + (n_broad - 0.5) * 0.07, 0.0, 1.0);
-	vec3 col = mix(deep_color.rgb, mid_color.rgb, smoothstep(0.06, 0.66, edge));
-	col = mix(col, bank_color.rgb, smoothstep(0.54, 0.96, edge) * 0.76);
-	col = mix(col, eddy_color.rgb, slow_amt * 0.38);
-	col = mix(col, fast_color.rgb, fast_amt * 0.42);
+	vec3 col = mix(mid_color.rgb, eddy_color.rgb, slow_amt * 0.78);
+	col = mix(col, bank_color.rgb, smoothstep(0.68, 0.98, edge) * 0.45 * (1.0 - med_fast * 0.75));
+	col = mix(col, deep_color.rgb, med_fast * 0.85);
+	col = mix(col, fast_color.rgb, fast_amt * 0.88);
 
-	// Silky current-ribbon sheen & ripple contrast
-	float sheen = smoothstep(0.48, 0.84, n_broad * 0.65 + n_fine * 0.35) * (0.14 + 0.36 * fast_amt);
-	col += vec3(0.42, 0.74, 0.82) * sheen * 0.24;
+	// Subtle current-ribbon sheen & ripple contrast (keeps dark-blue currents unmistakably dark)
+	float sheen = smoothstep(0.50, 0.86, n_broad * 0.65 + n_fine * 0.35) * (0.12 + 0.24 * fast_amt);
+	col += vec3(0.16, 0.36, 0.62) * sheen * 0.18;
 	col *= (0.93 + 0.14 * n_broad);
 	col += ripples * 0.080 * ripple_strength;
 

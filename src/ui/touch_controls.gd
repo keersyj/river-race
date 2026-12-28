@@ -1,18 +1,13 @@
-## Keersy River Race v0.3.1 Android / Web — circular thumbstick + large action touch controls.
-## Auto-shown on Web builds and touchscreen devices; desktop users can switch it on with the
-## "Touch: ON/OFF" button in the race HUD (or on the Main Menu).
+## Keersy River Race v0.5.0 — Always-Visible Circle Controller + Mobile Touch Action Controls.
 ##
-## Left thumb:  Large lightly rendered circular thumbstick:
-##                - Neutral (released / centre): smooth auto-paddle cruise (throttle = 1.0)
-##                - Slide Left / Right: proportional analog steering (-1..+1)
-##                - Slide Forward / Up: engages BOOST (warm gold rim glow)
-##                - Slide Back / Down: STOP paddling / brake (soft red rim glow)
-##                - Diagonals work naturally (e.g. up-left = steer left + boost)
-## Right thumb: Large JUMP / DIVE button (tap = hop, hold on landing = dive; v0.4.1 never Backflips),
-##              plus a dedicated FLIP button (Backflip mid-air),
-##              large TRICK (Spin mid-air / Drift on water) and ITEM (use power-up) buttons.
-## UNHOOK appears and pulses while Hooked / Anchored; holding it stops paddling and holds Clear.
-## CAM cycles Chase / Pilot POV / Wide.
+## Circle controller (bottom-left) is visible on BOTH keyboard (desktop) and mobile:
+##   - Shows faint concentric rings at 1/3 and 2/3 effort so effort levels are immediately readable.
+##   - Keyboard (WASD / Arrows): pointer steps 1/3 per tap or moves smoothly 0 -> full in 1 s on hold,
+##     staying where left until moved back.
+##   - Mobile touch: pointer follows the thumb inside the circle while held and returns to centre on release.
+##   - When energy is empty (exhausted), effort is capped at 1/3 and the 1/3 ring highlights in amber/red.
+##
+## Right-side action buttons (JUMP/DIVE, TRICK, FLIP, ITEM, CAM, UNHOOK) show when Touch Controls are ON.
 class_name TouchControlsOverlay
 extends Control
 
@@ -20,10 +15,9 @@ enum Btn { NONE, STICK, JUMP, TRICK, ITEM, UNHOOK, CAM, TOGGLE, FLIP }
 
 const MOUSE_ID: int = -100
 const HIT_PAD: float = 12.0
-const STICK_DEADZONE_X: float = 0.12
-const STICK_BOOST_Y: float = -0.45
-const STICK_STOP_Y: float = 0.40
-const STICK_BRAKE_Y: float = 0.65
+const STICK_DEADZONE_X: float = 0.06
+const EFFORT_ONE_THIRD: float = 1.0 / 3.0
+const EFFORT_TWO_THIRDS: float = 2.0 / 3.0
 
 ## Session-wide user override from the Touch ON/OFF toggle: -1 = automatic, 0 = off, 1 = on.
 static var user_override: int = -1
@@ -37,10 +31,10 @@ static func set_user_enabled(on: bool) -> void:
 	user_override = 1 if on else 0
 
 static func auto_paddle_default() -> bool:
-	return OS.has_feature("web") or DisplayServer.is_touchscreen_available() or user_override == 1
+	return false
 
 var controls_enabled: bool = false
-var auto_paddle: bool = true
+var auto_paddle: bool = false
 var compact: bool = false
 
 # Derived live state from thumbstick + buttons
@@ -52,14 +46,22 @@ var jump_held: bool = false
 var trick_held: bool = false
 var unhook_held: bool = false
 
-var _stick_center: Vector2 = Vector2(140.0, 560.0)
-var _stick_radius: float = 112.0
-var _stick_vec: Vector2 = Vector2.ZERO       # normalized (-1..1), length <= 1
+var _stick_center: Vector2 = Vector2(133.0, 593.0)
+var _stick_radius: float = 100.0
+var _stick_vec: Vector2 = Vector2.ZERO       # screen-space (-1..1), +y = down, length <= 1
 var _stick_pointer_id: int = -9999
+
+# v0.5.0 display state synced from CircleControllerState (x=steer, y=+fwd/-back)
+var _display_ptr: Vector2 = Vector2.ZERO
+var _display_exhausted: bool = false
+var _p2_visible: bool = false
+var _p2_stick_center: Vector2 = Vector2(96.0, 620.0)
+var _p2_display_ptr: Vector2 = Vector2.ZERO
+var _p2_display_exhausted: bool = false
 
 # Latched "just pressed" edges (consumed by the simulation sampler)
 var _jump_edge: bool = false
-var _flip_edge: bool = false   # v0.4.1 dedicated touch FLIP button
+var _flip_edge: bool = false
 var _item_edge: bool = false
 var _cam_edge: bool = false
 var _toggle_edge: bool = false
@@ -100,8 +102,6 @@ func set_controls_enabled(on: bool) -> void:
 func toggle_controls() -> bool:
 	set_controls_enabled(not controls_enabled)
 	set_user_enabled(controls_enabled)
-	if controls_enabled and not auto_paddle:
-		auto_paddle = true
 	return controls_enabled
 
 func _release_all() -> void:
@@ -109,6 +109,28 @@ func _release_all() -> void:
 	_stick_pointer_id = -9999
 	_stick_vec = Vector2.ZERO
 	_refresh_held()
+
+## v0.5.0: Syncs P1's displayed circle pointer (x=steer, y=+fwd/-back) and exhausted cap.
+## Diff-checked so idle frames trigger zero redraws.
+func set_display_pointer(ptr: Vector2, is_exhausted: bool) -> void:
+	var qx: int = int(round(ptr.x * 100.0))
+	var qy: int = int(round(ptr.y * 100.0))
+	var sig: String = "%d,%d,%d" % [qx, qy, 1 if is_exhausted else 0]
+	if sig == _last_draw_sig:
+		return
+	_last_draw_sig = sig
+	_display_ptr = ptr
+	_display_exhausted = is_exhausted
+	queue_redraw()
+
+## v0.5.0: Optional P2 circle controller display in split-screen.
+func set_p2_display_pointer(ptr: Vector2, is_exhausted: bool, show_p2: bool = true) -> void:
+	var changed: bool = (_p2_visible != show_p2) or (_p2_display_exhausted != is_exhausted) or (_p2_display_ptr.distance_to(ptr) > 0.008)
+	_p2_visible = show_p2
+	_p2_display_ptr = ptr
+	_p2_display_exhausted = is_exhausted
+	if changed:
+		queue_redraw()
 
 func get_stick_center() -> Vector2:
 	if _rects.is_empty():
@@ -123,8 +145,20 @@ func get_stick_radius() -> float:
 func get_stick_vector() -> Vector2:
 	return _stick_vec
 
+func is_stick_touched() -> bool:
+	return _stick_pointer_id != -9999
+
+## Returns the touch stick in CircleControllerState coordinates: x=steer (-1..+1), y=+forward/-back (-1..+1).
+func get_stick_control_vector() -> Vector2:
+	if _stick_pointer_id == -9999:
+		return Vector2.ZERO
+	var v: Vector2 = Vector2(_stick_vec.x, -_stick_vec.y)
+	if v.length_squared() > 1.0:
+		v = v.normalized()
+	return v
+
 # ------------------------------------------------------------------------------
-# Layout — Large Circular Left Thumbstick + Generous Right-Side Action Buttons
+# Layout — Circle Controller (bottom-left) + Right-Side Action Buttons
 # ------------------------------------------------------------------------------
 
 func _layout() -> void:
@@ -138,34 +172,38 @@ func _layout() -> void:
 	var gap: float = 16.0 * s
 	var bottom: float = (vs.y * 0.5 - 12.0 * s) if compact else (vs.y - m)
 
-	# Left thumb: large lightly rendered circular thumbstick (~24-28% of viewport height)
-	_stick_radius = clampf(base_h * 0.165, 86.0 * s, 155.0 * s)
-	_stick_center = Vector2(m + _stick_radius + 12.0 * s, bottom - _stick_radius - 6.0 * s)
+	# Bottom-left Circle Controller (~100 px radius at 720p; compact ~58 px in split-screen)
+	if compact:
+		_stick_radius = clampf(base_h * 0.16, 48.0, 66.0)
+		_stick_center = Vector2(18.0 + _stick_radius, bottom - _stick_radius - 2.0)
+		_p2_stick_center = Vector2(18.0 + _stick_radius, vs.y - 12.0 * s - _stick_radius - 2.0)
+	else:
+		_stick_radius = clampf(base_h * 0.140, 82.0 * s, 118.0 * s)
+		_stick_center = Vector2(m + _stick_radius + 10.0 * s, bottom - _stick_radius - 4.0 * s)
+		_p2_stick_center = _stick_center
 	_rects[Btn.STICK] = Rect2(_stick_center - Vector2(_stick_radius, _stick_radius), Vector2(_stick_radius * 2.0, _stick_radius * 2.0))
 
-	# Right thumb: much larger, comfortable action buttons arced around JUMP/DIVE!
+	# Right thumb: large comfortable action buttons arced around JUMP/DIVE
 	var rx_r: float = vs.x - m
 	var jump_sz: float = 158.0 * s
 	_rects[Btn.JUMP] = Rect2(rx_r - jump_sz, bottom - jump_sz, jump_sz, jump_sz)
 
 	var act_w: float = 136.0 * s
 	var act_h: float = 92.0 * s
-	# ITEM sits comfortably to the left of JUMP/DIVE
 	_rects[Btn.ITEM] = Rect2(rx_r - jump_sz - gap - act_w, bottom - act_h - 14.0 * s, act_w, act_h)
-	# TRICK sits right above JUMP/DIVE
 	_rects[Btn.TRICK] = Rect2(rx_r - act_w, bottom - jump_sz - gap - act_h, act_w, act_h)
 
-	# UNHOOK: large pulsing centre-bottom button when Hooked / Anchored
+	# UNHOOK: pulsing centre-bottom button when Hooked / Anchored
 	var uh_w: float = 276.0 * s
 	var uh_h: float = 90.0 * s
 	_rects[Btn.UNHOOK] = Rect2(vs.x * 0.5 - uh_w * 0.5, bottom - uh_h - (54.0 * s if not compact else 0.0), uh_w, uh_h)
 
-	# v0.4.1 FLIP: dedicated Backflip pill to the left of TRICK (above ITEM), so JUMP/DIVE never flips.
+	# Dedicated FLIP pill to the left of TRICK (above ITEM)
 	var flip_w: float = 104.0 * s
 	var flip_h: float = 70.0 * s
 	_rects[Btn.FLIP] = Rect2(rx_r - act_w - gap - flip_w, bottom - jump_sz - gap - act_h + (act_h - flip_h) * 0.5, flip_w, flip_h)
 
-	# CAM: comfortably sized top-right button left of minimap
+	# CAM: top-right button left of minimap
 	var cam_w: float = 104.0 * s
 	var cam_h: float = 52.0 * s
 	_rects[Btn.CAM] = Rect2(vs.x - 208.0 - cam_w - 14.0 * s, 60.0 * s, cam_w, cam_h)
@@ -188,7 +226,6 @@ func _button_at(p: Vector2) -> int:
 			return Btn.TOGGLE
 	if not controls_enabled:
 		return Btn.NONE
-	# Check circular thumbstick with generous 18% outer grab pad
 	if p.distance_to(_stick_center) <= _stick_radius * 1.18:
 		return Btn.STICK
 	var order: Array = [Btn.JUMP, Btn.TRICK, Btn.ITEM, Btn.CAM, Btn.FLIP]
@@ -201,7 +238,7 @@ func _button_at(p: Vector2) -> int:
 	return Btn.NONE
 
 # ------------------------------------------------------------------------------
-# Pointer tracking (multi-touch + continuous analog thumbstick tracking)
+# Pointer tracking (multi-touch + continuous analog circle tracking)
 # ------------------------------------------------------------------------------
 
 func _update_stick_from_pos(p: Vector2) -> void:
@@ -209,6 +246,7 @@ func _update_stick_from_pos(p: Vector2) -> void:
 	if raw.length() > 1.0:
 		raw = raw.normalized()
 	_stick_vec = raw
+	_display_ptr = Vector2(_stick_vec.x, -_stick_vec.y)
 
 func _press_pointer(id: int, p: Vector2) -> bool:
 	var b: int = _button_at(p)
@@ -225,7 +263,6 @@ func _press_pointer(id: int, p: Vector2) -> bool:
 
 func _move_pointer(id: int, p: Vector2) -> void:
 	if id == _stick_pointer_id:
-		# Continue tracking thumbstick smoothly even if finger drags outside the circle!
 		_update_stick_from_pos(p)
 		_refresh_held()
 
@@ -233,20 +270,17 @@ func _release_pointer(id: int) -> void:
 	if id == _stick_pointer_id:
 		_stick_pointer_id = -9999
 		_stick_vec = Vector2.ZERO
+		_display_ptr = Vector2.ZERO
 	if _pointers.has(id):
 		_pointers.erase(id)
 	_refresh_held()
 
 func _on_button_down(b: int) -> void:
 	match b:
-		Btn.JUMP:
-			_jump_edge = true
-		Btn.ITEM:
-			_item_edge = true
-		Btn.FLIP:
-			_flip_edge = true
-		Btn.CAM:
-			_cam_edge = true
+		Btn.JUMP: _jump_edge = true
+		Btn.ITEM: _item_edge = true
+		Btn.FLIP: _flip_edge = true
+		Btn.CAM: _cam_edge = true
 		Btn.TOGGLE:
 			toggle_controls()
 			_toggle_edge = true
@@ -254,8 +288,8 @@ func _on_button_down(b: int) -> void:
 func _refresh_held() -> void:
 	left_held = _stick_vec.x < -STICK_DEADZONE_X
 	right_held = _stick_vec.x > STICK_DEADZONE_X
-	boost_held = _stick_vec.y < STICK_BOOST_Y
-	stop_held = _stick_vec.y > STICK_STOP_Y
+	boost_held = false
+	stop_held = _stick_vec.y > 0.20
 	jump_held = false
 	trick_held = false
 	unhook_held = false
@@ -285,7 +319,6 @@ func _input(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
-		# Ignore emulated mouse events synthesized from real touches
 		if mb.device == -1:
 			return
 		if mb.pressed:
@@ -322,15 +355,9 @@ func is_active() -> bool:
 	return controls_enabled
 
 func get_throttle() -> float:
-	if not controls_enabled:
+	if not controls_enabled or unhook_held:
 		return 0.0
-	if unhook_held:
-		return 0.0
-	if _stick_vec.y >= STICK_BRAKE_Y:
-		return -1.0
-	if _stick_vec.y > STICK_STOP_Y:
-		return 0.0
-	return 1.0 if auto_paddle else 0.0
+	return clampf(-_stick_vec.y, -1.0, 1.0)
 
 func get_steer() -> float:
 	if not controls_enabled:
@@ -342,7 +369,7 @@ func get_steer() -> float:
 	return signf(_stick_vec.x) * mag
 
 func is_boost_held() -> bool:
-	return controls_enabled and boost_held
+	return false
 
 func is_jump_held() -> bool:
 	return controls_enabled and jump_held
@@ -376,7 +403,6 @@ func consume_toggle_pressed() -> bool:
 func consume_jump_edge() -> bool:
 	return consume_jump_pressed()
 
-## v0.4.1: dedicated FLIP button edge (Backflip mid-air). JUMP / DIVE never flips.
 func consume_flip_edge() -> bool:
 	var v: bool = _flip_edge
 	_flip_edge = false
@@ -414,7 +440,7 @@ func simulate_release(pointer_id: int = 1) -> void:
 	_release_pointer(pointer_id)
 
 # ------------------------------------------------------------------------------
-# Drawing — Lightly Rendered Translucent Thumbstick + Clean Large Buttons
+# Drawing — Always-Visible Circle Controller + Optional Right-Side Action Buttons
 # ------------------------------------------------------------------------------
 
 func _draw() -> void:
@@ -428,13 +454,15 @@ func _draw() -> void:
 		var tg_col: Color = Color(0.10, 0.42, 0.56, 0.72) if controls_enabled else Color(0.06, 0.14, 0.22, 0.58)
 		_draw_pill(_rects[Btn.TOGGLE], tg_col, Color(0.75, 0.94, 1.0, 0.45), "Touch: ON" if controls_enabled else "Touch: OFF", font, int(13.0 * s))
 
+	# 1. Always-visible Circle Controller (P1, plus P2 in split-screen)
+	_draw_circle_controller(_stick_center, _stick_radius, _display_ptr, _display_exhausted, font, s, "P1" if _p2_visible else "")
+	if _p2_visible and compact:
+		_draw_circle_controller(_p2_stick_center, _stick_radius, _p2_display_ptr, _p2_display_exhausted, font, s, "P2")
+
 	if not controls_enabled:
 		return
 
-	# 1. Left Thumb: Lightly rendered translucent circular thumbstick
-	_draw_thumbstick(font, s)
-
-	# 2. Right Thumb: Large JUMP/DIVE circle + TRICK + ITEM pills
+	# 2. Right Thumb: Large JUMP/DIVE circle + TRICK + ITEM + FLIP pills
 	var jr: Rect2 = _rects[Btn.JUMP]
 	var jc: Vector2 = jr.get_center()
 	var jrad: float = jr.size.x * 0.5
@@ -461,8 +489,6 @@ func _draw() -> void:
 		font,
 		int(20.0 * s)
 	)
-
-	# v0.4.1 dedicated FLIP pill
 	if _rects.has(Btn.FLIP):
 		var flip_down: bool = _pointers.values().has(Btn.FLIP)
 		_draw_pill(
@@ -483,48 +509,73 @@ func _draw() -> void:
 	# 4. CAM button top-right
 	_draw_pill(_rects[Btn.CAM], Color(0.06, 0.16, 0.26, 0.46), Color(0.75, 0.94, 1.0, 0.48), "CAM", font, int(15.0 * s))
 
-func _draw_thumbstick(font: Font, s: float) -> void:
-	var c: Vector2 = _stick_center
-	var r: float = _stick_radius
+func _draw_circle_controller(c: Vector2, r: float, ptr: Vector2, exhausted: bool, font: Font, s: float, badge: String) -> void:
+	# Dark translucent circular backing
+	draw_circle(c, r, Color(0.04, 0.11, 0.19, 0.44))
 
-	# Very light translucent base circle so the river shines cleanly underneath!
-	draw_circle(c, r, Color(0.05, 0.16, 0.26, 0.22))
-	draw_arc(c, r, 0.0, TAU, 56, Color(0.84, 0.96, 1.0, 0.34), 2.5 * s, true)
-	draw_arc(c, r * 0.34, 0.0, TAU, 32, Color(0.84, 0.96, 1.0, 0.14), 1.5 * s, true)
+	# If exhausted, tint the outer locked-out zone (1/3..1.0) so the 1/3 cap is unmistakably visible
+	if exhausted:
+		draw_arc(c, r * 0.67, 0.0, TAU, 48, Color(0.96, 0.28, 0.18, 0.16), r * 0.66, true)
 
-	# Subtle directional cue labels inside the rim
-	var boost_col: Color = Color(1.0, 0.86, 0.22, 0.96) if boost_held else Color(0.92, 0.98, 1.0, 0.46)
-	var stop_col: Color = Color(1.0, 0.38, 0.34, 0.96) if stop_held else Color(0.92, 0.98, 1.0, 0.44)
-	var left_col: Color = Color(0.45, 0.95, 1.0, 0.92) if left_held else Color(0.92, 0.98, 1.0, 0.38)
-	var right_col: Color = Color(0.45, 0.95, 1.0, 0.92) if right_held else Color(0.92, 0.98, 1.0, 0.38)
+	# Faint crosshairs
+	var cross_col: Color = Color(0.78, 0.94, 1.0, 0.16)
+	draw_line(c + Vector2(-r * 0.92, 0.0), c + Vector2(r * 0.92, 0.0), cross_col, 1.2 * s, true)
+	draw_line(c + Vector2(0.0, -r * 0.92), c + Vector2(0.0, r * 0.92), cross_col, 1.2 * s, true)
 
-	# Warm gold glow on top arc when BOOST engaged; soft red glow on bottom arc when STOP engaged
-	if boost_held:
-		draw_arc(c, r, -PI * 0.78, -PI * 0.22, 24, Color(1.0, 0.80, 0.16, 0.86), 6.0 * s, true)
-	if stop_held:
-		draw_arc(c, r, PI * 0.22, PI * 0.78, 24, Color(0.98, 0.28, 0.24, 0.86), 6.0 * s, true)
+	# Outer rim + faint 1/3 and 2/3 effort rings
+	var rim_col: Color = Color(0.98, 0.42, 0.26, 0.62) if exhausted else Color(0.84, 0.96, 1.0, 0.46)
+	draw_arc(c, r, 0.0, TAU, 56, rim_col, 2.4 * s, true)
+	var ring23_col: Color = Color(0.96, 0.45, 0.30, 0.18) if exhausted else Color(0.84, 0.96, 1.0, 0.24)
+	draw_arc(c, r * EFFORT_TWO_THIRDS, 0.0, TAU, 44, ring23_col, 1.5 * s, true)
+	var ring13_col: Color = Color(1.0, 0.48, 0.20, 0.94) if exhausted else Color(0.45, 0.96, 0.78, 0.32)
+	var ring13_w: float = 3.0 * s if exhausted else 1.6 * s
+	draw_arc(c, r * EFFORT_ONE_THIRD, 0.0, TAU, 36, ring13_col, ring13_w, true)
 
-	_draw_centered_text(font, c + Vector2(0.0, -r * 0.74), "BOOST", int(13.0 * s), boost_col)
-	_draw_centered_text(font, c + Vector2(0.0, r * 0.78), "STOP", int(13.0 * s), stop_col)
-	_draw_centered_text(font, c + Vector2(-r * 0.76, 4.0 * s), "<", int(18.0 * s), left_col)
-	_draw_centered_text(font, c + Vector2(r * 0.76, 4.0 * s), ">", int(18.0 * s), right_col)
+	# Directional hints
+	var lbl_sz: int = maxi(int(10.0 * s), 9)
+	_draw_centered_text(font, c + Vector2(0.0, -r * 0.80), "CAP 1/3" if exhausted else "FWD", lbl_sz, Color(1.0, 0.56, 0.34, 0.94) if exhausted else Color(0.88, 0.97, 1.0, 0.52))
+	_draw_centered_text(font, c + Vector2(0.0, r * 0.86), "REV", lbl_sz, Color(0.88, 0.97, 1.0, 0.42))
+	if not badge.is_empty():
+		_draw_centered_text(font, c + Vector2(-r * 0.68, -r * 0.68), badge, lbl_sz, Color(0.95, 0.98, 1.0, 0.85))
 
-	# Smooth moving inner thumb knob
-	var knob_pos: Vector2 = c + _stick_vec * (r * 0.66)
-	var knob_r: float = r * 0.32
-	var knob_fill: Color = Color(0.82, 0.96, 1.0, 0.34)
-	var knob_ring: Color = Color(0.94, 0.99, 1.0, 0.68)
-	if boost_held:
-		knob_fill = Color(1.0, 0.78, 0.16, 0.62)
-		knob_ring = Color(1.0, 0.95, 0.60, 0.95)
-	elif stop_held:
-		knob_fill = Color(0.96, 0.28, 0.24, 0.58)
-		knob_ring = Color(1.0, 0.75, 0.72, 0.92)
-	elif _stick_pointer_id != -9999:
-		knob_fill = Color(0.24, 0.84, 0.98, 0.48)
-		knob_ring = Color(0.88, 0.99, 1.0, 0.90)
+	# Convert ptr (x=steer, y=+fwd) to screen offset (x=steer, y=-fwd)
+	var raw_scr: Vector2 = Vector2(ptr.x, -ptr.y)
+	if raw_scr.length_squared() > 1.0:
+		raw_scr = raw_scr.normalized()
+	var eff_scr: Vector2 = raw_scr
+	if exhausted and eff_scr.length() > EFFORT_ONE_THIRD:
+		eff_scr = eff_scr.normalized() * EFFORT_ONE_THIRD
+
+	var effort: float = eff_scr.length()
+	var knob_fill: Color
+	var knob_ring: Color
+	if exhausted:
+		knob_fill = Color(0.98, 0.38, 0.22, 0.78)
+		knob_ring = Color(1.0, 0.82, 0.66, 0.96)
+	elif effort > EFFORT_TWO_THIRDS + 0.02:
+		knob_fill = Color(1.0, 0.72, 0.14, 0.78)
+		knob_ring = Color(1.0, 0.95, 0.64, 0.98)
+	elif effort > EFFORT_ONE_THIRD + 0.02:
+		knob_fill = Color(0.24, 0.84, 1.0, 0.72)
+		knob_ring = Color(0.88, 0.99, 1.0, 0.95)
+	else:
+		knob_fill = Color(0.22, 0.90, 0.66, 0.64)
+		knob_ring = Color(0.82, 1.0, 0.92, 0.92)
+
+	# Ghost target dot if user requested > 1/3 while exhausted
+	if exhausted and raw_scr.length() > EFFORT_ONE_THIRD + 0.04:
+		var ghost_pos: Vector2 = c + raw_scr * r
+		draw_line(c + eff_scr * r, ghost_pos, Color(1.0, 0.45, 0.30, 0.35), 1.5 * s, true)
+		draw_circle(ghost_pos, r * 0.08, Color(1.0, 0.45, 0.30, 0.35))
+
+	# Vector stem + active pointer knob
+	var knob_pos: Vector2 = c + eff_scr * r
+	if effort > 0.03:
+		draw_line(c, knob_pos, knob_ring * Color(1, 1, 1, 0.72), 2.6 * s, true)
+	draw_circle(c, 3.0 * s, Color(0.90, 0.98, 1.0, 0.55))
+	var knob_r: float = maxf(r * 0.16, 10.0 * s)
 	draw_circle(knob_pos, knob_r, knob_fill)
-	draw_arc(knob_pos, knob_r, 0.0, TAU, 36, knob_ring, 2.5 * s, true)
+	draw_arc(knob_pos, knob_r, 0.0, TAU, 28, knob_ring, 2.4 * s, true)
 
 func _draw_pill(r: Rect2, fill: Color, border: Color, label: String, font: Font, font_size: int) -> void:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()

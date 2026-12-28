@@ -421,6 +421,32 @@ func _search(pos: Vector3, candidates: PackedInt32Array) -> Vector3:
 	return Vector3(float(best_i), best_t, best_d2)
 
 ## Returns 0..1 intensity of whitewater rapids at progress distance s.
+## v0.5.0 Intermittent strong current sections on Zambezi: [center_s, half_len_m, center_lat, half_lat].
+const ZAMBEZI_STRONG_ZONES: Array = [
+	[115.0, 52.0, 0.0, 0.65],
+	[340.0, 55.0, 0.12, 0.65],
+	[575.0, 54.0, -0.15, 0.65],
+	[810.0, 56.0, 0.05, 0.65],
+	[1060.0, 55.0, 0.15, 0.65],
+	[1310.0, 56.0, -0.10, 0.65],
+	[1560.0, 55.0, 0.0, 0.65],
+	[1805.0, 55.0, 0.0, 0.65],
+]
+
+func strong_current_factor_at(s: float, lat: float = 0.0) -> float:
+	var best: float = 0.0
+	for z: Array in ZAMBEZI_STRONG_ZONES:
+		var ds: float = absf(s - float(z[0])) / float(z[1])
+		if ds >= 1.0:
+			continue
+		var dl: float = absf(lat - float(z[2])) / float(z[3])
+		if dl >= 1.0:
+			continue
+		var w_s: float = 0.5 + 0.5 * cos(PI * ds)
+		var w_l: float = 0.5 + 0.5 * cos(PI * dl)
+		best = maxf(best, w_s * w_l)
+	return best
+
 func rapids_intensity_at(s: float) -> float:
 	var best: float = 0.0
 	for sp: Array in RAPIDS_SPECS:
@@ -461,21 +487,23 @@ func _sample_from_closest(pos: Vector3, tick: int, hit: Vector3) -> RiverSample:
 	var bend_strength: float = clampf(absf(curv) * BEND_CURVATURE_SCALE, 0.0, 1.0)
 	var outer_side: float = (1.0 if curv >= 0.0 else -1.0) * edge_norm
 
-	var speed_mult: float = 1.0
+	# --- v0.5.0 Intermittent Strong Currents (calmer pools ~0.45x base separated by fast dark-blue stretches) ---
+	var inter_strong: float = strong_current_factor_at(s, clamped_lat)
+	var speed_mult: float = 0.45 + 1.30 * inter_strong
 	if outer_side >= 0.0:
 		speed_mult += OUTER_GAIN * bend_strength * outer_side
 	else:
-		speed_mult -= INNER_LOSS * bend_strength * (-outer_side)
+		speed_mult = maxf(speed_mult - INNER_LOSS * bend_strength * (-outer_side), 0.0)
 		if bend_strength > 0.35 and (-outer_side) > EDDY_THRESHOLD:
 			var eddy_f: float = ((-outer_side) - EDDY_THRESHOLD) / (1.0 - EDDY_THRESHOLD)
-			speed_mult = minf(speed_mult, lerpf(0.32, -EDDY_MAX_UPSTREAM, eddy_f * bend_strength))
+			speed_mult = minf(speed_mult, lerpf(0.20, -EDDY_MAX_UPSTREAM, eddy_f * bend_strength))
 
 	var narrow_factor: float = clampf((HALF_WIDTH_NORMAL - half_w) / maxf(HALF_WIDTH_NORMAL - HALF_WIDTH_GORGE, 1.0), 0.0, 1.0)
 	speed_mult += NARROW_GAIN * narrow_factor
 
-	# --- Whitewater Rapids surge (+45% extra downstream flow!) ---
+	# --- Whitewater Rapids surge (+55% extra downstream flow!) ---
 	var rap: float = rapids_intensity_at(s)
-	speed_mult += 0.45 * rap
+	speed_mult += 0.55 * rap
 
 	# --- Waterfall lip acceleration ---
 	var wf_boost: float = 0.0
@@ -521,12 +549,14 @@ func _sample_from_closest(pos: Vector3, tick: int, hit: Vector3) -> RiverSample:
 			var r_norm: float = dist / maxf(wp_r, 0.1)
 			var dir_out: Vector3 = d_wp / maxf(dist, 0.05) if dist > 0.05 else right
 			var tang_v: Vector3 = Vector3(-dir_out.z, 0.0, dir_out.x) * spin_dir
-			if r_norm >= 0.50:
-				# Outer rim: dramatic high-speed slingshot boost!
-				var rim_f: float = 1.0 - absf(r_norm - 0.90) / 0.55
+			if r_norm >= 0.48:
+				# v0.5.0: Strong forward current boost on the downstream-swirl side,
+				# and strong opposing (negative) current on the upstream-swirl side!
+				var rim_f: float = 1.0 - absf(r_norm - 0.88) / 0.58
 				rim_f = clampf(rim_f, 0.0, 1.0)
-				flow_vel += tang_v * (9.5 * rim_f) + tangent * (6.5 * rim_f)
-				turb += 0.24 * rim_f
+				var swirl_dot: float = tang_v.dot(tangent)
+				flow_vel += tang_v * (10.5 * rim_f) + tangent * (5.0 * swirl_dot * rim_f)
+				turb += 0.28 * rim_f
 			else:
 				# Vortex centre: powerful inward suction, violent swirl, deep funnel depression & heavy capsize risk!
 				var core_f: float = 1.0 - (r_norm / 0.50)
@@ -771,7 +801,11 @@ func sample_whirlpool_zone(pos: Vector3) -> Dictionary:
 			if r_norm < 0.50:
 				var core_f: float = clampf(1.0 - r_norm / 0.50, 0.0, 1.0)
 				return {"zone": "core", "intensity": core_f, "spin_dir": spin_dir, "center": wp_pos, "radius": wp_r}
-			var rim_f: float = clampf(1.0 - absf(r_norm - 0.90) / 0.55, 0.0, 1.0)
+			var rim_f: float = clampf(1.0 - absf(r_norm - 0.88) / 0.58, 0.0, 1.0)
 			if rim_f > 0.15:
-				return {"zone": "rim", "intensity": rim_f, "spin_dir": spin_dir, "center": wp_pos, "radius": wp_r}
+				var dir_out: Vector3 = d_wp / maxf(dist, 0.05)
+				var tang_v: Vector3 = Vector3(-dir_out.z, 0.0, dir_out.x) * spin_dir
+				var river_tan: Vector3 = tangent_at_s(float(wp["s"]))
+				var swirl_dn: float = tang_v.dot(river_tan)
+				return {"zone": "rim", "intensity": rim_f, "spin_dir": spin_dir, "center": wp_pos, "radius": wp_r, "swirl_downstream": swirl_dn}
 	return {"zone": "none", "intensity": 0.0, "spin_dir": 1.0, "center": Vector3.ZERO, "radius": 0.0}

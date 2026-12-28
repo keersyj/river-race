@@ -23,7 +23,7 @@ extends RiverFlowField
 ## Course identity mixed into course_hash().
 const COURSE_ID: String = "thames"
 ## Version of the course data/algorithm; bump if the river shape or flow rules change.
-const COURSE_DATA_VERSION: int = 3  # v0.2.1: upstream Tidal Bore Wave
+const COURSE_DATA_VERSION: int = 4  # v0.5.0: intermittent dark-blue currents + strong outside / zero inside bends
 
 ## Centreline control points (x, z), world metres. +X is world right at the start,
 ## the river flows toward -Z at the start (Godot forward).
@@ -441,26 +441,33 @@ func _finish_sample(pos: Vector3, tick: int, s: float, lat: float, lat_m: float,
 	r.bank_distance = half_w - absf(lat_m)
 	r.in_river = absf(lat_m) <= half_w
 
-	# --- Bend current physics ---
+	# --- v0.5.0 Bend & Intermittent Current Physics (NO whirlpools on Thames!) ---
+	# Calmer water between strong current sections (~0.45x base) so a skilled player can
+	# spend a 4 s energy burst to bridge from one strong dark-blue current section to the next.
 	var bend: float = clampf(curv * BEND_CURVATURE_SCALE, -1.0, 1.0)
+	var bend_mag: float = absf(bend)
 	# Positive curvature = turning left => outer bank is on the right (+lateral).
 	var outer_coord: float = bend * lat
 	var shape: float = clampf(outer_coord / BEND_EDGE_LATERAL, -1.0, 1.0)
-	# Smooth the lateral profile (slightly flatter near the centre).
 	shape = shape * (0.75 + 0.25 * absf(shape))
-	var bend_mult: float = 1.0 + (OUTER_GAIN * shape if shape >= 0.0 else INNER_LOSS * shape)
-	var narrow_mult: float = 1.0 + NARROW_GAIN * (HALF_WIDTH_NORMAL / half_w - 1.0) / (HALF_WIDTH_NORMAL / HALF_WIDTH_BRIDGE - 1.0)
-	var chute_mult: float = _straight_chute_mult(s, lat)
-	var speed: float = BASE_FLOW * bend_mult * narrow_mult * chute_mult
-	var flow: Vector3 = tangent * speed
 
-	# Inner-bend slack water / gentle upstream eddy near the inner bank.
+	var narrow_mult: float = 1.0 + NARROW_GAIN * (HALF_WIDTH_NORMAL / half_w - 1.0) / (HALF_WIDTH_NORMAL / HALF_WIDTH_BRIDGE - 1.0)
+	var inter_mult: float = _intermittent_current_mult(s, lat)
+
+	var speed: float = BASE_FLOW * inter_mult * narrow_mult
 	var eddy: float = 0.0
-	if bend_mult < EDDY_THRESHOLD and lat * bend < 0.0:
-		var inner_amt: float = clampf((EDDY_THRESHOLD - bend_mult) / (EDDY_THRESHOLD - (1.0 - INNER_LOSS)), 0.0, 1.0)
-		var bank_amt: float = clampf((absf(lat) - 0.45) / 0.55, 0.0, 1.0)
-		eddy = EDDY_MAX_UPSTREAM * inner_amt * bank_amt
-		flow -= tangent * eddy * BASE_FLOW
+	if shape >= 0.0:
+		# Outside of bends: strong dark-blue forward current!
+		var outer_boost: float = BASE_FLOW * (1.20 * shape) * narrow_mult
+		speed = maxf(speed, BASE_FLOW * (0.55 + 1.35 * shape) * narrow_mult) + outer_boost * 0.25
+	else:
+		# Inside of bends: NO forward current on the inside of a bend (smoothly drops to 0.0)!
+		var inner_t: float = clampf((-shape) / 0.42, 0.0, 1.0)
+		var inner_fade: float = 1.0 - inner_t * clampf(bend_mag / 0.30, 0.0, 1.0)
+		speed = maxf(speed * inner_fade, 0.0)
+		if inner_fade <= 0.05 and bend_mag > 0.35:
+			eddy = EDDY_MAX_UPSTREAM * clampf((absf(lat) - 0.50) / 0.50, 0.0, 1.0) * bend_mag
+	var flow: Vector3 = tangent * speed
 	var sh: float = shallow_factor_at_slat(s, lat) if (r.in_river and outer_coord <= 0.08) else 0.0
 	r.shallow_factor = sh
 	if sh > 0.001:
@@ -634,13 +641,36 @@ func shallow_factor_at(pos: Vector3) -> float:
 	var rs: RiverSample = sample_at(pos)
 	return rs.shallow_factor if rs.in_river else 0.0
 
+## v0.5.0 Intermittent strong current sections: [center_s, half_len_m, center_lat, half_lat, peak_mult_above_calm].
+## Spaced ~180-220 m apart with ~80-100 m calmer water gaps between them so a 4 s energy burst bridges to the next.
 const FAST_CHUTES: Array = [
-	[90.0, 48.0, 0.0, 0.34, 0.48],
-	[685.0, 52.0, -0.15, 0.34, 0.52],
-	[1325.0, 52.0, 0.15, 0.34, 0.52],
+	[95.0, 52.0, 0.0, 0.58, 1.35],
+	[310.0, 50.0, 0.25, 0.55, 1.30],
+	[520.0, 48.0, -0.20, 0.55, 1.30],
+	[715.0, 54.0, -0.10, 0.58, 1.40],
+	[955.0, 50.0, 0.15, 0.58, 1.35],
+	[1160.0, 50.0, -0.15, 0.55, 1.30],
+	[1360.0, 54.0, 0.10, 0.58, 1.40],
+	[1590.0, 52.0, 0.0, 0.58, 1.35],
 ]
 
-func _straight_chute_mult(s: float, lat: float) -> float:
+const CALM_FLOW_FRAC: float = 0.45
+
+func strong_current_factor_at(s: float, lat: float = 0.0) -> float:
+	var best: float = 0.0
+	for ch: Array in FAST_CHUTES:
+		var ds: float = absf(s - float(ch[0])) / float(ch[1])
+		if ds >= 1.0:
+			continue
+		var dl: float = absf(lat - float(ch[2])) / float(ch[3])
+		if dl >= 1.0:
+			continue
+		var w_s: float = 0.5 + 0.5 * cos(PI * ds)
+		var w_l: float = 0.5 + 0.5 * cos(PI * dl)
+		best = maxf(best, w_s * w_l)
+	return best
+
+func _intermittent_current_mult(s: float, lat: float) -> float:
 	var best: float = 0.0
 	for ch: Array in FAST_CHUTES:
 		var ds: float = absf(s - float(ch[0])) / float(ch[1])
@@ -652,7 +682,7 @@ func _straight_chute_mult(s: float, lat: float) -> float:
 		var w_s: float = 0.5 + 0.5 * cos(PI * ds)
 		var w_l: float = 0.5 + 0.5 * cos(PI * dl)
 		best = maxf(best, float(ch[4]) * w_s * w_l)
-	return 1.0 + best
+	return CALM_FLOW_FRAC + best
 
 ## Deterministic floating jump ramps along The Thames:
 ## Each entry: { "s": float, "lat": float, "half_width_m": float, "length_m": float, "launch_vy": float, "pos": Vector3, "yaw": float }

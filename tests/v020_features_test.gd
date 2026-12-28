@@ -76,21 +76,21 @@ func _test_stamina_exhaustion_bar() -> void:
 	var s: VesselState = VesselSimulation.make_initial_state(1, river.point_at(20.0, 0.0), 0.0, river)
 	_check(is_equal_approx(s.stamina, 100.0) and not s.exhausted, "starts at 100% stamina, not exhausted")
 
-	# Boost until exhausted (~3.2 seconds at 32/s)
-	for tick: int in range(210):
-		s = VesselSimulation.step(s, VesselInput.create(tick, 1.0, 0.0, 0.0, true), stats, river, null, course, DT)
-	_check(s.exhausted and s.stamina < 25.0, "continuous boost depletes bar and triggers exhausted lockout")
+	# v0.5.0: Full effort (1.0) drains Energy to 0 in 4.0 s (240 ticks) and triggers exhausted 1/3 cap.
+	for tick: int in range(241):
+		s = VesselSimulation.step(s, VesselInput.create(tick, 1.0, 0.0, 0.0, false), stats, river, null, course, DT)
+	_check(s.exhausted and s.stamina < 25.0, "full effort depletes energy in 4 s and triggers exhausted 1/3 cap")
 
-	# While exhausted, stamina refills passively even if boost key is held, and stays locked until >= 25
+	# While exhausted, effort is capped at 1/3 so energy recovers at +25/s (+12.5 in 0.5 s) while still capped < 25%
 	var st_before: float = s.stamina
-	for tick: int in range(60): # 1 second -> +11.5 stamina
-		s = VesselSimulation.step(s, VesselInput.create(210 + tick, 1.0, 0.0, 0.0, true), stats, river, null, course, DT)
-	_check(s.stamina > st_before + 8.0 and s.exhausted, "exhausted lockout prevents boost stutter while refilling")
+	for tick: int in range(30):
+		s = VesselSimulation.step(s, VesselInput.create(241 + tick, 1.0, 0.0, 0.0, false), stats, river, null, course, DT)
+	_check(s.stamina > st_before + 10.0 and s.exhausted, "exhausted cap recovers energy while holding full effort")
 
-	# Refill past 25% -> lockout clears!
-	for tick: int in range(120): # 2 more seconds -> >= 25%
-		s = VesselSimulation.step(s, VesselInput.create(270 + tick, 1.0, 0.0, 0.0, false), stats, river, null, course, DT)
-	_check(not s.exhausted and s.stamina >= 25.0, "exhausted clears once stamina refills past 25%% (%.1f)" % s.stamina)
+	# Refill past 25% (at 1/3 or less effort) -> lockout clears!
+	for tick: int in range(45):
+		s = VesselSimulation.step(s, VesselInput.create(271 + tick, 0.33, 0.0, 0.0, false), stats, river, null, course, DT)
+	_check(not s.exhausted and s.stamina >= 25.0, "exhausted clears once energy refills past 25%% (%.1f)" % s.stamina)
 
 func _test_jump_ramps_and_tricks() -> void:
 	print("[Feature 3: Jump Ramps, Mid-Air Tricks & Skew Landing Capsize]")
@@ -111,7 +111,7 @@ func _test_jump_ramps_and_tricks() -> void:
 	for tick: int in range(140):
 		var lean_cmd: float = 1.0 if (s.air_height > 0.25 and s.trick_type == VesselState.TRICK_NONE and s.trick_count == 0) else 0.0
 		var prev_air: float = s.air_time
-		s = VesselSimulation.step(s, VesselInput.create(tick, 1.0, 0.0, lean_cmd, false), stats_duck, river, null, course, DT)
+		s = VesselSimulation.step(s, VesselInput.create(tick, 0.33, 0.0, lean_cmd, false), stats_duck, river, null, course, DT)
 		max_air_time = maxf(max_air_time, s.air_time)
 		if s.trick_type == VesselState.TRICK_BARREL_ROLL:
 			triggered_trick = true
@@ -204,7 +204,7 @@ func _test_powerups_hook_anchor_and_stat_boosts() -> void:
 	anch_b.peer_id = 4
 	anch_b.anchored = true
 	anch_b.anchor_timer = 15.0
-	for tick: int in range(120):
+	for tick: int in range(180):
 		normal_b = VesselSimulation.step(normal_b, VesselInput.create(tick, 1.0, 0.0, 0.0, false), duck, river, null, course, DT)
 		anch_b = VesselSimulation.step(anch_b, VesselInput.create(tick, 1.0, 0.0, 0.0, false, false, false, false, true), duck, river, null, course, DT)
 	_check(anch_b.speed < normal_b.speed * 0.80, "Anchor heavily drags down vessel speed (%.1f vs %.1f m/s)" % [anch_b.speed, normal_b.speed])

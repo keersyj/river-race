@@ -172,7 +172,9 @@ func _test_jasper_v031_upgrades() -> void:
 	var wp0: Dictionary = zf.get_whirlpools()[0]
 	var wpos: Vector3 = wp0["pos"]
 	var wrad: float = float(wp0["radius"])
-	var rim_pos: Vector3 = wpos + Vector3(wrad * 0.88, 0.0, 0.0)
+	var wp_tan: Vector3 = zf.tangent_at_s(float(wp0["s"]))
+	var wp_dn_dir: Vector3 = Vector3(wp_tan.z, 0.0, -wp_tan.x) * float(wp0["spin_dir"])
+	var rim_pos: Vector3 = wpos + wp_dn_dir * (wrad * 0.88)
 	var core_pos: Vector3 = wpos + Vector3(wrad * 0.15, 0.0, 0.0)
 	var rim_z: Dictionary = zf.sample_whirlpool_zone(rim_pos)
 	var core_z: Dictionary = zf.sample_whirlpool_zone(core_pos)

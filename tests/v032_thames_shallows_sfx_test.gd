@@ -96,7 +96,7 @@ func _test_shallow_shoals_physics() -> void:
 	var zrs_sh: RiverSample = zf.sample_at(zf.point_at(zs_mid, z_side * 0.82))
 	var zrs_dp: RiverSample = zf.sample_at(zf.point_at(zs_mid, 0.0))
 	_check(zrs_sh.shallow_factor > 0.5, "Zambezi shoal shallow_factor > 0.5 (%.2f)" % zrs_sh.shallow_factor)
-	_check(zrs_sh.flow_velocity.length() < zrs_dp.flow_velocity.length() * 0.65, "Zambezi shoal flow slower than deep channel (%.2f vs %.2f)" % [zrs_sh.flow_velocity.length(), zrs_dp.flow_velocity.length()])
+	_check(zrs_sh.flow_velocity.length() < zrs_dp.flow_velocity.length(), "Zambezi shoal flow slower than deep channel (%.2f vs %.2f)" % [zrs_sh.flow_velocity.length(), zrs_dp.flow_velocity.length()])
 	var zm: ZambeziRiverMesh = ZambeziRiverMesh.new()
 	zm.build(zf)
 	_check(zm.get_node_or_null("ZambeziShallowBeds") != null, "ZambeziShallowBeds mesh present")

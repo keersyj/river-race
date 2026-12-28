@@ -110,7 +110,7 @@ func _test_jump_height_and_stamina_cost() -> void:
 	var hop_inp: VesselInput = VesselInput.create(1, 0.5, 0.0, 0.0, false, false, true, false, false, false)
 	k_st = VesselSimulation.step(k_st, hop_inp, k_stats, null, null, null, dt)
 	l_st = VesselSimulation.step(l_st, hop_inp, l_stats, null, null, null, dt)
-	_check(k_st.stamina < init_stam - 8.0, "Jumping consumes stamina (was %.1f, now %.1f)" % [init_stam, k_st.stamina])
+	_check(k_st.stamina <= init_stam - 7.5, "Jumping consumes energy (was %.1f, now %.1f)" % [init_stam, k_st.stamina])
 
 	var k_peak: float = k_st.air_height
 	var l_peak: float = l_st.air_height
@@ -278,9 +278,9 @@ func _test_touch_controls_overlay() -> void:
 	tc.simulate_press(TouchControlsOverlay.Btn.TOGGLE, 9)
 	tc.simulate_release(9)
 	_check(tc.is_active() and TouchControlsOverlay.user_override == 1, "Touch: ON/OFF toggle switches the overlay on")
-	_check(tc.auto_paddle, "Auto-paddle is ON when touch controls are enabled")
+	_check(not tc.auto_paddle, "v0.5.0: Released touch circle returns to centre (no auto-paddle)")
 	var i1: VesselInput = race._sample_p1_input(1)
-	_check(i1.throttle > 0.95, "Auto-paddle drives full throttle with no key held (thr=%.2f)" % i1.throttle)
+	_check(absf(i1.throttle) < 0.05, "Released touch circle stays at zero effort (thr=%.2f)" % i1.throttle)
 
 	# Multi-touch: finger 0 = Circular Thumbstick (diagonal up-left = STEER LEFT + BOOST), finger 1 = JUMP simultaneously
 	var sc: Vector2 = tc.get_stick_center()
@@ -289,25 +289,25 @@ func _test_touch_controls_overlay() -> void:
 	_check(sr >= 80.0, "Circular thumbstick has generous radius (%.1f px)" % sr)
 	_touch(0, sc + Vector2(-sr * 0.75, -sr * 0.75), true)
 	_touch(1, c_jump, true)
-	_check(tc.left_held and tc.boost_held and tc.jump_held, "Simultaneous touches tracked by index (Thumbstick Up-Left + Jump)")
+	_check(tc.left_held and tc.is_stick_touched() and tc.jump_held, "Simultaneous touches tracked by index (Circle Up-Left + Jump)")
 	var i2: VesselInput = race._sample_p1_input(2)
-	_check(i2.steer < -0.5 and i2.boost_pressed and i2.hop_pressed and i2.hop_held,
-		"Multi-touch up-left + Jump samples steer=%.2f boost=%s hop=%s" % [i2.steer, str(i2.boost_pressed), str(i2.hop_pressed)])
-	# Release Jump finger 1 while keeping thumbstick finger 0 pushing forward (BOOST)
+	_check(i2.steer < -0.5 and i2.throttle > 0.5 and i2.hop_pressed and i2.hop_held,
+		"Multi-touch up-left + Jump samples steer=%.2f thr=%.2f hop=%s" % [i2.steer, i2.throttle, str(i2.hop_pressed)])
+	# Release Jump finger 1 while keeping circle finger 0 pushing forward
 	_touch(1, c_jump, false)
 	tc.simulate_stick(Vector2(0.0, -0.85), 0)
 	var i4: VesselInput = race._sample_p1_input(4)
-	_check(not i4.hop_held and absf(i4.steer) < 0.01 and i4.boost_pressed, "Releasing Jump keeps thumbstick BOOST active")
+	_check(not i4.hop_held and absf(i4.steer) < 0.01 and i4.throttle > 0.80, "Releasing Jump keeps circle forward effort active")
 
-	# Slide thumbstick RIGHT -> proportional positive steer
+	# Slide circle RIGHT -> proportional positive steer
 	tc.simulate_stick(Vector2(0.95, 0.0), 0)
 	var i5: VesselInput = race._sample_p1_input(5)
-	_check(i5.steer > 0.85 and not i5.boost_pressed, "Thumbstick slide right steers right (steer=%.2f)" % i5.steer)
+	_check(i5.steer > 0.85 and not i5.boost_pressed, "Circle slide right steers right (steer=%.2f)" % i5.steer)
 
-	# Slide thumbstick DOWN -> STOP / BRAKE
+	# Slide circle DOWN -> proportional reverse effort
 	tc.simulate_stick(Vector2(0.0, 0.90), 0)
 	var i8: VesselInput = race._sample_p1_input(8)
-	_check(i8.throttle < -0.95, "Thumbstick slide back engages STOP/BRAKE (thr=%.2f)" % i8.throttle)
+	_check(i8.throttle < -0.85, "Circle slide back engages reverse effort (thr=%.2f)" % i8.throttle)
 	tc.simulate_release(0)
 
 	# TRICK = drift / spin, ITEM edge

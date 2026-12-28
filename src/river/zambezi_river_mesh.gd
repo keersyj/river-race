@@ -173,7 +173,7 @@ func _build_water() -> void:
 			var lat: float = lerpf(-1.0, 1.0, float(c) / float(WATER_COLS))
 			var pos: Vector3 = center + right * (lat * hw)
 			var sample: RiverSample = flow_field.sample_at(pos)
-			var speed_ratio: float = sample.flow_velocity.length() / ZambeziRiverFlowField.BASE_FLOW
+			var speed_ratio: float = maxf(sample.flow_velocity.dot(sample.tangent), 0.0) / ZambeziRiverFlowField.BASE_FLOW
 			if in_wf:
 				speed_ratio = maxf(speed_ratio, 2.2)
 			var turb_vis: float = clampf(sample.turbulence + 0.30 * rap + (0.48 if in_wf else 0.0), 0.0, 1.0)
@@ -204,9 +204,11 @@ func _build_water() -> void:
 	st.generate_normals()
 	var mat: ShaderMaterial = ShaderMaterial.new()
 	mat.shader = load(WATER_SHADER_PATH)
-	mat.set_shader_parameter(&"deep_color", Color(0.02, 0.25, 0.37))
-	mat.set_shader_parameter(&"mid_color", Color(0.04, 0.48, 0.56))
-	mat.set_shader_parameter(&"fast_color", Color(0.22, 0.85, 0.95))
+	# v0.5.0: Stronger currents render as progressively darker blue water.
+	mat.set_shader_parameter(&"eddy_color", Color(0.24, 0.68, 0.76))
+	mat.set_shader_parameter(&"mid_color", Color(0.11, 0.50, 0.66))
+	mat.set_shader_parameter(&"deep_color", Color(0.03, 0.24, 0.50))
+	mat.set_shader_parameter(&"fast_color", Color(0.01, 0.09, 0.30))
 	mat.set_shader_parameter(&"foam_start", 0.78)
 	mat.set_shader_parameter(&"flow_speed_scale", 1.55)
 	water_material = mat
@@ -683,14 +685,18 @@ func _build_whirlpools() -> void:
 			fl.mesh = sm
 			fl.scale = Vector3(2.4 + float(fl_i % 3) * 0.7, 0.45, 0.85)
 			fl.material_override = fleck_mat
-			holder.add_child(fl)
 			var rn: float = 0.28 + (float(fl_i) / 16.0) * 0.60
 			var y_f: float = -WHIRLPOOL_DEPTH_M * pow(1.0 - rn, 2.25) + 0.14 * exp(-pow((rn - 0.82) / 0.10, 2.0)) + 0.10
+			var base_ang: float = float(fl_i) * 1.93
+			var orbit_r: float = rn * rad * 1.04
+			fl.position = Vector3(cos(base_ang) * orbit_r, y_f, sin(base_ang) * orbit_r)
+			fl.rotation.y = -base_ang + (PI * 0.5 if spin_dir >= 0.0 else -PI * 0.5)
+			holder.add_child(fl)
 			flecks.append({
 				"node": fl,
-				"r": rn * rad * 1.04,
+				"r": orbit_r,
 				"y": y_f,
-				"base_ang": float(fl_i) * 1.93,
+				"base_ang": base_ang,
 				"omega": spin_dir * (1.25 + 2.8 / (rn + 0.24)),
 			})
 
@@ -890,7 +896,8 @@ func update_props(time_sec: float, buoy_cooldowns: Dictionary = {}, mine_cooldow
 	for sp: Dictionary in _whirlpool_spinners:
 		var node: Node3D = sp["node"]
 		if is_instance_valid(node):
-			node.rotation.y = time_sec * float(sp["omega"]) * 0.55
+			# Negative Y rotation advances atan2(z, x) in the +spin_dir direction, matching flow & shader.
+			node.rotation.y = -time_sec * float(sp["omega"]) * 0.55
 
 	for mg: Dictionary in _mist_groups:
 		var mnode: Node3D = mg["node"]
